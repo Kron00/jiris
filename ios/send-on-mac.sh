@@ -26,7 +26,7 @@ entitle() { # app or extension, its file, its id
   plutil -insert 'com\.apple\.developer\.team-identifier' -string "$TEAM_ID" "$key/entitlements"
   codesign --force --sign - --entitlements "$key/entitlements" --generate-entitlement-der "$1"
 }
-for framework in "$app"/Frameworks/*.framework; do codesign --force --sign - "$framework"; done
+for framework in "$app"/Frameworks/*.framework; do [[ -e $framework ]] || continue; codesign --force --sign - "$framework"; done
 for extension in "$app"/PlugIns/*.appex; do entitle "$extension" Config/Picture.entitlements "$(plutil -extract CFBundleIdentifier raw "$extension/Info.plist")"; done
 entitle "$app" Config/App.entitlements "$id"
 

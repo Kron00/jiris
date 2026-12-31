@@ -63,9 +63,13 @@ change this repo.
   add a screen or an option that nobody asked for. Measure how long a picture takes to appear.
 - **The app is dark only.** The owner decided it on 2026-12-31. No light colors, and no setting for it.
 - **The app is only for iPhones, for now.** The owner decided it on 2026-12-31. No iPad layouts and no tests for them.
+- **Clean and minimalist.** The owner wants that for the whole app. When in doubt, take something away. One main thing
+  per screen, space instead of boxes and lines, and rarely used things behind one menu. Every setting stays reachable.
 - **The look of the app:** the video is the star, with black, white and greys around it. Orange is only for what
-  needs the eye: the live dot, the box around a person, an event that nobody has seen, the playhead. The logo is
-  only on the sign-in screen, and nothing lies on a picture except the box and the controls in full screen.
+  needs the eye: the box around a person, an event that nobody has seen, the playhead, a camera that is offline.
+  The live dot is green. The logo is only on the sign-in screen, and nothing lies on a picture except the box and
+  the controls in full screen. No half-transparent pills or panels, and no black bars in full screen: the picture
+  fills it. The owner finds both cheap.
 - **Recording comes first.** Detection, the app and updates may fail or restart. Recording must
   go on. Never put work in the recording path that can block it.
 - **Updates are automatic and can be undone.** A box takes signed releases from this repo's GitHub

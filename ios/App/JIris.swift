@@ -36,7 +36,7 @@ struct JIrisApp: App {
                     SignInView()
                 } else if store.session?.needsPassword == true {
                     PasswordView(first: true)
-                } else if store.user != nil && !store.showingLaunchStill {
+                } else if (store.user != nil || !store.cameras.isEmpty) && !store.showingLaunchStill {
                     Home()
                 } else if store.offline {
                     RecorderOffline()
@@ -49,6 +49,16 @@ struct JIrisApp: App {
             .onAppear {
                 if store.showingLaunchStill { AfterDisplay { store.showingLaunchStill = false }.start() }
             }
+            .onChange(of: phase) { _, next in
+                if next == .background {
+                    store.streams.suspendAll(except: store.pipStreamKey)
+                } else if next == .active {
+                    store.streams.reconnectAll()
+                }
+            }
+            .onChange(of: store.networkRevision) { _, _ in
+                if phase == .active { store.streams.reconnectAll() }
+            }
             .task(id: connection) {
                 guard connection.active, let saved = connection.session, !saved.needsPassword else { return }
                 await store.selectRoute(saved)
@@ -58,6 +68,15 @@ struct JIrisApp: App {
                 if connection.active { await store.listen() }
             }
             .task(id: store.user == nil ? nil : store.pendingEvent) { await store.openEvent() }
+            .task(id: phase == .active ? store.networkRevision : nil) {
+                if phase == .active { await store.retryLogouts() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) {
+                if let scene = $0.object as? UIWindowScene { PrivacyCover.show(in: scene) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScene.willEnterForegroundNotification)) {
+                if let scene = $0.object as? UIWindowScene { PrivacyCover.hide(in: scene) }
+            }
             .onOpenURL { url in Task { await store.pair(url) } }
             .modifier(Feedback())
         }
@@ -95,20 +114,22 @@ struct JIrisApp: App {
 private struct StartingWall: View {
     @Environment(Store.self) var store
     @State private var still = Store.shared.initialStill?.ready
+    @State private var stale = false
     var body: some View {
         VStack {
             if let still {
-                Image(uiImage: still).resizable().scaledToFit().opacity(0.65).background(.black)
+                Image(uiImage: still).resizable().scaledToFit().background(.black)
                     .overlay {
-                        Label(L.notLive, systemImage: "video.slash.fill").foregroundStyle(Iris.videoWarning)
-                            .padding(6)
-                            .background(.black.opacity(0.75), in: .capsule)
+                        if stale {
+                            Label(L.notLive, systemImage: "video.slash.fill").foregroundStyle(Iris.videoWarning)
+                                .padding(6)
+                                .background(.black.opacity(0.75), in: .capsule)
+                        }
                     }
                     .padding(.top, 10)
                 Spacer()
             } else {
                 VStack(spacing: 24) {
-                    Image("Mark").resizable().frame(width: 60, height: 60).accessibilityLabel(L.brand)
                     ProgressView(L.connecting).tint(.white).foregroundStyle(.white)
                 }
             }
@@ -120,11 +141,32 @@ private struct StartingWall: View {
                 Diagnostics.mark("layout")
             #endif
             if still == nil { still = await store.initialStill?.task.value }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { stale = true }
         }
         .onChange(of: still != nil, initial: true) { _, ready in
             #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
                 if ready { Diagnostics.cachedPicture() }
             #endif
+        }
+    }
+}
+
+// Cover the window itself so presented sheets are protected too. Leave
+// the player and the system's separate picture-in-picture window alone.
+private final class PrivacyCover: UIView {
+    static func show(in scene: UIWindowScene) {
+        for window in scene.windows where window.rootViewController != nil && window.windowLevel == .normal {
+            guard !window.subviews.contains(where: { $0 is PrivacyCover }) else { continue }
+            let cover = PrivacyCover(frame: window.bounds)
+            cover.backgroundColor = .black
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            window.addSubview(cover)
+        }
+    }
+    static func hide(in scene: UIWindowScene) {
+        for window in scene.windows {
+            for case let cover as PrivacyCover in window.subviews { cover.removeFromSuperview() }
         }
     }
 }
@@ -135,7 +177,9 @@ struct Feedback: ViewModifier {
         content.alert(
             store.notice ?? "",
             isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })
-        ) { Button(L.ok) { store.notice = nil } }
+        ) { Button(L.ok) { store.notice = nil } } message: {
+            if store.session == nil, store.notice == L.limit { Text(L.useInvitation) }
+        }
     }
 }
 struct Home: View {
@@ -145,7 +189,7 @@ struct Home: View {
         TabView(selection: $store.tab) {
             Tab(L.live, systemImage: "rectangle.grid.2x2.fill", value: 0) { Wall() }
             Tab(L.events, systemImage: "bell.fill", value: 1) { EventsView() }
-            Tab(L.review, systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90", value: 2) {
+            Tab(L.review, systemImage: Iris.timelineIcon, value: 2) {
                 Review()
             }
             if store.admin { Tab(L.recorder, systemImage: "gearshape.fill", value: 3) { Admin() } }
@@ -156,7 +200,9 @@ struct Home: View {
                     .padding(8).foregroundStyle(Iris.accent).background(Iris.canvas)
             }
         }
-        .sheet(item: $store.selectedEvent) { EventView(event: $0).modifier(Feedback()) }
+        .fullScreenCover(item: $store.selectedEvent, onDismiss: {
+            if store.recordingsCamera != nil { store.tab = 2 }
+        }) { EventView(selection: $0).modifier(Feedback()) }
     }
 }
 struct SignOut: View {
@@ -174,29 +220,44 @@ struct SignInView: View {
     @FocusState private var field: Field?
     private enum Field { case username, password, invitation }
 
+    private func submit() {
+        guard let server, !username.isEmpty, !password.isEmpty, !store.busy else { return }
+        field = nil
+        Task { await store.signIn(server: server, username: username, password: password) }
+    }
+
     var body: some View {
         let login = !useCode && server != nil
-        LensPage(title: login ? L.signIn : L.useInvitation) {
+        LensPage(title: login ? nil : L.invitationAction) {
             if !login {
                 Text(L.inviteHint).foregroundStyle(.primary.opacity(0.7)).multilineTextAlignment(.center)
             }
             VStack(spacing: 0) {
                 if login {
-                    EntryField(symbol: "person") {
+                    EntryField {
                         TextField(iris: L.username, text: $username)
-                            .textContentType(.username).autocorrectionDisabled()
+                            .textContentType(store.isolatedTest ? nil : .username).autocorrectionDisabled()
                             .textInputAutocapitalization(.never).accessibilityIdentifier("username")
                             .focused($field, equals: .username).submitLabel(.next)
                             .onSubmit { field = .password }
                     }
-                    Divider().padding(.leading, 56)
-                    EntryField(symbol: "lock") {
-                        SecureField(iris: L.password, text: $password)
-                            .textContentType(store.isolatedTest ? .oneTimeCode : .password)
-                            .accessibilityIdentifier("password").focused($field, equals: .password)
+                    Divider().padding(.horizontal, 16)
+                    EntryField {
+                        Group {
+                            // Simulator mock logins use only the fixture's public demo value.
+                            // A secure field triggers the system Save Password sheet after sign-in.
+                            if store.isolatedTest {
+                                TextField(iris: L.password, text: $password)
+                                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                            } else {
+                                SecureField(iris: L.password, text: $password).textContentType(.password)
+                            }
+                        }
+                        .accessibilityIdentifier("password").focused($field, equals: .password)
+                        .submitLabel(.go).onSubmit { submit() }
                     }
                 } else {
-                    EntryField(symbol: "link") {
+                    EntryField {
                         let label = server == nil ? L.invitation : L.pairCode
                         TextField(iris: label, text: $code)
                             .autocorrectionDisabled().textInputAutocapitalization(.never)
@@ -204,15 +265,12 @@ struct SignInView: View {
                     }
                 }
             }
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+            .background(Color(white: 0.105), in: .rect(cornerRadius: Iris.radius))
 
-            if login, let server {
-                Button(L.signIn) {
-                    field = nil
-                    Task { await store.signIn(server: server, username: username, password: password) }
-                }.buttonStyle(PrimaryAction()).disabled(username.isEmpty || password.isEmpty)
+            if login {
+                Button(L.signIn, action: submit).buttonStyle(PrimaryAction(signIn: true)).disabled(username.isEmpty || password.isEmpty)
                     .accessibilityIdentifier("login")
-                Button(L.useInvitation) { useCode = true }.font(.headline)
+                Button(L.invitationAction) { useCode = true }.font(.body).frame(minHeight: 44)
             } else {
                 Button(L.pair) {
                     field = nil
@@ -234,6 +292,16 @@ struct SignInView: View {
             if store.busy { ProgressView(L.connecting) }
         }
         .disabled(store.busy)
+        .alert(
+            L.connectTitle,
+            isPresented: Binding(get: { store.pairing.pending != nil }, set: { if !$0 { store.pairing.pending = nil } }),
+            presenting: store.pairing.pending
+        ) { invitation in
+            Button(role: .cancel) {}
+            Button(L.connect) { store.connect(invitation) }
+        } message: { invitation in
+            Text(String(format: L.connectMessage, invitation.server.recorderName))
+        }
         .sheet(isPresented: $scanning) {
             Scanner { value in
                 scanning = false
@@ -278,10 +346,13 @@ struct PasswordView: View {
     var body: some View {
         if first {
             LensPage(title: L.newPassword) {
+                if let server = store.session?.server {
+                    Text(String(format: L.passwordFor, server.recorderName)).multilineTextAlignment(.center)
+                }
                 Text(L.minimum).foregroundStyle(.secondary)
-                EntryField(symbol: "lock") {
+                EntryField {
                     SecureField(iris: L.newPassword, text: $password).textContentType(.newPassword)
-                }.background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+                }.background(Color(white: 0.105), in: .rect(cornerRadius: Iris.radius))
                 save.buttonStyle(PrimaryAction())
                 SignOut().font(.subheadline)
             }
@@ -312,7 +383,7 @@ struct PasswordView: View {
 struct AccountView: View {
     @Environment(Store.self) var store
     var body: some View {
-        Form {
+        List {
             NavigationLink {
                 PasswordView(first: false)
             } label: {
@@ -343,6 +414,6 @@ struct AccountView: View {
                 .labelStyle(RecorderLabel())
             }
             Section { SignOut() }
-        }.irisList().navigationTitle(store.user?.username ?? L.account)
+        }.recorderList().navigationTitle(store.user?.username ?? L.account)
     }
 }

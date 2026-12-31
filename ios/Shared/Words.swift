@@ -13,7 +13,7 @@ extension L {
         case "not_found": L.missingItem
         case "changed_since": L.conflict
         case "forbidden": L.forbidden
-        case "wrong_login": L.credentials
+        case "wrong_login", "password_needed": L.credentials
         case "too_many_tries": L.limit
         case "camera_offline": L.cameraOffline
         case "disk": L.diskProblem
@@ -114,6 +114,7 @@ extension L {
         case "installing": L.installing
         case "install": L.install
         case "rollback": L.rollback
+        case "signOutUser": L.signOutUser
         case "updateCamera": L.updateCamera
         case "createCamera": L.createCamera
         case "deleteCamera": L.deleteCamera

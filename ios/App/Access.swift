@@ -30,7 +30,7 @@ struct CameraSelection: View {
     @Environment(Store.self) var store
     @Binding var ids: [String]?
     var body: some View {
-        Section(header: SectionLabel(L.cameras, "video")) {
+        Section(header: Text(L.cameras)) {
             Toggle(L.all, isOn: Binding(get: { ids == nil }, set: { ids = $0 ? nil : [] }))
             if ids != nil {
                 ForEach(store.cameras) { camera in Toggle(camera.title, isOn: $ids.or([]).includes(camera.id)) }
@@ -52,6 +52,7 @@ struct UserEditor: View {
     @State var user: User?
     @State private var draft: Account
     @State private var invitation: URL?
+    @State private var confirming = false
     init(user: User?) {
         _user = State(initialValue: user)
         _draft = State(
@@ -79,6 +80,21 @@ struct UserEditor: View {
                         }
                     }
                 }
+                if store.admin {
+                    Button(L.signOutUser, role: .destructive) { confirming = true }
+                        .alert(String(format: L.signOutUserTitle, user.username), isPresented: $confirming) {
+                            Button(role: .cancel) {}
+                            Button(L.signOutUser, role: .destructive) {
+                                Task {
+                                    await store.perform {
+                                        _ = try await store.api.send(.post("users/\(user.id)/sign-out"))
+                                        invitation = nil
+                                        try await store.reload()
+                                    }
+                                }
+                            }
+                        } message: { Text(L.signOutUserMessage) }
+                }
                 if store.user?.id != user.id { Remove(path: "users/\(user.id)") }
             }
         }.irisList().navigationTitle(L.user).toolbar {
@@ -100,16 +116,35 @@ struct UserEditor: View {
 struct Tokens: View {
     @Environment(Store.self) var store
     @State private var items: [Access] = []
+    @State private var usernames: [String: String] = [:]
+    @State private var password = ""
+    @State private var passwordError: String?
+    @State private var creating = false
     @State private var revoke: Access?
     @State private var name = ""
     @State private var role = Role.viewer
     @State private var secret: String?
     var body: some View {
         List {
-            Section(header: SectionLabel(L.devices, "iphone")) {
+            Section(header: Text(L.devices)) {
                 ForEach(items) { item in
                     VStack(alignment: .leading) {
-                        LabeledContent(item.name, value: L.term(item.role.rawValue))
+                        HStack {
+                            if item.id == store.session?.tokenID {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Iris.accent)
+                            }
+                            Text(item.name).font(.headline)
+                            Spacer()
+                            Text(item.agent ? L.agentKind : L.phoneKind)
+                                .font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(.quaternary, in: .capsule)
+                        }
+                        Text(
+                            String(
+                                format: L.tokenDetail, usernames[item.userId] ?? item.userId,
+                                item.createdAt.formatted(date: .abbreviated, time: .omitted))
+                        ).font(.subheadline).foregroundStyle(.secondary)
+                        Text(L.term(item.role.rawValue)).font(.subheadline)
                         if let used = item.lastUsedAt {
                             Text(used, style: .relative).font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -117,20 +152,30 @@ struct Tokens: View {
                     }.padding(.vertical, 4).swipeActions { Button(L.revoke, role: .destructive) { revoke = item } }
                 }
             }
-            Section(header: SectionLabel(L.agentToken, "key")) {
+            Section(header: Text(L.agentToken)) {
                 TextField(iris: L.name, text: $name)
                 RolePicker(role: $role)
+                SecureField(iris: L.tokenPassword, text: $password).textContentType(.password)
+                    .onChange(of: password) { passwordError = nil }
+                if let passwordError { Text(passwordError).foregroundStyle(.red).font(.callout) }
+                Text(L.tokenPasswordNote).font(.footnote).foregroundStyle(.secondary)
                 Button(L.create) {
+                    creating = true
                     Task {
-                        await store.perform {
-                            let grant = try await store.api.send(
-                                Route<Grant>("tokens", "POST", Agent(name: name, role: role)))
+                        defer { creating = false }
+                        do {
+                            let input = Agent(password: password, name: name, role: role)
+                            let grant = try await store.api.send(Route<Grant>("tokens", "POST", input))
+                            password = ""
+                            passwordError = nil
                             secret = grant.token
                             name = ""
                             store.revision += 1
-                        }
+                        } catch let error as APIError where error.isTokenPasswordError {
+                            passwordError = L.failure(error)
+                        } catch { store.explain(error) }
                     }
-                }.disabled(name.isEmpty)
+                }.disabled(name.isEmpty || creating)
                 if let secret {
                     Text(L.once)
                     Text(secret).font(.body.monospaced()).textSelection(.enabled).privacySensitive()
@@ -139,7 +184,12 @@ struct Tokens: View {
             }
         }.irisList().navigationTitle(L.tokens).navigationBarTitleDisplayMode(.inline)
             .task(id: store.revision) {
-                await store.perform { items = try await store.api.send(Route<[Access]>("tokens")) }
+                await store.perform {
+                    async let tokens = store.api.send(Route<[Access]>("tokens"))
+                    let users = try await store.api.send(Route<[User]>("users"))
+                    usernames = Dictionary(users.map { ($0.id, $0.username) }, uniquingKeysWith: { first, _ in first })
+                    items = try await tokens
+                }
             }
             .confirmationDialog(
                 L.revoke, isPresented: Binding(get: { revoke != nil }, set: { if !$0 { revoke = nil } }),
@@ -154,5 +204,11 @@ struct Tokens: View {
                     }
                 }
             }
+    }
+}
+
+extension APIError {
+    var isTokenPasswordError: Bool {
+        code == "password_needed" || code == "wrong_login" || code == "invalid_credentials" || status == 429
     }
 }

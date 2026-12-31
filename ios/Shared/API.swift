@@ -15,9 +15,10 @@ struct Session: Codable, Equatable {
     var needsPassword: Bool
     var fingerprint: String?
     var local: LocalAccess?
+    var tokenID: String?
 }
 struct PairLink: Equatable {
-    let server: URL
+    var server: URL
     let code: String
     let fingerprint: String?
     init?(_ url: URL) {
@@ -64,6 +65,9 @@ extension Route where Result == Empty {
     static func post(_ path: String) -> Self { .init(path, method: "POST") }
 }
 extension URL {
+    var recorderName: String {
+        (host ?? "") + (port.map { ":\($0)" } ?? "")
+    }
     func sameOrigin(_ other: URL) -> Bool {
         scheme == other.scheme && host == other.host && port == other.port && user == nil && password == nil
     }
@@ -78,7 +82,7 @@ struct API: Equatable {
         self.server = server
         self.token = token
         self.publicServer = publicServer ?? (fingerprint == nil ? server : nil)
-        transport = fingerprint.map(PinnedTransport.init)
+        transport = fingerprint.map(PinnedTransport.shared)
     }
     static func == (lhs: API, rhs: API) -> Bool {
         lhs.server == rhs.server && lhs.token == rhs.token
@@ -90,12 +94,16 @@ struct API: Equatable {
         req.timeoutInterval = 1
         return (try? await data(req)) != nil
     }
+    static let networkDelegate = NoRedirect()
     static let network: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpMaximumConnectionsPerHost = 24
         config.httpShouldSetCookies = false
-        return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        config.waitsForConnectivity = false
+        return URLSession(
+            configuration: config, delegate: networkDelegate,
+            delegateQueue: NoRedirect.makeQueue("JIris.network"))
     }()
     static var decoder: JSONDecoder {
         let d = JSONDecoder()
@@ -126,6 +134,22 @@ struct API: Equatable {
         }
         return http
     }
+    func streamTask(
+        _ req: URLRequest,
+        onResponse: @escaping @Sendable (URLResponse) -> URLSession.ResponseDisposition,
+        onData: @escaping @Sendable (Data) -> Void,
+        onComplete: @escaping @Sendable ((any Error)?) -> Void
+    ) -> URLSessionDataTask {
+        var request = req
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let task = connection.dataTask(with: request)
+        let delegate = transport?.delegate ?? Self.networkDelegate
+        delegate.register(
+            task,
+            handler: StreamTaskHandler(onResponse: onResponse, onData: onData, onComplete: onComplete))
+        return task
+    }
+
     @concurrent func data(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await connection.data(for: req)
         return (data, try Self.validate(response, data: data))
@@ -159,5 +183,18 @@ extension API {
             url.path.isEmpty || url.path == "/"
         else { return nil }
         return url
+    }
+}
+
+struct Pairing {
+    var pending: PairLink?
+
+    mutating func receive(_ link: PairLink, configured: URL?, send: (PairLink) -> Void) {
+        guard pending == nil else { return }
+        guard link.fingerprint == nil, let configured, link.server.sameOrigin(configured) else {
+            pending = link
+            return
+        }
+        send(link)
     }
 }

@@ -11,11 +11,13 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 8))
         name.tap()
         name.typeText(role)
-        let password = app.secureTextFields["password"]
+        let password = app.textFields["password"]
         password.tap()
         password.typeText("demo")
         app.buttons["login"].tap()
-        XCTAssertTrue(app.buttons["camera.0"].waitForExistence(timeout: 12))
+        let tile = app.buttons["camera.0"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 12))
+        XCTAssertTrue(tile.wait(for: \.isHittable, toEqual: true, timeout: 8))
         return app
     }
 
@@ -38,10 +40,12 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(event.waitForExistence(timeout: 8))
         event.tap()
         XCTAssertTrue(app.buttons["event.star"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["event.review"].exists)
-        let note = app.descendants(matching: .any)["event.note"]
-        XCTAssertTrue(note.exists)
+        app.buttons["event.more"].tap()
+        XCTAssertTrue(app.buttons["event.review"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["event.delete"].exists)
+        app.buttons["event.addNote"].tap()
+        let note = app.descendants(matching: .any)["event.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 4))
         note.tap()
         note.typeText(" checked")
         let save = app.buttons["event.save"]
@@ -64,5 +68,149 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["admin.settings"].waitForExistence(timeout: 5))
         app.descendants(matching: .any)["admin.settings"].tap()
         XCTAssertTrue(app.textFields["settings.name"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testScrubPinchEventCameraAndExport() throws {
+        let app = login("viewer")
+        selectTab(2, in: app)
+        let strip = app.otherElements["review.strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        let initial = strip.value as? String
+        func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            strip.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        point(0.2, 0.44).press(forDuration: 0.1, thenDragTo: point(0.76, 0.44),
+            withVelocity: .slow, thenHoldForDuration: 0.25)
+        XCTAssertNotEqual(strip.value as? String, initial)
+        let before = strip.value as? String
+        strip.pinch(withScale: 1.8, velocity: 1)
+        XCTAssertNotEqual(strip.value as? String, before)
+
+        let now = app.buttons["review.now"]
+        now.tap()
+        let previous = app.buttons["review.previous"]
+        XCTAssertTrue(previous.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        previous.tap()
+        let pause = app.buttons["review.playing"]
+        pause.tap()
+        XCTAssertTrue(app.buttons["review.paused"].waitForExistence(timeout: 3))
+        point(0.5, 0.9).tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 3))
+        pause.tap()
+        let frozen = try XCTUnwrap(strip.value as? String)
+        let other = app.buttons["review.camera.1"]
+        other.tap()
+        XCTAssertTrue(other.wait(for: \.isSelected, toEqual: true, timeout: 3))
+        // The timeline for the newly selected camera arrives independently of the picture.
+        let sameTime = NSPredicate(format: "value == %@", frozen)
+        let synced = XCTNSPredicateExpectation(predicate: sameTime, object: strip)
+        XCTAssertEqual(XCTWaiter().wait(for: [synced], timeout: 5), .completed)
+
+        app.buttons["review.select"].tap()
+        let start = app.descendants(matching: .any)["review.from"]
+        XCTAssertTrue(start.waitForExistence(timeout: 3))
+        let first = start.label
+        point(0.38, 0.4).press(forDuration: 0.2, thenDragTo: point(0.19, 0.4))
+        XCTAssertNotEqual(start.label, first)
+        let end = app.descendants(matching: .any)["review.to"]
+        let last = end.label
+        point(0.62, 0.4).press(forDuration: 0.2, thenDragTo: point(0.54, 0.4))
+        XCTAssertNotEqual(end.label, last)
+        app.buttons["review.export"].tap()
+        assertClipShareSheet(in: app)
+    }
+
+    @MainActor
+    func testEventSharesWithoutAnotherExportAction() {
+        let app = login("viewer")
+        selectTab(1, in: app)
+        let event = app.buttons["event.0"]
+        XCTAssertTrue(event.waitForExistence(timeout: 8))
+        event.tap()
+        let share = app.buttons["event.export"]
+        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        share.tap()
+        assertClipShareSheet(in: app)
+    }
+
+    @MainActor
+    private func assertClipShareSheet(in app: XCUIApplication) {
+        // The remote activity service replaces the presenter's accessibility tree.
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 12))
+    }
+}
+
+extension JIrisUITests {
+    @MainActor
+    func testViewerRotationControlsAndSwipe() async throws {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = login("viewer")
+        app.buttons["camera.0"].tap()
+        let picture = app.descendants(matching: .any)["camera.main.ready"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 12))
+        let first = picture.label
+        let expand = app.buttons["camera.fullscreen"]
+        let close = app.buttons["camera.close"]
+        func requests() async throws -> Int {
+            let url = try XCTUnwrap(URL(string: "http://localhost:8799/mock/main-requests"))
+            let (data, _) = try await URLSession.shared.data(from: url)
+            return try XCTUnwrap(JSONDecoder().decode([String: Int].self, from: data)["0"])
+        }
+        let initial = try await requests()
+        expand.tap()
+        XCTAssertTrue(expand.wait(for: \.label, toEqual: "Exit full screen", timeout: 5))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        let closeFrame = close.frame
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+        // The former close target must now reveal controls, never dismiss.
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: closeFrame.midX, dy: closeFrame.midY)).tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        expand.tap()
+        XCTAssertTrue(app.buttons["camera.switch.1"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let after = try await requests()
+        XCTAssertEqual(initial, after)
+        picture.swipeLeft()
+        XCTAssertTrue(app.buttons["camera.switch.0"].waitForExistence(timeout: 5))
+        XCTAssertTrue(picture.waitForExistence(timeout: 12))
+        XCTAssertNotEqual(picture.label, first)
+        picture.swipeRight()
+        XCTAssertTrue(picture.wait(for: \.label, toEqual: first, timeout: 10))
+        picture.swipeDown()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+    }
+}
+
+extension JIrisUITests {
+    @MainActor
+    func testCameraDetailsAndTimeline() {
+        let app = login("viewer")
+        app.buttons["camera.0"].tap()
+        let sound = app.buttons["camera.sound"]
+        XCTAssertTrue(sound.waitForExistence(timeout: 8))
+        let muted = sound.label
+        sound.tap()
+        XCTAssertNotEqual(sound.label, muted)
+        let event = app.buttons["event.0"]
+        XCTAssertTrue(event.waitForExistence(timeout: 8))
+        event.tap()
+        let done = app.buttons["event.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        done.tap()
+        let other = app.buttons["camera.switch.1"]
+        XCTAssertTrue(other.waitForExistence(timeout: 6))
+        other.tap()
+        XCTAssertTrue(app.buttons["event.1"].waitForExistence(timeout: 8))
+        app.buttons["camera.recordings"].tap()
+        let timeline = app.buttons["review.camera.1"]
+        XCTAssertTrue(timeline.waitForExistence(timeout: 8))
+        XCTAssertTrue(timeline.isSelected)
     }
 }

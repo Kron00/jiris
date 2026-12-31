@@ -3,10 +3,6 @@ options:
   deploymentTarget:
     iOS: '26.0'
   createIntermediateGroups: true
-packages:
-  WebRTC:
-    url: https://github.com/stasel/WebRTC.git
-    exactVersion: 159.0.0
 configFiles:
   Debug: Config/Base.xcconfig
   Release: Config/Base.xcconfig
@@ -18,7 +14,7 @@ settings:
       JIRIS_APNS: production
   base:
     SWIFT_VERSION: '6.0'
-    TARGETED_DEVICE_FAMILY: '1,2'
+    TARGETED_DEVICE_FAMILY: '1'
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: "0.1.0"
     SWIFT_EMIT_LOC_STRINGS: NO
@@ -44,7 +40,6 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown"
     dependencies:
-      - package: WebRTC
       - target: Picture
   Picture:
     type: app-extension

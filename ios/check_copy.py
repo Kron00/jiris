@@ -1,6 +1,7 @@
 """Check SwiftUI copy and the Neon handoff without a simulator or a recorder."""
 import json
 from pathlib import Path
+import plistlib
 import re
 import unittest
 
@@ -27,6 +28,11 @@ class CopyTests(unittest.TestCase):
         for example in ['Text("bad")', 'Button(\n "bad")', 'Text(verbatim: "bad")', '.accessibilityLabel("bad")']:
             self.assertRegex(example, CALL)
 
+    def test_app_permission_fallbacks_match_english(self):
+        app = plistlib.loads((ROOT / 'Config/App.plist').read_bytes())
+        for key in ('NSCameraUsageDescription', 'NSLocalNetworkUsageDescription'):
+            self.assertEqual(app[key], PERMISSIONS[key]['localizations']['en']['stringUnit']['value'], key)
+
     def test_catalog_and_handoff(self):
         guide = (ROOT / 'COPY.md').read_text()
         accessors = (ROOT / 'Shared/Copy.swift').read_text()
@@ -47,7 +53,7 @@ class CopyTests(unittest.TestCase):
             self.assertIn(f'`{key}`', guide)
             self.assertRegex(entry['comment'], r'Maximum \d+')
             self.assertTrue(entry['localizations']['en']['stringUnit']['value'].strip(), key)
-        for permission in ('Camera', 'Microphone', 'PhotoLibraryAdd', 'LocalNetwork'):
+        for permission in ('Camera', 'PhotoLibraryAdd', 'LocalNetwork'):
             self.assertIn(f'NS{permission}UsageDescription', PERMISSIONS)
         for label in 'person car truck bus bicycle motorcycle dog cat bird horse sheep cow bear package motion other'.split():
             self.assertIn(f'box.{label}', CATALOG)

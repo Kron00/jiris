@@ -1,0 +1,803 @@
+import SwiftUI
+import UIKit
+
+struct ScrubScale {
+    let window: Double
+    let width: Double
+    init(window: Double, width: Double) {
+        self.window = min(86400, max(300, window))
+        self.width = max(1, width)
+    }
+    var seconds: Double { window / width }
+    var every: Int { min(3600, max(2, Int(ceil(seconds * 3 / 2)) * 2)) }
+    var major: Double {
+        [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200].first {
+            Double($0) / seconds >= 68
+        }.map(Double.init) ?? 86400
+    }
+    func x(_ date: Date, at center: Date) -> Double { width / 2 + date.timeIntervalSince(center) / seconds }
+    func date(_ x: Double, at center: Date) -> Date { center.addingTimeInterval((x - width / 2) * seconds) }
+    func trim(_ span: Span, start: Bool, to date: Date, now: Date) -> Span {
+        if start { return Span(from: min(date, span.to.addingTimeInterval(-1)), to: span.to) }
+        return Span(from: span.from, to: min(now, max(date, span.from.addingTimeInterval(1))))
+    }
+}
+
+extension Timeline.Mark {
+    var priority: Int {
+        switch label {
+        case "person": 0
+        case "car", "bus", "truck", "motorcycle", "bicycle": 1
+        case "dog", "cat", "bird", "horse", "sheep", "cow", "bear": 2
+        case "motion": 4
+        default: 3
+        }
+    }
+
+    func contains(_ date: Date) -> Bool {
+        date >= from && date <= (to ?? .now)
+    }
+}
+
+extension Array where Element == Timeline.Mark {
+    // A jump lands three seconds before the event. Skip that same event in
+    // both directions until playback passes it, including keyframe rounding.
+    func adjacent(to position: Date, selected: Timeline.Mark?, forward: Bool) -> Timeline.Mark? {
+        let pivot: Date
+        if let selected, position >= selected.from.addingTimeInterval(-5),
+            position <= (selected.to ?? selected.from.addingTimeInterval(5))
+        {
+            pivot = selected.from
+        } else {
+            pivot = position
+        }
+        let i = lowerBound(pivot.addingTimeInterval(forward ? 0.001 : 0)) + (forward ? 0 : -1)
+        return indices.contains(i) ? self[i] : nil
+    }
+
+    // Keep groups fixed as the viewport moves. Use an explicitly selected event as
+    // the anchor so skipping to an event never leaves its photo behind another one.
+    func grouped(spacing: TimeInterval, anchor: Timeline.Mark?) -> (marks: [Timeline.Mark], counts: [Int]) {
+        guard !isEmpty else { return ([], []) }
+        var pivot = count - 1
+        if let anchor {
+            var i = lowerBound(anchor.from)
+            while i < count && self[i].from == anchor.from {
+                if self[i].id == anchor.id { pivot = i; break }
+                i += 1
+            }
+        }
+        var marks = [Timeline.Mark]()
+        var counts = [Int]()
+        let gap = Swift.max(0.001, spacing)
+        var first = lowerBound(self[pivot].from.addingTimeInterval(-gap))
+        var i = first
+        while i > 0 {
+            let previous = i - 1
+            i = lowerBound(self[previous].from.addingTimeInterval(-gap))
+            marks.append(self[previous])
+            counts.append(previous + 1 - i)
+        }
+        marks.reverse()
+        counts.reverse()
+        i = pivot
+        while i < count {
+            marks.append(self[i])
+            i = Swift.max(i + 1, lowerBound(self[i].from.addingTimeInterval(gap)))
+            counts.append(i - first)
+            first = i
+        }
+        return (marks, counts)
+    }
+
+    // Group positions stay tied to the ruler. Choosing a more important subject
+    // changes its picture, symbol and tap target without shifting the group.
+    func representatives(counts: [Int], anchor: Timeline.Mark?) -> [Timeline.Mark] {
+        var index = 0
+        return counts.map { size in
+            defer { index += size }
+            var best = self[index]
+            for mark in self[index..<(index + size)] {
+                if mark.id == anchor?.id { return mark }
+                if mark.priority < best.priority { best = mark }
+            }
+            return best
+        }
+    }
+
+    func lowerBound(_ date: Date) -> Int {
+        var low = 0
+        var high = count
+        while low < high {
+            let i = (low + high) / 2
+            if self[i].from < date { low = i + 1 } else { high = i }
+        }
+        return low
+    }
+}
+
+struct Scrub: UIViewRepresentable {
+    let deck: ReviewDeck
+    func makeUIView(context: Context) -> ScrubRail { ScrubRail(deck) }
+    func updateUIView(_ view: ScrubRail, context: Context) {
+        if deck.active { view.start() } else { view.suspend() }
+        _ = deck.selection
+        view.setNeedsLayout()
+    }
+    static func dismantleUIView(_ view: ScrubRail, coordinator: ()) { view.suspend() }
+}
+
+/// The scroll view supplies touch physics only. The layers stay in viewport coordinates, so
+/// neither the number of days nor the number of events determines the size of the view tree.
+final class ScrubRail: UIView, UIScrollViewDelegate {
+    let deck: ReviewDeck
+    private let scroll = UIScrollView()
+    private let haptic = UISelectionFeedbackGenerator()
+    private var display: CADisplayLink?
+    private let film = LayerPool()
+    private let ticks = LayerPool()
+    private let badges = LayerPool()
+    private let trimLayers = LayerPool()
+    private let line = LayerPool()
+    private let labels = NSCache<NSString, UIImage>()
+    private let time = DateFormatter()
+    private let hour = DateFormatter()
+    private var icons = [String: UIImage]()
+    private var hits: [(Double, Timeline.Mark)] = []
+    private var handles: [UIView] = []
+    private var adjusting: Int?
+    private var scaleAtStart = 0.0
+    private var filmAnchor = 0.0
+    private var positions = [Timeline.Mark]()
+    private(set) var visibleMarks = [Timeline.Mark]()
+    var tracking: Bool { scroll.isTracking || pinchActive || adjusting != nil }
+    private var groupSizes = [Int]()
+    private var badgeStep = 0.0
+    private var anchor: Timeline.Mark?
+    func highlight(_ mark: Timeline.Mark) {
+        anchor = mark
+        badgeStep = 0
+        paint()
+    }
+    private var lastHaptic = 0.0
+    #if JIRIS_METRICS && targetEnvironment(simulator)
+        private var trace = DragTrace()
+    #endif
+    private var pinchActive = false
+    private var suppress = false
+    private let extent = 1_000_000.0
+    private var offset = 0.0
+    private var previous = Date.now
+    private var lastEvent: String?
+    private(set) var version = -1
+    private var scale: ScrubScale { ScrubScale(window: deck.window, width: bounds.width) }
+    private let orange = UIColor(Iris.orange)
+    private let minor = UIColor.white.withAlphaComponent(0.27)
+    private let steel = UIColor(white: 0.56, alpha: 1)
+    private let railColor = UIColor(white: 0.12, alpha: 1)
+    private let activityColor = UIColor.white.withAlphaComponent(0.65)
+    private let shade = UIColor.black.withAlphaComponent(0.58)
+
+    init(_ deck: ReviewDeck) {
+        self.deck = deck
+        super.init(frame: .zero)
+        time.timeStyle = .short
+        hour.setLocalizedDateFormatFromTemplate("j")
+        labels.countLimit = 120
+        clipsToBounds = true
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.accessibilityElementsHidden = true
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.decelerationRate = .fast
+        scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+        scroll.bounces = false
+        scroll.delegate = self
+        addSubview(scroll)
+        scroll.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
+        scroll.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap)))
+        for pool in [film, ticks, badges, trimLayers, line] { layer.addSublayer(pool.root) }
+        for i in 0...1 {
+            let handle = UIView()
+            handle.tag = i
+            handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(trim)))
+            handle.accessibilityIdentifier = i == 0 ? "review.start" : "review.end"
+            addSubview(handle)
+            handles.append(handle)
+        }
+        deck.rail = self
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if scroll.bounds.size != bounds.size {
+            scroll.frame = bounds
+            resetScroll()
+        }
+        paint()
+    }
+    func start() {
+        guard display == nil else { return }
+        deck.rail = self
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.preferredFrameRateRange = .init(minimum: 30, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        display = link
+    }
+    func suspend() {
+        display?.invalidate()
+        display = nil
+        scroll.stopScrollingAndZooming()
+    }
+    @objc private func tick() {
+        deck.frame()
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            if deck.moving, let display {
+                trace.sample(display.timestamp, time: deck.position, shown: deck.cover?.image,
+                    nearest: deck.nearest(deck.camera, deck.position))
+            }
+        #endif
+        if let i = adjusting, let pan = handles[i].gestureRecognizers?.first as? UIPanGestureRecognizer {
+            let x = pan.location(in: self).x
+            let edge = max(0, x - bounds.width + 22) - max(0, 22 - x)
+            if edge != 0 {
+                deck.moved(deck.position.addingTimeInterval(edge * scale.seconds * 0.08))
+                adjust(i, x: x)
+            }
+        }
+    }
+
+    func resetScroll() {
+        suppress = true
+        scroll.stopScrollingAndZooming()
+        offset = extent
+        scroll.contentSize = CGSize(
+            width: extent + bounds.width + max(0, Date.now.timeIntervalSince(deck.position) / scale.seconds),
+            height: bounds.height)
+        scroll.contentOffset = CGPoint(x: offset, y: 0)
+        suppress = false
+    }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        guard !pinchActive else { return }
+        offset = scroll.contentOffset.x
+        scroll.contentSize.width =
+            offset + bounds.width + max(0, Date.now.timeIntervalSince(deck.position) / scale.seconds)
+        previous = deck.position
+        haptic.prepare()
+        deck.begin()
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.scroll.begin()
+        #endif
+    }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard !suppress, !pinchActive, adjusting == nil, deck.moving else { return }
+        let delta = scroll.contentOffset.x - offset
+        guard delta != 0 else { return }
+        offset = scroll.contentOffset.x
+        deck.moved(deck.position.addingTimeInterval(delta * scale.seconds))
+        let moment = deck.position
+        let events = deck.days.marks
+        let index = events.lowerBound(moment) - 1
+        let event =
+            index >= 0 && (events[index].to ?? events[index].from.addingTimeInterval(3)) >= moment
+            ? events[index].id : nil
+        let hour = !Calendar.current.isDate(previous, equalTo: moment, toGranularity: .hour)
+        if (event != nil && event != lastEvent || hour) && CACurrentMediaTime() - lastHaptic > 0.09 {
+            lastHaptic = CACurrentMediaTime()
+            haptic.selectionChanged()
+        }
+        previous = moment
+        lastEvent = event
+    }
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            trace.report("drag")
+            Diagnostics.mark("finger lifted")
+        #endif
+        if !decelerate && !pinchActive { finish() }
+    }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if !pinchActive { finish() }
+    }
+    private func finish() {
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            trace.finish()
+            Diagnostics.scroll.end()
+            Diagnostics.sample()
+        #endif
+        deck.settle()
+    }
+    private var filmHeight: Double { bounds.height < 120 ? 0 : min(78, max(32, (bounds.height - 59) * 0.43)) }
+    private var barY: Double { filmHeight + (bounds.height < 120 ? 22 : 29) }
+    private var eventSide: Double { bounds.height < 120 ? 48 : min(106, bounds.height - barY - 32) }
+
+    @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began:
+            pinchActive = true
+            scroll.stopScrollingAndZooming()
+            scaleAtStart = deck.window
+            // Use the nearest tile center as the local origin. Scaling a fractional
+            // stride from the Unix epoch would reshuffle all thumbnails on every frame.
+            let interval = max(58, filmHeight * 16 / 9) * scale.seconds
+            let time = deck.position.timeIntervalSince1970
+            filmAnchor += ((time - filmAnchor) / interval).rounded() * interval
+            deck.begin()
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.scroll.begin()
+            #endif
+        case .changed:
+            deck.window = ScrubScale(window: scaleAtStart / gesture.scale, width: bounds.width).window
+            deck.moved(deck.position)
+        default:
+            pinchActive = false
+            finish()
+        }
+    }
+    @objc private func tap(_ gesture: UITapGestureRecognizer) {
+        let p = gesture.location(in: self)
+        if p.y >= barY - 4, let hit = hits.min(by: { abs($0.0 - p.x) < abs($1.0 - p.x) }),
+            abs(hit.0 - p.x) <= eventSide / 2 + 5
+        {
+            deck.jumpEvent(hit.1)
+        } else {
+            deck.seek(scale.date(p.x, at: deck.position), play: deck.selection == nil)
+        }
+    }
+    @objc private func trim(_ gesture: UIPanGestureRecognizer) {
+        guard let i = gesture.view?.tag else { return }
+        switch gesture.state {
+        case .began:
+            adjusting = i
+            deck.begin()
+        case .changed:
+            adjust(i, x: gesture.location(in: self).x)
+        default:
+            adjusting = nil
+            deck.settle()
+        }
+    }
+    private func adjust(_ index: Int, x: Double) {
+        guard let selection = deck.selection else { return }
+        let value = scale.date(max(0, min(bounds.width, x)), at: deck.position)
+        let updated = scale.trim(selection, start: index == 0, to: value, now: .now)
+        deck.selection = updated
+        let edge = index == 0 ? updated.from : updated.to
+        deck.trimTarget = edge
+        deck.updatePreview()
+        paint()
+    }
+
+    func paint() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let size = scale
+        let date = deck.position
+        let end = min(bounds.width, size.x(.now, at: date))
+        let height = bounds.height
+        let bar = barY
+        let tileHeight = filmHeight
+        let tileWidth = max(58, tileHeight * 16 / 9)
+        let zero = date.timeIntervalSince1970
+        let center = bounds.midX
+        let step = size.major
+        let seconds = size.seconds
+        let zone = Double(TimeZone.current.secondsFromGMT(for: date))
+        let start = size.date(0, at: date)
+        let last = size.date(end, at: date)
+        for image in deck.miniatures.allObjects {
+            if let near = deck.nearest(image.id, date, retain: true) { image.show(near.image) }
+        }
+
+        if tileHeight > 18 {
+            let interval = tileWidth * seconds
+            let anchor = filmAnchor - interval / 2
+            var t = anchor + floor((start.timeIntervalSince1970 - anchor) / interval) * interval
+            while t < last.timeIntervalSince1970 {
+                let x = center + (t - zero) / seconds
+                let stamp = Date(timeIntervalSince1970: t + interval / 2)
+                let target = min(.now, stamp)
+                let near = deck.nearest(deck.camera, target)
+                let picture = deck.days.recording(at: target) == false ? nil : near?.image
+                film.put(x, 0, tileWidth - 2, tileHeight, railColor, picture, radius: 5)
+                t += interval
+            }
+            film.root.masksToBounds = true
+            film.root.anchorPoint = .zero
+            film.root.bounds = CGRect(x: 0, y: 0, width: end, height: tileHeight)
+        }
+        film.end()
+
+        let minorStep = step / (step == 60 || step == 120 || step == 1800 || step == 3600 ? 6 : 5)
+        let first = Int(floor((start.timeIntervalSince1970 + zone) / minorStep))
+        let count = Int((step / minorStep).rounded())
+        for index in first...first + Int(deck.window / minorStep) + 2 {
+            let t = Double(index) * minorStep - zone
+            let x = center + (t - zero) / seconds
+            if x > end { break }
+            let major = index.isMultiple(of: count)
+            if major && x >= 29 && x < bounds.width - 29 && abs(x - center) > 32 {
+                let stamp = Date(timeIntervalSince1970: t)
+                let text = (Calendar.current.component(.minute, from: stamp) == 0 ? hour : time).string(from: stamp)
+                let label = label(text)
+                ticks.put(x - label.size.width / 2, bar - 21, label.size.width, 16, .clear, label.cgImage)
+            }
+        }
+        ticks.put(0, bar, end, 3, railColor, radius: 1)
+        func ranges(_ spans: [Span], color: UIColor, y: Double, height: Double) {
+            var right = -1.0
+            for span in spans where span.to > start && span.from <= last {
+                let x = max(0, size.x(span.from, at: date))
+                let finish = min(end, size.x(span.to, at: date))
+                guard finish > right else { continue }
+                ticks.put(x, y, max(1, finish - x), height, color, radius: 2)
+                right = max(x + 1, finish)
+            }
+        }
+        ranges(deck.days.recorded, color: steel, y: bar, height: 3)
+        ranges(deck.days.motion, color: activityColor, y: bar, height: 2)
+        for index in first...first + Int(deck.window / minorStep) + 2 {
+            let x = center + (Double(index) * minorStep - zone - zero) / seconds
+            if x > end { break }
+            let major = index.isMultiple(of: count)
+            ticks.put(x.rounded(), bar - (major ? 4 : 1), 1, major ? 10 : 5, major ? .white : minor)
+        }
+        ticks.end()
+
+        hits.removeAll(keepingCapacity: true)
+        // Pick representatives independently of viewport position. Starting a new
+        // group at the left edge makes every badge change during a dense-day pan.
+        let separation = (eventSide + 11) * seconds
+        if version != deck.days.version || abs(badgeStep - separation) > separation * 0.05 {
+            version = deck.days.version
+            badgeStep = separation
+            (positions, groupSizes) = deck.days.marks.grouped(spacing: separation, anchor: anchor)
+            visibleMarks = deck.days.marks.representatives(counts: groupSizes, anchor: anchor)
+        }
+        let marks = positions
+        var i = marks.lowerBound(start.addingTimeInterval(-eventSide * seconds))
+        while i < marks.count, marks[i].from <= last {
+            let mark = visibleMarks[i]
+            let x = size.x(marks[i].from, at: date)
+            let icon = icon(mark.label)
+            let side = eventSide
+            let y = bar + 10
+            let photo = deck.previews.event(mark.id)
+            let active = mark.contains(date)
+            badges.put(x - 1, bar, 2, 11, .white, radius: 1)
+            if active {
+                badges.put(x - side / 2 - 2, y - 2, side + 4, side + 4, .white, radius: Iris.radius + 2)
+                let caption = label(L.label(mark.label) + "  " + time.string(from: mark.from), width: 174)
+                let left = min(max(0, x - 87), max(0, bounds.width - 174))
+                badges.put(left, y + side + 4, 174, 16, .clear, caption.cgImage)
+            }
+            badges.put(x - side / 2, y, side, side, railColor, photo, radius: Iris.radius)
+            badges.put(x - side / 2, y + side - 21, 21, 21, .black, icon.cgImage, radius: 10.5)
+            if groupSizes[i] > 1 {
+                let number = label(groupSizes[i].formatted(), width: 40)
+                let width = min(side - 21, max(21, Double(String(groupSizes[i]).count * 8 + 8)))
+                badges.put(x + side / 2 - width, y + side - 21, width, 21, .black, radius: 10.5)
+                badges.put(x + side / 2 - width / 2 - 20, y + side - 18, 40, 16, .clear, number.cgImage)
+            }
+            hits.append((x, mark))
+            i += 1
+        }
+        badges.end()
+        for handle in handles { handle.isHidden = deck.selection == nil }
+        if let range = deck.selection {
+            let left = size.x(range.from, at: date)
+            let right = size.x(range.to, at: date)
+            trimLayers.put(0, 0, max(0, left), height, shade)
+            trimLayers.put(right, 0, max(0, bounds.width - right), height, shade)
+            for y in [0, height - 1.5] { trimLayers.put(left, y, right - left, 1.5, .white) }
+            for i in 0...1 {
+                let x = i == 0 ? left : right
+                let grip = x + (i == 0 ? -3 : 3)
+                trimLayers.put(grip - 4, 0, 8, height, .white, radius: 3)
+                trimLayers.put(grip - 1, height / 2 - 11, 2, 22, .black, radius: 1)
+                handles[i].frame = CGRect(x: i == 0 ? left - 44 : right, y: 0, width: 44, height: height)
+            }
+        }
+        trimLayers.end()
+        line.put(center - 2.5, 0, 5, bar + 9, shade, radius: 2)
+        line.put(center - 1.5, 0, 3, bar + 9, orange, radius: 1.5)
+        line.put(center - 5, 0, 10, 6, orange, radius: 3)
+        line.end()
+    }
+
+    private func label(_ text: String, width: CGFloat = 68) -> UIImage {
+        if let cached = labels.object(forKey: text as NSString) { return cached }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: 16)).image { _ in
+            let font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            text.draw(
+                in: CGRect(x: 0, y: 0, width: width, height: 16),
+                withAttributes: [.font: font, .foregroundColor: UIColor(white: 0.76, alpha: 1), .paragraphStyle: style])
+        }
+        labels.setObject(image, forKey: text as NSString)
+        return image
+    }
+
+    private func icon(_ word: String) -> UIImage {
+        let symbol: String
+        let color = UIColor.white
+        switch word {
+        case "person":
+            symbol = "figure.walk"
+        case "car", "bus", "truck", "motorcycle", "bicycle":
+            symbol = "car.fill"
+        case "dog", "cat", "bird", "horse", "sheep", "cow", "bear":
+            symbol = "pawprint.fill"
+        case "package":
+            symbol = "shippingbox.fill"
+        default:
+            symbol = "waveform"
+        }
+        if let image = icons[symbol] { return image }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { context in
+            color.withAlphaComponent(0.19).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: 26, height: 26))
+            if let glyph = UIImage(
+                systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold))
+            {
+                let size = glyph.size
+                glyph.withTintColor(color).draw(at: CGPoint(x: 13 - size.width / 2, y: 13 - size.height / 2))
+            }
+        }
+        icons[symbol] = image
+        return image
+    }
+}
+
+@MainActor private final class LayerPool {
+    let root = CALayer()
+    private var layers = [CALayer]()
+    private var count = 0
+
+    func put(
+        _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: UIColor,
+        _ image: CGImage? = nil, radius: Double = 0
+    ) {
+        guard w > 0, h > 0 else { return }
+        if count == layers.count {
+            let item = CALayer()
+            item.contentsGravity = .resizeAspectFill
+            item.masksToBounds = true
+            root.addSublayer(item)
+            layers.append(item)
+        }
+        let item = layers[count]
+        item.isHidden = false
+        item.frame = CGRect(x: x, y: y, width: w, height: h)
+        item.cornerRadius = radius
+        item.backgroundColor = color.cgColor
+        if (item.contents as AnyObject?) !== image { item.contents = image }
+        count += 1
+    }
+    func end() {
+        for i in count..<layers.count where !layers[i].isHidden {
+            layers[i].isHidden = true
+            layers[i].contents = nil
+        }
+        count = 0
+    }
+}
+
+/// Keep an inexpensive overview independent of the engine's full-size strip
+/// blocks. Crossing into the next block must not evict the day under the finger.
+@MainActor final class ScrubPreviews {
+    private struct Page: Hashable {
+        enum Kind { case start, coarse, window, day }
+        let camera: String
+        let kind: Kind
+    }
+    private typealias Sample = (image: CGImage, time: Date)
+    private var pages: [Page: [Sample]] = [:]
+    private var tasks: [Page: Task<Void, Never>] = [:]
+    private var centers: [Page: (at: Date, span: Double, pixels: Int)] = [:]
+    private var eventTasks: [String: Task<Void, Never>] = [:]
+    private let pictures = NSCache<NSString, UIImage>()
+    private(set) var revision = 0
+    private(set) var first = true
+    private var retry: [String: Date] = [:]
+
+    init() { pictures.countLimit = 40 }
+
+    func clear() {
+        tasks.values.forEach { $0.cancel() }
+        eventTasks.values.forEach { $0.cancel() }
+        tasks.removeAll()
+        eventTasks.removeAll()
+        centers.removeAll()
+        pages.removeAll()
+        pictures.removeAllObjects()
+        retry.removeAll()
+        first = true
+    }
+
+    func event(_ id: String) -> CGImage? { pictures.object(forKey: id as NSString)?.cgImage }
+
+    func loadEvents(_ api: API, marks: [Timeline.Mark], at time: Date, window: Double) {
+        // Visit the visible groups first, then warm the neighbouring hours.
+        // Limit the working set so prefetch cannot evict the photos on screen.
+        let reach = window * 0.6 + 7200
+        var right = marks.lowerBound(time)
+        var left = right - 1
+        for _ in 0..<24 {
+            guard eventTasks.count < 4 else { break }
+            let before = left >= 0 ? time.timeIntervalSince(marks[left].from) : Double.infinity
+            let after = right < marks.count ? marks[right].from.timeIntervalSince(time) : Double.infinity
+            guard min(before, after) <= reach else { break }
+            let mark = marks[before < after ? left : right]
+            if before < after { left -= 1 } else { right += 1 }
+            let id = mark.id
+            guard id.isIdentifier, event(id) == nil, eventTasks[id] == nil,
+                retry[id, default: .distantPast] <= .now else { continue }
+            eventTasks[id] = Task { [weak self] in
+                let image = await Self.eventCrop(api, id: id, label: mark.label)
+                guard let self, !Task.isCancelled else { return }
+                self.eventTasks[id] = nil
+                if let image {
+                    self.pictures.setObject(image, forKey: id as NSString)
+                    self.revision &+= 1
+                } else {
+                    self.retry = self.retry.filter { $0.value > .now }
+                    self.retry[id] = Date.now.addingTimeInterval(60)
+                }
+            }
+        }
+    }
+
+    @concurrent private static func eventCrop(_ api: API, id: String, label: String) async -> UIImage? {
+        guard let picture = try? await Frames.event(api, id: id, label: label, points: 72, scale: 8) else { return nil }
+        let image = picture.image
+        guard let region = picture.preview else { return UIImage(cgImage: image) }
+        let pixels = region.applying(CGAffineTransform(scaleX: CGFloat(image.width), y: CGFloat(image.height)))
+        return UIImage(cgImage: image.cropping(to: pixels.integral) ?? image)
+    }
+
+    func nearest(_ camera: String, _ time: Date) -> (image: CGImage, time: Date)? {
+        var best: Sample?
+        for kind in [Page.Kind.start, .coarse, .window, .day] {
+            guard let list = pages[Page(camera: camera, kind: kind)], !list.isEmpty else { continue }
+            var low = 0
+            var high = list.count
+            while low < high {
+                let i = (low + high) / 2
+                if list[i].time < time { low = i + 1 } else { high = i }
+            }
+            for i in max(0, low - 1)...min(list.count - 1, low) {
+                if let best, abs(best.time.timeIntervalSince(time)) <= abs(list[i].time.timeIntervalSince(time)) {
+                    continue
+                }
+                best = list[i]
+            }
+        }
+        return best
+    }
+
+    func retain(_ cameras: Set<String>) {
+        for key in Array(centers.keys) where !cameras.contains(key.camera) {
+            tasks.removeValue(forKey: key)?.cancel()
+            centers[key] = nil
+            pages[key] = nil
+        }
+    }
+
+    func prepare(_ api: API, camera: String, primary: Bool, time: Date, window: Double, direction: Double) {
+        let pixels = primary ? 192 : 96
+        func load(_ kind: Page.Kind, center: Date, span: Double, step: Int) {
+            let key = Page(camera: camera, kind: kind)
+            if let old = centers[key], old.pixels >= pixels, abs(old.at.timeIntervalSince(center)) < span * 0.22,
+                abs(old.span - span) < span * 0.3 { return }
+            // Supersede an in-flight page after a jump, retaining its decoded
+            // predecessor until the replacement is ready.
+            tasks[key]?.cancel()
+            let to = min(Date.now, center.addingTimeInterval(span / 2))
+            let from = max(to.addingTimeInterval(-span), center.addingTimeInterval(-span / 2))
+            guard to.timeIntervalSince(from) >= 1 else { return }
+            centers[key] = (center, span, pixels)
+            tasks[key] = Task { [weak self] in
+                let batch = await Self.fetch(api, camera: camera, from: from, to: to, step: step, pixels: pixels)
+                guard let self, !Task.isCancelled else { return }
+                self.tasks[key] = nil
+                if self.first && primary && (kind == .start || kind == .coarse) { self.first = false }
+                guard !batch.isEmpty else { return }
+                #if JIRIS_METRICS && targetEnvironment(simulator)
+                    if primary && !self.pages.keys.contains(where: { $0.camera == camera }) {
+                        Diagnostics.mark("first scrub previews")
+                    }
+                #endif
+                self.pages[key] = batch
+                self.revision &+= 1
+            }
+        }
+        if pages[Page(camera: camera, kind: .start)] == nil {
+            load(.start, center: time, span: primary ? 20 : 8, step: 2)
+        }
+        if first {
+            // Start a low-density pass before the first touch. During a cold drag
+            // the initial few seconds alone cannot cover the width of the rail.
+            if primary {
+                let step = min(3600, max(2, Int(ceil(window / 22))))
+                load(.coarse, center: time, span: 2 * window, step: step)
+            }
+            return
+        }
+        let limit = primary ? 92.0 : 38.0
+        let step = max(2, Int(ceil(window / limit)))
+        load(.window, center: time.addingTimeInterval(direction * window * 0.15), span: 1.4 * window, step: step)
+        let end = min(Date.now, time.addingTimeInterval(43200))
+        load(.day, center: end.addingTimeInterval(-43200), span: 86400, step: primary ? 662 : 1702)
+    }
+
+    @concurrent private static func fetch(_ api: API, camera: String, from: Date, to: Date, step: Int, pixels: Int)
+        async -> [Sample]
+    {
+        guard camera.isIdentifier else { return [] }
+        let query = Span(from: from, to: to).query + [URLQueryItem(name: "every", value: String(step))]
+        do {
+            let request = try api.request(api.url("cameras/\(camera)/recording/strip", query))
+            let (data, _) = try await api.data(request)
+            var samples: [Sample] = []
+            var parser = StreamParser()
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: pixels
+            ]
+            try parser.feed(data) { record in
+                try Task.checkCancellation()
+                guard record.kind == StreamRecordKind.jpeg.rawValue, samples.count < 160,
+                    let source = CGImageSourceCreateWithData(record.payload as CFData, nil),
+                    let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return }
+                samples.append((image, Date(timeIntervalSince1970: Double(record.timestampUs) / 1e6)))
+            }
+            try parser.finish()
+            return samples
+        } catch { return [] }
+    }
+}
+
+#if JIRIS_METRICS && targetEnvironment(simulator)
+    /// Compare the assigned preview with the closest decoded sample available
+    /// at the display callback. Source spacing and UI delay are separate.
+    @MainActor private struct DragTrace {
+        var frames = 0, late = 0, over33 = 0, lag = 0, empty = 0, held = 0, distant = 0
+        var previous = 0.0, worst = 0.0, changed = 0.0
+        var mismatch: Double?
+        var lastImage: CGImage?
+        var lastTime: Date?
+
+        mutating func sample(_ now: Double, time: Date, shown: CGImage?, nearest: ReviewDeck.Preview?) {
+            defer { previous = now }
+            if previous > 0 {
+                let ms = 1000 * (now - previous)
+                frames += 1
+                worst = max(worst, ms)
+                if ms > 16.7 { late += 1 }
+                if ms > 33 { over33 += 1 }
+            }
+            guard let nearest else { empty += 1; return }
+            if nearest.image !== shown {
+                if let mismatch { if now - mismatch > 0.1 { lag += 1 } } else { mismatch = now }
+            } else { mismatch = nil }
+            if abs(nearest.time.timeIntervalSince(time)) > 0.1 { distant += 1 }
+            if lastImage !== shown || time == lastTime { changed = now }
+            else if now - changed > 0.1 { held += 1 }
+            lastImage = shown
+            lastTime = time
+        }
+        func report(_ phase: String) {
+            Diagnostics.mark("\(phase) frames \(frames) late \(late) over33 \(over33) worstUs \(Int(worst * 1000)) lag \(lag) empty \(empty) held \(held) distant \(distant)")
+        }
+
+        mutating func finish() {
+            report("scrub")
+            self = DragTrace()
+        }
+    }
+#endif

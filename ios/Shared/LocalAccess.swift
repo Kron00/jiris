@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Security
+import Synchronization
 
 struct LocalAccess: Codable, Equatable {
     let addresses: [String]
@@ -18,7 +19,7 @@ struct LocalAccess: Codable, Equatable {
                     && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
             }), let server = API.address("https://" + name)
         else { return nil }
-        return Session(server: server, token: paired.token, needsPassword: paired.needsPassword, local: self)
+        return Session(server: server, token: paired.token, needsPassword: paired.needsPassword, local: self, tokenID: paired.tokenID)
     }
 
     static func valid(_ value: String) -> Bool {
@@ -59,24 +60,70 @@ struct LocalAccess: Codable, Equatable {
     }
 }
 
+struct StreamTaskHandler: Sendable {
+    let onResponse: @Sendable (URLResponse) -> URLSession.ResponseDisposition
+    let onData: @Sendable (Data) -> Void
+    let onComplete: @Sendable ((any Error)?) -> Void
+}
+
 final class PinnedTransport: Sendable {
+    private final class WeakBox: @unchecked Sendable { weak var value: PinnedTransport? }
+    private static let pool = Mutex<[String: WeakBox]>([:])
+
     let session: URLSession
+    let delegate: NoRedirect
     let fingerprint: String
+
+    static func shared(_ fingerprint: String) -> PinnedTransport {
+        let key = fingerprint.lowercased()
+        return pool.withLock { map in
+            if let existing = map[key]?.value { return existing }
+            let created = PinnedTransport(key)
+            let box = WeakBox()
+            box.value = created
+            map[key] = box
+            return created
+        }
+    }
+
     init(_ fingerprint: String) {
         self.fingerprint = fingerprint.lowercased()
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpShouldSetCookies = false
         config.httpMaximumConnectionsPerHost = 24
+        config.waitsForConnectivity = false
+        let delegate = NoRedirect(pin: self.fingerprint)
+        self.delegate = delegate
         session = URLSession(
-            configuration: config, delegate: NoRedirect(pin: self.fingerprint), delegateQueue: nil)
+            configuration: config, delegate: delegate,
+            delegateQueue: NoRedirect.makeQueue("JIris.pinned"))
     }
     deinit { session.finishTasksAndInvalidate() }
 }
 
-final class NoRedirect: NSObject, URLSessionTaskDelegate {
+final class NoRedirect: NSObject, URLSessionDataDelegate, Sendable {
     let pin: String?
+    private let handlers = Mutex<[Int: StreamTaskHandler]>([:])
+
     init(pin: String? = nil) { self.pin = pin }
+
+    static func makeQueue(_ name: String) -> OperationQueue {
+        let queue = OperationQueue()
+        queue.name = name
+        queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .userInitiated
+        return queue
+    }
+
+    func register(_ task: URLSessionDataTask, handler: StreamTaskHandler) {
+        handlers.withLock { $0[task.taskIdentifier] = handler }
+    }
+
+    func unregister(_ taskIdentifier: Int) {
+        _ = handlers.withLock { $0.removeValue(forKey: taskIdentifier) }
+    }
+
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
@@ -100,6 +147,25 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
         completionHandler(.useCredential, URLCredential(trust: trust))
     }
+
+    func urlSession(
+        _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+        completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
+    ) {
+        let handler = handlers.withLock { $0[dataTask.taskIdentifier] }
+        completionHandler(handler?.onResponse(response) ?? .allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let handler = handlers.withLock { $0[dataTask.taskIdentifier] }
+        handler?.onData(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        let handler = handlers.withLock { $0.removeValue(forKey: task.taskIdentifier) }
+        handler?.onComplete(error)
+    }
+
     static func matches(_ data: Data, pin: String) -> Bool {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == pin.lowercased()
     }
