@@ -79,7 +79,7 @@ For agents. Update it when you finish a part.
   restrict much video on normal plans. So the app takes the small stream away from home until somebody
   opens one camera, and it hangs up when nobody looks.
 - **A phone that is slow gets fewer pictures, not later ones.** Each viewer has a short queue, and the kernel
-  may hold only 128 KB for it. When that is full, the recorder goes on with the newest key frame.
+  may hold only 128 KB for it. When that is full, the phone gets the next key frame and goes on from there.
 - **Small pictures for scrubbing are made while recording,** one every two seconds, from the small stream. A
   day of one camera is under 1 GB. Making them when somebody scrubs would take seconds each time.
 - **The first goal is the setup that the owner has in Blue Iris,** and then to tune it. The file
