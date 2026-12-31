@@ -877,13 +877,14 @@ private final class StreamWorker: @unchecked Sendable {
             guard oldAPI != newAPI else { return }
             let nextMode = Mode.live(api: newAPI, camera: camera, main: main, audio: audio)
             self.mode = nextMode
-            if self.active != nil && self.hasPicture {
-                // Overlap: keep the current picture running while the new route connects.
+            if self.active != nil && !self.stalled {
+                // Race/overlap: keep the active request or picture running while the new route connects.
                 self.standby?.cancel()
                 self.openConnection(for: nextMode, staged: true)
             } else {
                 self.cancelConnections(removeImage: false)
                 self.retry.reset()
+                self.resetTimeline()
                 self.openConnection(for: nextMode, staged: false)
             }
         }
@@ -1273,7 +1274,8 @@ private final class StreamWorker: @unchecked Sendable {
         case .endOfRecording:
             if !attempt.staged, case .recording = mode {
                 endedFromServer = true
-                if !hasPicture || lastEnqueuedDisplayUs == 0 {
+                if !hasPicture || !reachedFrom || lastEnqueuedDisplayUs == 0 {
+                    synchronizer.rate = 0
                     publishState(.ended, hasPicture: hasPicture, stalled: false, capacityLimited: false)
                 }
             }
@@ -1341,6 +1343,12 @@ private final class StreamWorker: @unchecked Sendable {
         latency = LiveLatencyMonitor(startedAt: now)
         _ = latency?.recordFrame(ptsUs: newest.ptsUs, at: now)
         if !muted && attempt.audioFormat != nil { attachAudioIfNeeded() }
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            if !loggedFirstFrame, case .live(_, _, let main, _) = mode {
+                loggedFirstFrame = true
+                Diagnostics.mark(main ? "main stream" : "tile stream")
+            }
+        #endif
         publishState(.playing, hasPicture: true, stalled: false, capacityLimited: false)
         callbacks.onTime(Date(timeIntervalSince1970: Double(newest.ptsUs) / 1_000_000.0))
     }
@@ -1596,8 +1604,9 @@ private final class StreamWorker: @unchecked Sendable {
                 )
             } else {
                 endedFromServer = true
-                if !hasPicture {
-                    publishState(.ended, hasPicture: false, stalled: false, capacityLimited: false)
+                if !hasPicture || !reachedFrom {
+                    synchronizer.rate = 0
+                    publishState(.ended, hasPicture: hasPicture, stalled: false, capacityLimited: false)
                 }
             }
         case .still:
@@ -1707,6 +1716,9 @@ private final class StreamWorker: @unchecked Sendable {
     /// Live. main: the large picture, else the small one.
     func live(_ api: API, camera: String, main: Bool) {
         activeLiveKey = (camera, main)
+        if state == .idle || state == .ended || state == .offline {
+            state = .connecting
+        }
         let audio = main && !muted
         worker.start(.live(api: api, camera: camera, main: main, audio: audio), muted: muted)
     }
@@ -1714,6 +1726,7 @@ private final class StreamWorker: @unchecked Sendable {
     /// A recording from a moment on. The picture that is there stays until the new one is ready.
     func play(_ api: API, camera: String, from: Date, speed: Double = 1) {
         activeLiveKey = nil
+        state = .connecting
         let audio = !muted && abs(speed - 1.0) < 0.01
         worker.start(.recording(api: api, camera: camera, from: from, speed: speed, audio: audio), muted: muted)
     }
@@ -1721,6 +1734,7 @@ private final class StreamWorker: @unchecked Sendable {
     /// The sharp picture of a moment in the recordings, without playing.
     func still(_ api: API, camera: String, at: Date) {
         activeLiveKey = nil
+        state = .connecting
         worker.start(.still(api: api, camera: camera, at: at), muted: true)
     }
 
@@ -1869,7 +1883,7 @@ struct StreamKey: Hashable, Sendable {
     }
 
     @discardableResult
-    func acquire(api: API, camera: String, main: Bool, lease: UUID) -> VideoStream {
+    func acquire(api: API, camera: String, main: Bool, lease: UUID, muted: Bool = true) -> VideoStream {
         let key = StreamKey(camera: camera, main: main)
         if let entry = entries[key] {
             entry.graceTask?.cancel()
@@ -1879,6 +1893,9 @@ struct StreamKey: Hashable, Sendable {
                 entry.prewarmLease = nil
             }
             entry.leases.insert(lease)
+            if main && entry.stream.muted != muted {
+                entry.stream.muted = muted
+            }
             if entry.api != api {
                 entry.api = api
                 entry.stream.switchAPI(api)
@@ -1888,6 +1905,7 @@ struct StreamKey: Hashable, Sendable {
             return entry.stream
         }
         let stream = VideoStream()
+        if main { stream.muted = muted }
         let entry = Entry(stream: stream, api: api)
         entry.leases.insert(lease)
         entries[key] = entry
@@ -2121,7 +2139,7 @@ struct StripBlock: Hashable, Sendable {
                 readingDisk.insert(block)
                 diskQueue.async { [weak self] in
                     let diskBytes = try? Data(contentsOf: file)
-                    guard let diskBytes, !diskBytes.isEmpty else {
+                    guard let diskBytes else {
                         Task { @MainActor [weak self] in
                             guard let self else { return }
                             self.readingDisk.remove(block)
@@ -2132,7 +2150,7 @@ struct StripBlock: Hashable, Sendable {
                         }
                         return
                     }
-                    let decoded = Self.decodeStripStream(diskBytes)
+                    let decoded = diskBytes.isEmpty ? [] : Self.decodeStripStream(diskBytes)
                     Task { @MainActor [weak self] in
                         guard let self else { return }
                         self.readingDisk.remove(block)

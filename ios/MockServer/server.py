@@ -334,10 +334,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
 
-        head = bytearray(pack_record(1, 0, kf_ts, loop.video_config))
+        pending_head = bytearray(pack_record(1, 0, kf_ts, loop.video_config))
         if want_audio and loop.audio_config:
-            head += pack_record(3, 0, kf_ts, loop.audio_config)
-        self.send_chunk(bytes(head))
+            pending_head += pack_record(3, 0, kf_ts, loop.audio_config)
 
         v_idx = kf_idx
         v_base = cycle_base
@@ -366,7 +365,9 @@ class Handler(BaseHTTPRequestHandler):
                         time.sleep(sleep_s)
                 flags = (1 if is_key else 0) | (2 if (first and jumped) else 0)
                 first = False
-                out = bytearray(pack_record(2, flags, frame_ts, payload))
+                out = pending_head if pending_head else bytearray()
+                pending_head = None
+                out += pack_record(2, flags, frame_ts, payload)
                 if want_audio and loop.audio and frame_ts >= effective_from:
                     while True:
                         a_off, _, a_payload = loop.audio[a_idx]
@@ -569,6 +570,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def folder(self, camera):
         return self.server.media / self.media_key(camera)
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
 
     def do_GET(self):
         try:
