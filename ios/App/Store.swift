@@ -38,9 +38,9 @@ import UserNotifications
                 cameras = savedCameras
                 user = savedUser
                 let ordered = Self.orderedCameras(savedCameras)
-                Frames.preload(origin, ids: Array(ordered.prefix(6).map(\.id)))
+                Frames.preload(origin, ids: Array(ordered.prefix(4).map(\.id)))
                 // Start live requests immediately in parallel with /me, /cameras, and route racing.
-                streams.prewarm(api: origin, cameras: ordered, limit: 6)
+                streams.prewarm(api: origin, cameras: ordered, limit: 4)
                 showingLaunchStill = false
                 if session.server.scheme == "https", session.fingerprint == nil, let local = session.local {
                     Task { @MainActor [weak self] in
@@ -233,16 +233,15 @@ import UserNotifications
         if client.transport != nil && direct == nil {
             setDirect(client)
         }
-        if user != nil { user = me }
-        if !me.role.controls { profiles = [] }
+        if !me.role.controls && !profiles.isEmpty { profiles = [] }
         if !me.role.manages {
             if tab == 3 { tab = 0 }
         }
-        cameras = list
-        user = me
+        if cameras != list { cameras = list }
+        if user != me { user = me }
         initialStill = nil
-        showingLaunchStill = false
-        offline = false
+        if showingLaunchStill { showingLaunchStill = false }
+        if offline { offline = false }
         revision += 1
         let token = saved.token
         Task {

@@ -5,7 +5,7 @@ enum Role: String, Codable, CaseIterable {
     var controls: Bool { self != .viewer }
     var manages: Bool { self == .admin }
 }
-struct User: Codable, Identifiable {
+struct User: Codable, Identifiable, Equatable {
     var id: String
     var username: String
     var role: Role
@@ -58,7 +58,7 @@ struct Account: Encodable {
         try c.encode(cameraIds, forKey: .cameraIds)
     }
 }
-struct Camera: Codable, Identifiable {
+struct Camera: Codable, Identifiable, Equatable {
     struct Status: Codable, Equatable {
         let state: String
         let recording: Bool?
@@ -81,11 +81,11 @@ struct Camera: Codable, Identifiable {
     let zones: [Zone]?
     var title: String { name ?? id }
 }
-struct Source: Codable {
+struct Source: Codable, Equatable {
     var url: String
     var transport: String?
 }
-struct Recording: Codable {
+struct Recording: Codable, Equatable {
     var mode: String?
     var preSeconds, postSeconds, keepDays, maxGb: Int?
     enum CodingKeys: CodingKey { case mode, preSeconds, postSeconds, keepDays, maxGb }
@@ -98,18 +98,18 @@ struct Recording: Codable {
         try c.encodeIfPresent(maxGb, forKey: .maxGb)
     }
 }
-struct Motion: Codable {
+struct Motion: Codable, Equatable {
     var enabled: Bool?
     var sensitivity: Int?
     var masks: [Polygon]?
 }
-struct Detection: Codable {
+struct Detection: Codable, Equatable {
     var enabled: Bool?
     var labels: [String]?
     var minScore, fps: Double?
 }
 typealias Polygon = [[Double]]
-struct Zone: Codable {
+struct Zone: Codable, Equatable {
     var id: String?
     var name: String
     var area: Polygon
