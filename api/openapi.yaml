@@ -1,13 +1,12 @@
-# The contract of JIris. The web app, the phone app, the `jiris` command and the MCP server use
-# only this. Change it here first, then in the code. Texts here are for developers. Words on a
+# The contract of JIris. The iOS app, the `jiris` command and the MCP server use only this. Change it here first, then in the code. Texts here are for developers. Words on a
 # screen are not (see AGENTS.md).
 openapi: 3.1.0
 info: {title: JIris API, version: 0.1.0}
 servers: [{url: /api/v1}]
-security: [{token: []}, {session: []}]
+security: [{token: []}]
 
 tags:
-  - {name: access, description: "Pairing, login, users and tokens. Roles: viewer sees cameras and events, operator also moves cameras and handles events, admin changes settings."}
+  - {name: access, description: "Pairing, users and tokens. Roles: viewer sees cameras and events, operator also moves cameras and handles events, admin changes settings."}
   - {name: cameras}
   - {name: video, description: "Live video, recordings and exports"}
   - {name: events}
@@ -28,11 +27,7 @@ paths:
       requestBody: {content: {application/json: {schema: {type: object, required: [code, device_name], properties: {code: {type: string}, device_name: {type: string}, push: {$ref: "#/components/schemas/PushTarget"}}}}}}
       responses: {"200": {description: "Paired", content: {application/json: {schema: {$ref: "#/components/schemas/NewToken"}}}}, "401": {$ref: "#/components/responses/Error"}, "429": {$ref: "#/components/responses/Error"}}
   /pairing-codes:
-    post: {tags: [access], operationId: createPairingCode, summary: "Admin. Valid for 10 minutes. `link` is for a QR code.", requestBody: {content: {application/json: {schema: {type: object, properties: {role: {$ref: "#/components/schemas/Role"}}}}}}, responses: {"201": {description: "Code", content: {application/json: {schema: {type: object, properties: {code: {type: string}, link: {type: string, examples: ["jiris://pair?host=box.example.com&code=ABCD-1234"]}, expires_at: {$ref: "#/components/schemas/Time"}}}}}}}}
-  /login:
-    post: {tags: [access], operationId: login, security: [], summary: "Sets the session cookie of the web app", requestBody: {content: {application/json: {schema: {type: object, required: [username, password], properties: {username: {type: string}, password: {type: string, format: password}}}}}}, responses: {"200": {description: "Signed in", content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}, "401": {$ref: "#/components/responses/Error"}}}
-  /logout:
-    post: {tags: [access], operationId: logout, responses: {"204": {description: "Signed out"}}}
+    post: {tags: [access], operationId: createPairingCode, summary: "A new phone for yourself, or for another user when an admin asks. Valid for 10 minutes. `link` is for a QR code.", requestBody: {content: {application/json: {schema: {type: object, properties: {user_id: {type: string, description: "Default: the user who asks"}}}}}}, responses: {"201": {description: "Code", content: {application/json: {schema: {type: object, properties: {code: {type: string}, link: {type: string, examples: ["jiris://pair?host=box.example.com&code=ABCD-1234"]}, expires_at: {$ref: "#/components/schemas/Time"}}}}}}}}
   /me:
     get: {tags: [access], operationId: getMe, responses: {"200": {description: "Who is signed in", content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}}}
   /users:
@@ -149,7 +144,6 @@ paths:
 components:
   securitySchemes:
     token: {type: http, scheme: bearer}
-    session: {type: apiKey, in: cookie, name: jiris_session}
   parameters:
     id: {name: id, in: path, required: true, schema: {type: string}}
     stream: {name: stream, in: query, description: "sub is smaller, for grids", schema: {enum: [main, sub], default: main}}
@@ -157,7 +151,7 @@ components:
     from: {name: from, in: query, required: true, schema: {$ref: "#/components/schemas/Time"}}
     to: {name: to, in: query, required: true, schema: {$ref: "#/components/schemas/Time"}}
   requestBodies:
-    User: {content: {application/json: {schema: {type: object, properties: {username: {type: string}, password: {type: string, format: password}, role: {$ref: "#/components/schemas/Role"}, camera_ids: {type: [array, "null"], items: {type: string}, description: "null: all cameras"}}}}}}
+    User: {content: {application/json: {schema: {type: object, properties: {username: {type: string}, role: {$ref: "#/components/schemas/Role"}, camera_ids: {type: [array, "null"], items: {type: string}, description: "null: all cameras"}}}}}}
     Camera: {content: {application/json: {schema: {$ref: "#/components/schemas/CameraInput"}}}}
     Profile: {content: {application/json: {schema: {$ref: "#/components/schemas/Profile"}}}}
     AlertRule: {content: {application/json: {schema: {$ref: "#/components/schemas/AlertRule"}}}}
@@ -168,7 +162,7 @@ components:
     Time: {type: string, format: date-time}
     Role: {enum: [viewer, operator, admin]}
     Label: {type: string, description: "person, car, truck, bus, bicycle, motorcycle, dog, cat, bird, package, or motion when no detector ran", examples: [person]}
-    PushTarget: {type: object, required: [kind, token], properties: {kind: {enum: [expo, unifiedpush]}, token: {type: string}}}
+    PushTarget: {type: object, required: [kind, token], properties: {kind: {enum: [apns]}, token: {type: string}}}
     User: {type: object, properties: {id: {type: string}, username: {type: string}, role: {$ref: "#/components/schemas/Role"}, camera_ids: {type: [array, "null"], items: {type: string}}}}
     Token: {type: object, properties: {id: {type: string}, name: {type: string}, role: {$ref: "#/components/schemas/Role"}, created_at: {$ref: "#/components/schemas/Time"}, last_used_at: {type: [string, "null"], format: date-time}}}
     NewToken: {type: object, required: [token, id], properties: {id: {type: string}, token: {type: string}, role: {$ref: "#/components/schemas/Role"}, box_name: {type: string}}}

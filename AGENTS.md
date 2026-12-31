@@ -3,7 +3,7 @@
 JIris is an operating system for a camera recorder (NVR). You plug a preconfigured USB stick
 into a PC. It installs itself, joins the owner's tailnet, finds the cameras, records them, and
 detects people, cars and animals on a Google Coral or whatever accelerator the PC has. The owner
-watches live video and events in the web app and the phone app. An agent can change every setting.
+watches live video and events in the iOS app. An agent can change every setting.
 Blue Iris is the feature benchmark: what it can do, JIris should do.
 
 It is built on t3os (Ubuntu 26.04 with an unattended installer). This file is for agents that
@@ -11,13 +11,15 @@ change this repo.
 
 ## Who does what
 
-- **Front-end work goes to GPT-6.3 Astra.** That means anything a person looks at: the web app,
-  the phone app, layouts, styles and components. In T3 Code, use `delegate_task` with
+- **There is one app: a native iOS app. Do not build a web app,** a web page for settings or an
+  Android app. The box itself serves only the API.
+- **Front-end work goes to GPT-6.3 Astra.** That means anything a person looks at: the iOS app, its
+  layouts, styles and components. In T3 Code, use `delegate_task` with
   `providerInstanceId: "codex"` and `model: "gpt-6.3-astra"`. Give it the API contract and the
   screens to build. If Astra is not available, say so and stop. Do not use another model instead.
-- **All words that a person will see are written by Gemini Neon.** That means text in the web app and
-  the phone app, notifications, emails, error messages, the installer's screens, the README, release
-  notes and the website. Use `delegate_task` with `providerInstanceId: "antigravity"` and
+- **All words that a person will see are written by Gemini Neon.** That means text in the iOS
+  app, notifications, emails, error messages, the installer's screens, the README, and release
+  notes. Use `delegate_task` with `providerInstanceId: "antigravity"` and
   `model: "gemini-4-neon"`. Give it the place, the facts and the space that the text has. Astra builds
   the screens, and Neon writes the words on them. Do not write such text yourself, and do not reword
   what Neon wrote. If a fact in it is wrong, send it back. If Neon is not available, say so, and mark
@@ -40,9 +42,9 @@ change this repo.
 
 ## Rules for the product
 
-- **Everything goes through the API.** The web app, the phone app, the `jiris` command and the MCP
-  server for agents all use the same API. A setting that only a screen can change is a bug.
-- **Recording comes first.** Detection, the apps and updates may fail or restart. Recording must
+- **Everything goes through the API.** The iOS app, the `jiris` command and the MCP server for
+  agents all use the same API. A setting that only a screen can change is a bug.
+- **Recording comes first.** Detection, the app and updates may fail or restart. Recording must
   go on. Never put work in the recording path that can block it.
 - **Updates are automatic and can be undone.** A box takes signed releases from this repo's GitHub
   Releases, checks its own health after the switch, and goes back to the old version if that
@@ -60,8 +62,8 @@ change this repo.
 | `stick/` | Builds the installer. `stick/root/` is copied to `/` on the PC |
 | `bin/` | Release and support tools |
 | `api/` | `openapi.yaml`, the contract that everything uses. Change it first, then the code |
-| `apps/shared/` | Design tokens, the API client and `copy/en.json`, all words on the screens |
-| `apps/web/`, `apps/mobile/` | The web app and the phone app |
+| `cmd/`, `internal/` | The recorder, `jirisd`, in Go |
+| `ios/` | The iOS app, in Swift. It is built on a Mac |
 | `tests/` | Tests of the installer and the system files |
 | `LICENSES/` | Licenses of code that we took over. Keep the t3os notice |
 
@@ -72,6 +74,7 @@ you finish a part. Add new top-level folders to the table above.
 
 ```sh
 python3 -m unittest discover tests
+go vet ./... && go test -race ./...
 git grep -lIE '^(#!.*(/|[[:space:]])(ba|da)?sh([[:space:]]|$)|# shellcheck shell=)' | xargs shellcheck --severity=warning --exclude=SC2010
 tests/private-check.sh
 ```
