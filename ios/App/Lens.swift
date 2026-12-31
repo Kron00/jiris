@@ -65,7 +65,7 @@ struct LensPage<Content: View>: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
         }
-        .background(.black.ignoresSafeArea())
+        .background(Color.black, ignoresSafeAreaEdges: .all)
     }
 }
 
