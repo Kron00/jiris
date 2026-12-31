@@ -25,6 +25,24 @@ def date(text):
     return datetime.fromisoformat(text.replace('Z', '+00:00'))
 
 
+def review_day():
+    # Aligned with the generated loop so the first frame after the gap is a key frame.
+    base = int(time.time()) // 12 * 12
+    end = base - 3600
+    minutes = [4, 13, 19, 29, 42, 56, 85, 101, 114, 126, 138, 173, 184, 216, 290,
+               349, 429, 497, 521, 566, 653, 784, 822, 1163, 1251, 1335]
+    labels = ['person', 'car', 'dog', 'cat', 'person', 'car', 'person']
+    events.clear()
+    for i, minute in enumerate(minutes + [m + 1440 for m in minutes if m % 3]):
+        for camera in cameras:
+            stamp = base - minute * 60
+            events.append(dict(id=str(len(events)), camera_id=camera['id'], label=labels[i % len(labels)],
+                               started_at=datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
+                               ended_at=datetime.fromtimestamp(stamp + 7, timezone.utc).isoformat(),
+                               has_recording=True, starred=i == 1, reviewed=i > 2, zones=['Path']))
+    return end - 1200, end
+
+
 def pack_record(kind, flags, ts_us, payload):
     return struct.pack('>BBHIq', kind, flags, 0, len(payload), ts_us) + payload
 
@@ -310,11 +328,15 @@ class Handler(BaseHTTPRequestHandler):
         loop = self.server.loops[self.media_key(camera_id)]['main']
 
         now_us = int(time.time() * 1_000_000)
-        rec_start = now_us - 86_400 * 1_000_000
+        rec_start = now_us - self.server.retention * 1_000_000
         if from_us > now_us:
             return self.fail('no_recording', 404)
         jumped = False
         effective_from = from_us
+        gap_start, gap_end = (s * 1_000_000 for s in self.server.gap)
+        if gap_start <= effective_from < gap_end:
+            effective_from = gap_end
+            jumped = True
         if effective_from < rec_start:
             effective_from = rec_start
             jumped = True
@@ -358,6 +380,12 @@ class Handler(BaseHTTPRequestHandler):
             frame_ts = v_base + off_us
             if frame_ts > now_us:
                 break
+            if gap_start <= frame_ts < gap_end:
+                v_base, v_idx = gap_end, 0
+                a_base, a_idx = gap_end, 0
+                effective_from += gap_end - gap_start
+                jumped = first = True
+                continue
             if not key_only or is_key:
                 ahead_us = frame_ts - effective_from
                 if ahead_us > lead_us:
@@ -397,7 +425,8 @@ class Handler(BaseHTTPRequestHandler):
         to_sec = int(date(query['to'][0]).timestamp())
         every = max(2, min(3600, int(query.get('every', ['60'])[0])))
         now_sec = int(time.time())
-        rec_start = now_sec - 86_400
+        rec_start = now_sec - self.server.retention
+        gap_start, gap_end = self.server.gap
         strips = self.server.loops[self.media_key(camera_id)]['strips']
 
         out = bytearray()
@@ -408,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
             win_end = min(step + every, to_sec, now_sec)
             if win_start < win_end:
                 pic_t = win_start if win_start % 2 == 0 else win_start + 1
-                if pic_t < win_end:
+                if pic_t < win_end and not gap_start <= pic_t < gap_end:
                     jpeg = strips[(pic_t // 2) % len(strips)]
                     out += pack_record(6, 0, pic_t * 1_000_000, jpeg)
                     count += 1
@@ -501,7 +530,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply((self.folder(camera) / 'still.jpg').read_bytes(), mime='image/jpeg')
         if path == 'timeline':
             start, end = query['from'][0], query['to'][0]
-            return self.reply([dict(camera_id=c, recorded=[{'from': start, 'to': end}], events=[
+            recorded = [{'from': start, 'to': end}]
+            if self.server.gap != (0, 0):
+                low = max(date(start).timestamp(), time.time() - self.server.retention)
+                high = min(date(end).timestamp(), time.time())
+                gap_start, gap_end = self.server.gap
+                recorded = [{'from': datetime.fromtimestamp(a, timezone.utc).isoformat(),
+                             'to': datetime.fromtimestamp(b, timezone.utc).isoformat()}
+                            for a, b in [(low, min(high, gap_start)), (max(low, gap_end), high)] if a < b]
+            return self.reply([dict(camera_id=c, recorded=recorded, events=[
                 {'id': e['id'], 'label': e['label'], 'from': e['started_at'], 'to': e['ended_at']}
                 for e in events if e['camera_id'] == c and date(start) <= date(e['started_at']) <= date(end)])
                 for c in query['camera']])
@@ -607,18 +644,23 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
+    parser.add_argument('--timeline', action='store_true', help='Three cameras, two days, 26 events per day and a gap')
     parser.add_argument('--media', type=Path)
     parser.add_argument('--tiles', type=int, default=5)
     parser.add_argument('--port', type=int, default=8799)
     parser.add_argument('--delay', type=float, default=0.0, help='Added per-request latency in ms (e.g. 60)')
     parser.add_argument('--rate', type=float, default=0.0, help='Downlink limit in Mbit/s (e.g. 8)')
     args = parser.parse_args()
+    if args.timeline:
+        args.tiles = 3
     del cameras[args.tiles:]
     for index in range(len(cameras), args.tiles):
         camera = dict(cameras[index % 4], id=str(index), name=f'View {index+1}')
         cameras.append(camera)
     with tempfile.TemporaryDirectory() as temp:
         server = ThreadingHTTPServer(('localhost', args.port), Handler)
+        server.gap = review_day() if args.timeline else (0, 0)
+        server.retention = 172_800 if args.timeline else 86_400
         server.media = args.media or Path(temp)
         server.media.mkdir(exist_ok=True, parents=True)
         server.delay_s = max(0.0, args.delay / 1000.0)
