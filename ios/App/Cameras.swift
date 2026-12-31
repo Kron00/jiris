@@ -7,23 +7,24 @@ struct Cameras: View {
             NavigationLink {
                 CameraEditor(camera: nil)
             } label: {
-                Label(L.addCamera, systemImage: "plus")
+                Label(L.addCamera, systemImage: "plus.circle.fill").foregroundStyle(Iris.accent)
             }
             ForEach(store.cameras) { camera in
                 NavigationLink {
                     CameraEditor(camera: camera)
                 } label: {
-                    HStack {
-                        Thumbnail(path: "cameras/\(camera.id)/snapshot").frame(width: 86).clipShape(
-                            .rect(cornerRadius: 8))
+                    HStack(spacing: 14) {
+                        Thumbnail(path: "cameras/\(camera.id)/snapshot").frame(width: 100).clipShape(
+                            .rect(cornerRadius: 11))
                         VStack(alignment: .leading) {
-                            Text(camera.title)
-                            Text(L.term(camera.status.state)).font(.caption).foregroundStyle(.secondary)
+                            Text(camera.title).font(.headline)
+                            Text(L.term(camera.status.state)).font(.subheadline)
+                                .foregroundStyle(camera.status.state == "online" ? Color.secondary : Iris.accent)
                         }
-                    }
+                    }.padding(.vertical, 4)
                 }
             }
-        }.navigationTitle(L.cameras)
+        }.irisList().navigationTitle(L.cameras)
     }
 }
 struct CameraEditor: View {
@@ -48,9 +49,9 @@ struct CameraEditor: View {
     }
     var body: some View {
         Form {
-            TextField(L.name, text: $draft.name.or(""))
+            TextField(iris: L.name, text: $draft.name.or(""))
             Toggle(L.enabled, isOn: $draft.enabled.or(true))
-            Section(L.connection) {
+            Section(header: SectionLabel(L.connection, "cable.connector")) {
                 if camera == nil {
                     Button(L.discover, systemImage: "magnifyingglass") { discover() }
                     ForEach(found, id: \.address) { item in
@@ -65,25 +66,26 @@ struct CameraEditor: View {
                         }.disabled(item.added == true)
                     }
                 }
-                TextField(L.cameraAddress, text: $address).textInputAutocapitalization(.never)
+                TextField(iris: L.cameraAddress, text: $address).textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                TextField(L.username, text: $draft.username.or("")).textInputAutocapitalization(.never)
+                TextField(iris: L.username, text: $draft.username.or("")).textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                SecureField(L.password, text: $draft.password.or(""))
+                SecureField(iris: L.password, text: $draft.password.or(""))
                 Button(L.probe) { test() }.disabled(address.isEmpty)
                 if working { ProgressView() }
                 if let probe { Label(probe.model ?? L.connected, systemImage: "checkmark.circle") }
                 Text(L.mainStream).font(.caption).foregroundStyle(.secondary)
-                TextField(L.mainStream, text: $draft.main.or(Source(url: "")).url).textInputAutocapitalization(
-                    .never
-                ).autocorrectionDisabled()
+                TextField(iris: L.mainStream, text: $draft.main.or(Source(url: "")).url)
+                    .textInputAutocapitalization(
+                        .never
+                    ).autocorrectionDisabled()
                 Text(L.subStream).font(.caption).foregroundStyle(.secondary)
-                TextField(L.subStream, text: $draft.sub.or(Source(url: "")).url).textInputAutocapitalization(
+                TextField(iris: L.subStream, text: $draft.sub.or(Source(url: "")).url).textInputAutocapitalization(
                     .never
                 ).autocorrectionDisabled()
                 Toggle(L.audio, isOn: $draft.audio.or(true))
             }
-            Section(L.recording) {
+            Section(header: SectionLabel(L.recording, "record.circle")) {
                 Picker(L.mode, selection: $draft.record.or(Recording()).mode.or("continuous")) {
                     ForEach(["continuous", "events", "off"], id: \.self) { Text(L.term($0)).tag($0) }
                 }
@@ -94,7 +96,7 @@ struct CameraEditor: View {
                     LabeledContent(L.after, value: (draft.record?.postSeconds ?? 10).formatted())
                 }
             }
-            Section(L.retention) {
+            Section(header: SectionLabel(L.retention, "calendar")) {
                 Toggle(
                     L.retentionAuto,
                     isOn: Binding(
@@ -105,7 +107,7 @@ struct CameraEditor: View {
                     }
                 }
             }
-            Section(L.detection) {
+            Section(header: SectionLabel(L.detection, "viewfinder")) {
                 Toggle(L.motion, isOn: $draft.motion.or(Motion()).enabled.or(true))
                 LabeledContent(L.sensitivity, value: (draft.motion?.sensitivity ?? 50).formatted())
                 Slider(
@@ -132,7 +134,7 @@ struct CameraEditor: View {
                 }
             }
             if camera != nil { Button(L.removeCamera, role: .destructive) { deleting = true } }
-        }.navigationTitle(camera?.title ?? L.addCamera)
+        }.irisList().navigationTitle(camera?.title ?? L.addCamera)
             .toolbar {
                 Button(L.save) { save() }.disabled(
                     (draft.name ?? "").isEmpty || (camera == nil && (draft.main?.url ?? "").isEmpty) || working)
@@ -233,7 +235,7 @@ struct Regions: View {
                     Text(L.zone).tag(false)
                     Text(L.mask).tag(true)
                 }.pickerStyle(.segmented)
-                if !mask { TextField(L.name, text: $name) }
+                if !mask { TextField(iris: L.name, text: $name) }
                 Button(L.undoPoint) { drawing.removeLast() }.disabled(drawing.isEmpty)
                 Button(L.add) {
                     if mask { masks.append(drawing) } else { zones.append(Zone(name: name, area: drawing)) }
@@ -243,16 +245,16 @@ struct Regions: View {
             } footer: {
                 Text(L.drawHint)
             }
-            Section(L.zones) {
+            Section(header: SectionLabel(L.zones, "rectangle.dashed")) {
                 ForEach(zones.indices, id: \.self) { i in Text(zones[i].name) }.onDelete {
                     zones.remove(atOffsets: $0)
                 }
             }
-            Section(L.masks) {
+            Section(header: SectionLabel(L.masks, "rectangle.inset.filled")) {
                 ForEach(masks.indices, id: \.self) { i in LabeledContent(L.mask, value: (i + 1).formatted()) }
                     .onDelete { masks.remove(atOffsets: $0) }
             }
-        }.navigationTitle(L.regions).task {
+        }.irisList().navigationTitle(L.regions).task {
             await store.perform {
                 image = UIImage(data: try await store.api.image("cameras/\(camera.id)/snapshot"))
             }

@@ -3,6 +3,7 @@ import SwiftUI
 struct Health: View {
     @Environment(Store.self) var store
     @State private var system: SystemInfo?
+    @State private var failure: String?
     var body: some View {
         List {
             if let system {
@@ -23,10 +24,11 @@ struct Health: View {
                             value: Measurement(value: temperature, unit: UnitTemperature.celsius).formatted())
                     }
                 }
-                Section(L.disks) {
+                Section(header: SectionLabel(L.disks, "externaldrive")) {
                     ForEach(system.disks ?? [], id: \.path) { disk in
                         VStack(alignment: .leading) {
-                            Text(disk.path == "archive" ? L.archive : disk.path)
+                            Label(disk.path == "archive" ? L.archive : disk.path, systemImage: "externaldrive.fill")
+                                .font(.headline)
                             ProgressView(
                                 value: min(disk.usedGb, max(1, disk.totalGb)), total: max(1, disk.totalGb)
                             ).accessibilityLabel(L.used)
@@ -44,13 +46,20 @@ struct Health: View {
                     }
                 }
             }
-        }.navigationTitle(L.health).task(id: store.revision) { await load() }.refreshable { await load() }
+        }.overlay { if system == nil { LoadingScene(failure: failure) } }.irisList().navigationTitle(L.health).task(
+            id: store.revision
+        ) { await load() }.refreshable { await load() }
     }
-    func load() async { await store.perform { system = try await store.api.send(Route<SystemInfo>("system")) } }
+    func load() async {
+        failure = nil
+        await store.perform { system = try await store.api.send(Route<SystemInfo>("system")) }
+        if system == nil && !Task.isCancelled { failure = store.notice }
+    }
 }
 struct Updates: View {
     @Environment(Store.self) var store
     @State private var status: Update?
+    @State private var failure: String?
     @State private var action: String?
     var body: some View {
         Form {
@@ -58,22 +67,25 @@ struct Updates: View {
                 LabeledContent(L.status, value: L.term(status.state))
                 if let version = status.version { LabeledContent(L.version, value: version) }
                 if let newest = status.newest { LabeledContent(L.available, value: newest) }
-                if let notes = status.notes { Section(L.notes) { Text(notes) } }
+                if let notes = status.notes { Section(header: SectionLabel(L.notes, "note.text")) { Text(notes) } }
                 if let problem = status.problem { Text(L.failure(APIError(problem))) }
-                Button(L.check) { send("check") }
+                Button(L.check, systemImage: "arrow.clockwise") { send("check") }
                 if status.newest != nil && status.newest != status.version {
                     Button(L.install) { action = "install" }
                 }
                 if status.canRollBack == true { Button(L.rollback, role: .destructive) { action = "rollback" } }
             }
-        }.navigationTitle(L.updates).task(id: store.revision) {
-            await store.perform { status = try await store.api.send(Route<Update>("update")) }
-        }.confirmationDialog(
-            L.restart, isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }),
-            titleVisibility: .visible, presenting: action
-        ) { value in
-            Button(L.term(value), role: .destructive) { send(value) }
-        }
+        }.overlay { if status == nil { LoadingScene(failure: failure) } }
+            .irisList().navigationTitle(L.updates).task(id: store.revision) {
+                failure = nil
+                await store.perform { status = try await store.api.send(Route<Update>("update")) }
+                if status == nil && !Task.isCancelled { failure = store.notice }
+            }.confirmationDialog(
+                L.restart, isPresented: Binding(get: { action != nil }, set: { if !$0 { action = nil } }),
+                titleVisibility: .visible, presenting: action
+            ) { value in
+                Button(L.term(value), role: .destructive) { send(value) }
+            }
     }
     func send(_ action: String) {
         Task {
@@ -94,17 +106,19 @@ struct History: View {
             ForEach(rows) { change in
                 VStack(alignment: .leading, spacing: 6) {
                     Label(change.by, systemImage: change.byAgent == true ? "cpu" : "person").font(.headline)
-                    Text(L.term(change.operation))
+                    Text(L.term(change.operation)).font(.body.weight(.medium))
                     if let target = change.targetId {
                         Text(store.camera(target)?.title ?? target).font(.subheadline)
                     }
                     Text(change.at, format: .dateTime.month().day().hour().minute()).font(.caption)
                         .foregroundStyle(.secondary)
-                    if change.canUndo == true { Button(L.undo) { undo = change }.buttonStyle(.bordered) }
+                    if change.canUndo == true {
+                        Button(L.undo, systemImage: "arrow.uturn.backward") { undo = change }.buttonStyle(.bordered)
+                    }
                 }
             }
             if let next { Button(L.more) { Task { await load(next) } } }
-        }.navigationTitle(L.history).task(id: store.revision) { await load(nil) }
+        }.irisList().navigationTitle(L.history).task(id: store.revision) { await load(nil) }
             .confirmationDialog(
                 L.undo, isPresented: Binding(get: { undo != nil }, set: { if !$0 { undo = nil } }),
                 presenting: undo
