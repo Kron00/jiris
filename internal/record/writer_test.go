@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,7 +62,12 @@ func framesOf(t *testing.T, cam *testcam.Camera, long time.Duration) []*media.Fr
 func recordFor(t *testing.T, cam *testcam.Camera, folder string, long time.Duration, end bool) []Segment {
 	t.Helper()
 	var done []Segment
-	w := &Writer{Folder: folder, CameraID: "cam1", Segment: 3 * time.Second, Done: func(s Segment) { done = append(done, s) }}
+	var mutex sync.Mutex // Done comes from another goroutine
+	w := &Writer{Folder: folder, CameraID: "cam1", Segment: 3 * time.Second, Done: func(s Segment) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		done = append(done, s)
+	}}
 	ctx, cancel := context.WithTimeout(t.Context(), long)
 	defer cancel()
 	src := media.Source{URL: cam.URL, Username: testcam.Username, Password: testcam.Password}
@@ -72,6 +79,8 @@ func recordFor(t *testing.T, cam *testcam.Camera, folder string, long time.Durat
 			t.Fatal(err)
 		}
 	}
+	mutex.Lock()
+	defer mutex.Unlock()
 	return done
 }
 
@@ -211,6 +220,113 @@ func TestAPowerCutLosesAtMostOnePart(t *testing.T) {
 	_, seconds := check(t, last)
 	if info.Size() != seg.Size || !seg.Parts[0].Key || seconds < seg.End.Sub(start).Seconds()-0.3 {
 		t.Errorf("%d bytes on disk, %d in the index, %.2f s, %+v", info.Size(), seg.Size, seconds, seg)
+	}
+}
+
+// play writes a video of 10 pictures a second, in real time, and says how long the longest write took.
+func play(t *testing.T, w *Writer, long time.Duration) (slowest time.Duration, problems []error) {
+	t.Helper()
+	frames := framesOf(t, testcam.StartWith(t, "libx264", "", "testsrc2=size=320x180:rate=10"), 3*time.Second)
+	if err := w.Start([]*media.Track{frames[0].Track}); err != nil {
+		t.Fatal(err)
+	}
+	period := frames[len(frames)-1].DTS - frames[0].DTS + int64(frames[0].Track.ClockRate/10)
+	begin := time.Now()
+	for i := 0; ; i++ {
+		g := *frames[i%len(frames)]
+		shift := int64(i/len(frames))*period - frames[0].DTS
+		g.PTS, g.DTS = g.PTS+shift, g.DTS+shift
+		at := scale(g.DTS, g.Track.ClockRate)
+		if at >= long {
+			return slowest, problems
+		}
+		g.Time = begin.Add(at)
+		time.Sleep(time.Until(g.Time))
+		started := time.Now()
+		if err := w.Write(&g); err != nil {
+			problems = append(problems, err)
+			w.Close() // like the recorder, which goes on with the next key frame
+		}
+		slowest = max(slowest, time.Since(started))
+	}
+}
+
+// Linux keeps what is written in memory for half a minute. So an open file has to be saved again and again,
+// and the index must not name a file that is not on the disk.
+func TestSavesOpenFiles(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	var mutex sync.Mutex
+	saved := map[string][]time.Time{}
+	size := map[string]int64{}
+	var done []Segment
+	w := &Writer{Folder: folder, CameraID: "cam1", Segment: 5 * time.Second}
+	w.sync = func(file *os.File) error {
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		time.Sleep(1500 * time.Millisecond) // a very slow disk
+		mutex.Lock()
+		defer mutex.Unlock()
+		name, _ := filepath.Rel(folder, file.Name())
+		saved[name], size[name] = append(saved[name], time.Now()), info.Size()
+		return file.Sync()
+	}
+	w.Done = func(s Segment) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		if size[s.Path] != s.Size {
+			t.Errorf("%s: %d of %d bytes were on the disk when it came into the index", s.Path, size[s.Path], s.Size)
+		}
+		done = append(done, s)
+	}
+	slowest, problems := play(t, w, 16*time.Second)
+	if err := w.Close(); err != nil || len(problems) > 0 {
+		t.Fatal(err, problems)
+	}
+	if slowest > 500*time.Millisecond {
+		t.Errorf("a slow disk held up the recording for %v", slowest)
+	}
+	if len(done) < 3 {
+		t.Fatal(len(done), "files")
+	}
+	for i, s := range done {
+		if i > 0 && s.Start.Before(done[i-1].Start) {
+			t.Error("the files came in a wrong order")
+		}
+		for j := 1; j < len(saved[s.Path]); j++ {
+			if gap := saved[s.Path][j].Sub(saved[s.Path][j-1]); gap > SaveEvery+1600*time.Millisecond {
+				t.Errorf("%s was not saved for %v", s.Path, gap)
+			}
+		}
+	}
+	if len(saved[done[0].Path]) < 3 {
+		t.Errorf("a file of 5 s was saved %d times", len(saved[done[0].Path]))
+	}
+}
+
+func TestSaysThatTheDiskIsBroken(t *testing.T) {
+	t.Parallel()
+	broken := errors.New("input/output error")
+	var tries atomic.Int32
+	var files atomic.Int32
+	w := &Writer{Folder: t.TempDir(), CameraID: "cam1", Segment: 4 * time.Second, Done: func(Segment) { files.Add(1) }}
+	w.sync = func(file *os.File) error {
+		if tries.Add(1) == 1 {
+			return broken
+		}
+		return file.Sync()
+	}
+	_, problems := play(t, w, 9*time.Second)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 1 || !errors.Is(problems[0], broken) {
+		t.Fatalf("one failure has to come out once: %v", problems)
+	}
+	if files.Load() < 2 {
+		t.Errorf("%d files: it has to go on when the disk works again", files.Load())
 	}
 }
 

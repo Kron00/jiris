@@ -18,6 +18,7 @@ import (
 
 	"github.com/Kron00/jiris/internal/access"
 	"github.com/Kron00/jiris/internal/model"
+	"github.com/Kron00/jiris/internal/safefile"
 	"github.com/Kron00/jiris/internal/store"
 )
 
@@ -336,10 +337,7 @@ func (a *Server) startUpdate(w http.ResponseWriter, r *http.Request, s *access.S
 		return &model.Invalid{Code: "invalid", Field: "action", Message: "use check, install or rollback"}
 	}
 	path := filepath.Join(a.Data, "update-request")
-	if err := os.WriteFile(path+".new", []byte(word), 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(path+".new", path); err != nil {
+	if err := safefile.Replace(path, []byte(word), 0o600); err != nil {
 		return err
 	}
 	slog.Info("somebody asked the updater", "action", in.Action, "by", s.Name)

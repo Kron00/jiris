@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Kron00/jiris/internal/media"
+	"github.com/Kron00/jiris/internal/safefile"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/fmp4"
 )
@@ -18,8 +19,10 @@ import (
 const (
 	// DefaultSegment is about how long one file is. It ends at the first key frame after that.
 	DefaultSegment = time.Minute
-	// PartLength is the most that a power cut can lose.
+	// PartLength is about how long one part is.
 	PartLength = time.Second
+	// SaveEvery is how often an open file goes to the disk. A power cut loses about this and one part.
+	SaveEvery = 2 * time.Second
 )
 
 // Part is one piece of a file that a player can load by itself.
@@ -46,9 +49,10 @@ type Writer struct {
 	CameraID string
 	// Segment is about how long one file is. Default: DefaultSegment.
 	Segment time.Duration
-	// Done gets each file when it is complete.
+	// Done gets each file when it is complete and on the disk, one after the other. It runs in a goroutine
+	// of its own, so the next file can be open already. Close waits for it.
 	Done func(Segment)
-	// Progress gets the open file after each part. What it names is on the disk and can be played.
+	// Progress gets the open file after each part. What it names can be played.
 	Progress func(Segment)
 
 	tracks  []*media.Track
@@ -61,6 +65,11 @@ type Writer struct {
 	base    map[int]int64 // the DTS of each track at the start of the file
 	opened  time.Time     // when the first picture of the file came
 	after   time.Time     // the end of the file before, when this one goes on without a break
+
+	sync   func(*os.File) error // for tests. nil: the real one
+	end    chan Segment         // ends save of the open file
+	saved  chan struct{}        // closed when all files before the open one are done
+	failed chan error           // the first failure of save that nobody saw yet
 }
 
 // late is how much later or earlier than expected a picture can come from a slow network.
@@ -201,7 +210,58 @@ func (w *Writer) open(f *media.Frame) error {
 	}
 	w.file, w.number, w.partAt, w.partKey = file, 0, 0, true
 	w.seg = Segment{Path: name, Start: start, End: start, InitSize: size, Size: size}
+	if w.failed == nil {
+		w.failed = make(chan error, 1)
+	}
+	before := w.saved
+	w.end, w.saved = make(chan Segment, 1), make(chan struct{})
+	go w.save(file, w.end, before, w.saved)
 	return nil
+}
+
+// save brings an open file to the disk again and again, and then ends it. It has a goroutine of its own,
+// because a disk can take long for that, and recording must not wait.
+func (w *Writer) save(file *os.File, end <-chan Segment, before <-chan struct{}, saved chan<- struct{}) {
+	defer close(saved)
+	sync := w.sync
+	if sync == nil {
+		sync = (*os.File).Sync
+	}
+	fail := func(err error) {
+		if err != nil {
+			select {
+			case w.failed <- fmt.Errorf("cannot save the recording: %w", err):
+			default:
+			}
+		}
+	}
+	named := false // the folders know the file, also after a power cut
+	all := func() {
+		err := sync(file)
+		for folder := filepath.Dir(file.Name()); !named && err == nil; folder = filepath.Dir(folder) {
+			err = safefile.Sync(folder)
+			named = folder == filepath.Clean(w.Folder) || folder == filepath.Dir(folder)
+		}
+		fail(err)
+	}
+	clock := time.NewTicker(SaveEvery)
+	defer clock.Stop()
+	for {
+		select {
+		case <-clock.C:
+			all()
+		case seg := <-end:
+			all()
+			fail(file.Close())
+			if before != nil {
+				<-before
+			}
+			if len(seg.Parts) > 0 && w.Done != nil {
+				w.Done(seg)
+			}
+			return
+		}
+	}
 }
 
 // flush writes the open part. next is the picture after it, or nil at the end.
@@ -239,6 +299,11 @@ func (w *Writer) flush(next *media.Frame) error {
 	if len(part.Tracks) == 0 {
 		return nil
 	}
+	select {
+	case err := <-w.failed:
+		return err
+	default:
+	}
 	var buffer seekBuffer
 	if err := part.Marshal(&buffer); err != nil {
 		return err
@@ -263,19 +328,27 @@ func (w *Writer) finish(next *media.Frame) error {
 		return nil
 	}
 	err := w.flush(next)
-	err = errors.Join(err, w.file.Close())
+	w.end <- w.seg // save closes it
 	w.file = nil
 	if next != nil {
 		w.after = w.seg.End
 	}
-	if len(w.seg.Parts) > 0 && w.Done != nil {
-		w.Done(w.seg)
-	}
 	return err
 }
 
-// Close ends the open file.
-func (w *Writer) Close() error { return w.finish(nil) }
+// Close ends the open file, and waits until all files are on the disk.
+func (w *Writer) Close() error {
+	err := w.finish(nil)
+	if w.saved != nil {
+		<-w.saved
+	}
+	select {
+	case failed := <-w.failed:
+		err = errors.Join(err, failed)
+	default:
+	}
+	return err
+}
 
 func scale(ticks int64, rate int) time.Duration {
 	return time.Duration(ticks/int64(rate))*time.Second + time.Duration(ticks%int64(rate))*time.Second/time.Duration(rate)

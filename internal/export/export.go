@@ -20,6 +20,7 @@ import (
 	"github.com/Kron00/jiris/internal/cameras"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/record"
+	"github.com/Kron00/jiris/internal/safefile"
 	"github.com/Kron00/jiris/internal/store"
 )
 
@@ -290,5 +291,5 @@ func (x *Exports) make(ctx context.Context, e model.Export) error {
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("%w: %.500s", err, problem.String())
 	}
-	return os.Rename(output, x.Path(e.ID))
+	return safefile.Rename(output, x.Path(e.ID))
 }

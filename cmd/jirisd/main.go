@@ -26,6 +26,7 @@ import (
 	"github.com/Kron00/jiris/internal/detect"
 	"github.com/Kron00/jiris/internal/export"
 	"github.com/Kron00/jiris/internal/model"
+	"github.com/Kron00/jiris/internal/safefile"
 	"github.com/Kron00/jiris/internal/store"
 	"github.com/Kron00/jiris/internal/watch"
 )
@@ -248,8 +249,5 @@ func writeJSON(path string, v any) error {
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, text) {
 		return nil
 	}
-	if err := os.WriteFile(path+".new", text, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(path+".new", path)
+	return safefile.Replace(path, text, 0o600)
 }
