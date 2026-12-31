@@ -36,7 +36,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-# The tests set JIRIS_ROOT to a temporary folder.
+# For tests. The services set none of these, and sudo drops them, so on a PC only root can change them:
+# sudo env JIRIS_RELEASES_URL=... jiris-update now. A bundle from there needs a good signature too.
 ROOT = Path(os.environ.get("JIRIS_ROOT", "/"))
 RELEASES_URL = os.environ.get("JIRIS_RELEASES_URL", "https://github.com/Kron00/jiris/releases/latest/download")
 HEALTH_URL = os.environ.get("JIRIS_HEALTH_URL", "http://127.0.0.1:8480/api/v1/health")
@@ -55,6 +56,10 @@ MAX_BUNDLE = 1 << 30
 
 class Stop(Exception):
     """Something the owner has to know. The message is for them."""
+
+
+class Installed(Stop):
+    """This release runs already."""
 
 
 def say(text):
@@ -205,7 +210,7 @@ def unpack(bundle):
         folder.chmod(0o755)
         target = RELEASES / version
         if version == running():
-            raise Stop(f"{version} is installed already")
+            raise Installed(f"{version} is installed already")
         shutil.rmtree(target, ignore_errors=True)
         folder.rename(target)
     except subprocess.CalledProcessError:
@@ -356,7 +361,7 @@ def switch(manifest):
 def finish(pending, manifest, kept):
     save(pending=None, previous=pending["from"], updated=time.time())
     record("updated", version=pending["to"], commit=manifest.get("commit"), stage=manifest.get("stage"),
-           modified=bool(kept), **{"from": pending["from"], "kept": kept})
+           modified=bool(kept or manifest.get("modified")), **{"from": pending["from"], "kept": kept})
     keep = {pending["to"], pending["from"]}
     for folder in RELEASES.iterdir():
         if folder.name not in keep:
@@ -415,7 +420,11 @@ def now():
 def install(bundle):
     if not Path(bundle).is_file():
         raise Stop(f"there is no file {bundle}")
-    if not switch(unpack(bundle)):
+    try:
+        manifest = unpack(bundle)
+    except Installed as reason:  # first boot tries again after a power cut
+        return say(reason)
+    if not switch(manifest):
         raise Stop(f"the release does not work here. This PC still runs {running()}")
 
 
@@ -437,6 +446,8 @@ def recover():
     pending = state().get("pending")
     if not pending:
         return
+    if not pending["from"]:  # a new PC has nothing to go back to. First boot installs the release again
+        return save(pending=None)
     # The power went off during an update. If the switch was done, the new release gets the
     # same check as always. If not, put the old files back.
     if running() == pending["to"]:
@@ -461,6 +472,7 @@ def main(args):
         sys.exit(__doc__)
     if args[0] == "status":
         return commands["status"]()
+    os.umask(0o022)  # the recorder has to read its release
     lock_file = ROOT / "run/jiris-update.lock"
     lock_file.parent.mkdir(parents=True, exist_ok=True)
     with open(lock_file, "w") as lock:
@@ -469,7 +481,11 @@ def main(args):
         except BlockingIOError:
             sys.exit("jiris-update: another update runs now")
         try:
-            commands[args[0]](*args[1:])
+            # After a power cut, another command can come before jiris-update-recover.service.
+            if state().get("pending"):
+                recover()
+            if args[0] != "recover":
+                commands[args[0]](*args[1:])
         except Stop as reason:
             save(problem=str(reason), problem_time=time.time())
             sys.exit(f"jiris-update: {reason}")

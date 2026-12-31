@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -111,6 +112,39 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.box.version(), "0.1.0")
         self.assertEqual(self.box.file(UNIT), "one\n")
 
+    def test_first_boot_can_try_again_after_a_power_cut(self):
+        bundle = str(self.box.bundle("0.1.0", {UNIT: "one\n", "etc/old": "old\n"}))
+        done = self.box.run("install", bundle)
+        self.assertEqual((done.returncode, self.box.version()), (0, "0.1.0"), done.stderr)
+        # The power went off just after the switch. There is no older release to go back to.
+        pending = {"from": None, "to": "0.1.0", "write": [UNIT], "delete": [], "since": 0}
+        (self.box.root / "var/lib/jiris/update.json").write_text(json.dumps({"pending": pending}))
+        done = self.box.run("install", bundle)
+        self.assertEqual((done.returncode, self.box.version(), self.box.file(UNIT)), (0, "0.1.0", "one\n"), done.stderr)
+        self.assertEqual(self.box.state().get("bad"), None)
+
+    def test_the_recorder_can_read_a_release_that_root_installed_with_a_private_umask(self):
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        before = os.umask(0o077)
+        self.addCleanup(os.umask, before)
+        self.assertEqual(self.box.run("now").returncode, 0)
+        for path in (self.box.root / "opt/jiris/releases/0.2.0").rglob("*"):
+            self.assertTrue(path.stat().st_mode & 0o004, path)
+
+    def test_an_update_after_a_power_cut_first_cleans_up(self):
+        self.box.works.discard("0.2.0")
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        self.box.run("now")
+        (self.box.root / UNIT).write_text("two\n")  # half of the update is here
+        saved = self.box.root / "opt/jiris/releases/0.2.0/.before" / UNIT
+        self.assertEqual(saved.read_text(), "one\n")
+        pending = {"from": "0.1.0", "to": "0.2.0", "write": [UNIT], "delete": [], "since": 0}
+        (self.box.root / "var/lib/jiris/update.json").write_text(json.dumps({"pending": pending}))
+        self.box.release("0.3.0", {UNIT: "three\n"})
+        done = self.box.run("now")
+        self.assertEqual((done.returncode, self.box.version(), self.box.file(UNIT)), (0, "0.3.0", "three\n"), done.stderr)
+        self.assertNotIn("kept your change", done.stdout)
+
     def test_an_update_replaces_the_system_files_and_keeps_one_old_release(self):
         for version in ("0.2.0", "0.3.0"):
             self.box.release(version, {UNIT: version, "etc/new": "new\n"})
@@ -204,6 +238,8 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(copy.stdout, "7\n")
 
     def test_the_owner_picks_when_updates_install(self):
+        self.addCleanup(setattr, sys, "dont_write_bytecode", sys.dont_write_bytecode)
+        sys.dont_write_bytecode = True  # a stick gets all files of this folder
         loader = SourceFileLoader("jiris_update", str(SCRIPT))
         module = module_from_spec(spec_from_loader("jiris_update", loader))
         loader.exec_module(module)
