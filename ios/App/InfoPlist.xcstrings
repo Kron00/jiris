@@ -1,0 +1,54 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "comment": "iOS permission dialog. Explain why access is needed to scan your invitation code. No variables. Maximum 90 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Scan your invitation code."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "comment": "iOS permission dialog. Explain why access is needed to connect to your recorder. No variables. Maximum 90 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Connect to your recorder."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "comment": "iOS permission dialog. Explain why access is needed to talk through the camera. No variables. Maximum 90 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Talk through the camera."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription": {
+      "comment": "iOS permission dialog. Explain why access is needed to save video clips and pictures. No variables. Maximum 90 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Save video clips and pictures."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

@@ -1,0 +1,160 @@
+import SwiftUI
+import AVKit
+
+struct EventFilter: Equatable {
+    var camera = ""
+    var label = ""
+    var zone = ""
+    var starred = false
+    var unreviewed = false
+    var query: [URLQueryItem] {
+        var items = [URLQueryItem(name:"limit",value:"50")]
+        for (key,value) in [("camera",camera),("label",label),("zone",zone)] where !value.isEmpty { items.append(.init(name:key,value:value)) }
+        if starred { items.append(.init(name:"starred",value:"true")) }
+        if unreviewed { items.append(.init(name:"reviewed",value:"false")) }
+        return items
+    }
+}
+struct EventsView: View {
+    @Environment(Store.self) var store
+    @State private var filter = EventFilter()
+    @State private var rows:[Event] = []
+    @State private var next:String?
+    @State private var filtering = false
+    @State private var loaded = false
+    @Environment(\.dynamicTypeSize) var type
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(rows) { event in
+                    Button { store.selectedEvent = event } label: {
+                        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading)) : AnyLayout(HStackLayout(spacing:14))
+                        layout {
+                            Thumbnail(path:"events/\(event.id)/thumbnail").frame(width:type.isAccessibilitySize ? nil:116).clipShape(.rect(cornerRadius:10))
+                            VStack(alignment:.leading,spacing:4) {
+                                HStack {
+                                    Text(L.label(event.label)).font(.headline)
+                                    if event.starred == true { Image(systemName:"star.fill").foregroundStyle(.yellow).accessibilityLabel(L.starred) }
+                                    if event.reviewed != true { Circle().fill(.teal).frame(width:7,height:7).accessibilityLabel(L.unreviewed) }
+                                }
+                                Text(store.camera(event.cameraId)?.title ?? event.cameraId).font(.subheadline)
+                                Text(event.startedAt,format:.dateTime.month(.abbreviated).day().hour().minute()).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.padding(.vertical,4)
+                    }.buttonStyle(.plain).accessibilityIdentifier("event."+event.id)
+                }
+                if let next { Button(L.more) { Task { await load(cursor:next) } } }
+            }
+            .listStyle(.plain).navigationTitle(L.events)
+            .overlay { if loaded && rows.isEmpty { ContentUnavailableView(L.noEvents,systemImage:"bell") } }
+            .toolbar {
+                Button(L.filters,systemImage:filter == EventFilter() ? "line.3.horizontal.decrease.circle":"line.3.horizontal.decrease.circle.fill") { filtering = true }
+            }
+            .sheet(isPresented:$filtering) {
+                NavigationStack {
+                    Form {
+                        Picker(L.camera,selection:$filter.camera) {
+                            Text(L.all).tag("")
+                            ForEach(store.cameras) { Text($0.title).tag($0.id) }
+                        }
+                        Picker(L.activity,selection:$filter.label) {
+                            Text(L.all).tag("")
+                            ForEach(L.labels,id:\.self) { Text(L.label($0)).tag($0) }
+                        }
+                        TextField(L.zone,text:$filter.zone)
+                        Toggle(L.starred,isOn:$filter.starred)
+                        Toggle(L.unreviewed,isOn:$filter.unreviewed)
+                        Button(L.reset) { filter = EventFilter() }
+                    }.navigationTitle(L.filters).toolbar { Button(L.done) { filtering = false } }
+                }.presentationDetents([.medium,.large])
+            }
+            .task(id:filter.query + [.init(name:"revision",value:String(store.revision))]) { await load() }
+            .refreshable { await load() }
+        }
+    }
+    func load(cursor:String? = nil) async {
+        await store.perform {
+            var query = filter.query
+            if let cursor { query.append(.init(name:"cursor",value:cursor)) }
+            let page = try await store.api.send(Route<EventPage>("events",query:query))
+            try Task.checkCancellation()
+            rows = cursor == nil ? page.events : rows + page.events
+            loaded = true
+            next = page.next
+        }
+    }
+}
+struct Thumbnail: View {
+    @Environment(Store.self) var store
+    let path:String
+    @State private var image:UIImage?
+    var body: some View {
+        Color.secondary.opacity(0.12).aspectRatio(16/9,contentMode:.fit)
+            .overlay { if let image { Image(uiImage:image).resizable().scaledToFill() } else { Image(systemName:"photo") } }
+            .clipped().accessibilityHidden(true)
+            .task(id:path) {
+                image = nil
+                if let data = try? await store.api.image(path) { image = UIImage(data:data) }
+            }
+    }
+}
+struct EventView: View {
+    @Environment(Store.self) var store
+    @Environment(\.dismiss) var dismiss
+    @State var event:Event
+    @State private var export = false
+    var range:Span { Span(from:event.startedAt.addingTimeInterval(-3),to:event.endedAt?.addingTimeInterval(3) ?? .now) }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    if event.hasRecording != false {
+                        Clip(camera:event.cameraId,span:range).aspectRatio(16/9,contentMode:.fit)
+                    } else { Thumbnail(path:"events/\(event.id)/thumbnail") }
+                    VStack(alignment:.leading,spacing:10) {
+                        Text(store.camera(event.cameraId)?.title ?? event.cameraId).font(.title2.bold())
+                        Text(event.startedAt,format:.dateTime.day().month().year().hour().minute().second()).foregroundStyle(.secondary)
+                        if let zones = event.zones { Text(zones.joined(separator:", ")) }
+                        if let note = event.note { Text(note) }
+                        if store.controls {
+                            Button(event.starred == true ? L.unstar:L.star,systemImage:event.starred == true ? "star.fill":"star") { edit(EventEdit(starred:event.starred != true)) }
+                            Button(event.reviewed == true ? L.markNew:L.markReviewed,systemImage:event.reviewed == true ? "checkmark.circle.fill":"checkmark.circle") { edit(EventEdit(reviewed:event.reviewed != true)) }
+                        }
+                        if event.hasRecording != false { Button(L.export,systemImage:"square.and.arrow.up") { export = true } }
+                    }.padding(.horizontal).buttonStyle(.bordered)
+                }
+            }
+            .navigationTitle(L.label(event.label))
+            .toolbar { Button(L.done) { dismiss() } }
+            .sheet(isPresented:$export) { ExportView(camera:event.cameraId,span:range).modifier(Feedback()) }
+            .task(id:store.revision) {
+                if let updated = try? await store.api.send(Route<Event>("events/\(event.id)")) { event = updated }
+            }
+        }
+    }
+    func edit(_ patch:EventEdit) {
+        Task { await store.perform {
+            event = try await store.api.send(Route<Event>("events/\(event.id)","PATCH",patch))
+            store.revision += 1
+        } }
+    }
+}
+struct Clip: View {
+    @Environment(Store.self) var store
+    let camera:String
+    let span:Span
+    @State private var player = AVPlayer()
+
+    var body: some View {
+        VideoPlayer(player:player).task(id:camera) {
+            await store.perform {
+                let media = try await MediaTokens.shared.url(api:store.api,path:"cameras/\(camera)/recording/index.m3u8",query:span.query)
+
+                let item = AVPlayerItem(url:media.url)
+                try Task.checkCancellation()
+                player.replaceCurrentItem(with:item)
+                player.play()
+            }
+        }.onDisappear { player.pause(); player.replaceCurrentItem(with:nil) }
+    }
+}

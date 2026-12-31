@@ -1,0 +1,2886 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "jiris.account": {
+      "comment": "JIris, Wall screen or action. Convey “Account”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Account"
+          }
+        }
+      }
+    },
+    "jiris.action": {
+      "comment": "Automation screen or action. Convey “Action”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Action"
+          }
+        }
+      }
+    },
+    "jiris.actions": {
+      "comment": "Automation screen or action. Convey “Actions”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Actions"
+          }
+        }
+      }
+    },
+    "jiris.activateProfile": {
+      "comment": "Words screen or action. Convey “Activate profile”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Activate profile"
+          }
+        }
+      }
+    },
+    "jiris.active": {
+      "comment": "Words screen or action. Convey “Active”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Active"
+          }
+        }
+      }
+    },
+    "jiris.activity": {
+      "comment": "Automation, Events, Words screen or action. Convey “Activity”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Activity"
+          }
+        }
+      }
+    },
+    "jiris.add": {
+      "comment": "Access, Automation, Cameras screen or action. Convey “Add”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Add"
+          }
+        }
+      }
+    },
+    "jiris.addCamera": {
+      "comment": "Cameras screen or action. Convey “Add camera”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Add camera"
+          }
+        }
+      }
+    },
+    "jiris.address": {
+      "comment": "JIris screen or action. Convey “Recorder address”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Recorder address"
+          }
+        }
+      }
+    },
+    "jiris.admin": {
+      "comment": "Words screen or action. Convey “Admin”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Admin"
+          }
+        }
+      }
+    },
+    "jiris.after": {
+      "comment": "Cameras screen or action. Convey “Seconds after”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Seconds after"
+          }
+        }
+      }
+    },
+    "jiris.agentToken": {
+      "comment": "Access screen or action. Convey “Agent token”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Agent token"
+          }
+        }
+      }
+    },
+    "jiris.all": {
+      "comment": "Access, Automation, Events screen or action. Convey “All”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "All"
+          }
+        }
+      }
+    },
+    "jiris.area": {
+      "comment": "Cameras screen or action. Convey “Area”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Area"
+          }
+        }
+      }
+    },
+    "jiris.audio": {
+      "comment": "Cameras screen or action. Convey “Audio”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Audio"
+          }
+        }
+      }
+    },
+    "jiris.available": {
+      "comment": "System screen or action. Convey “Available”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Available"
+          }
+        }
+      }
+    },
+    "jiris.badStream": {
+      "comment": "Review, Words screen or action. Convey “Video unavailable”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Video unavailable"
+          }
+        }
+      }
+    },
+    "jiris.before": {
+      "comment": "Cameras screen or action. Convey “Seconds before”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Seconds before"
+          }
+        }
+      }
+    },
+    "jiris.bicycle": {
+      "comment": "Words screen or action. Convey “Bicycle”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Bicycle"
+          }
+        }
+      }
+    },
+    "jiris.bird": {
+      "comment": "Words screen or action. Convey “Bird”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Bird"
+          }
+        }
+      }
+    },
+    "jiris.brand": {
+      "comment": "JIris screen or action. Convey “JIris”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "JIris"
+          }
+        }
+      }
+    },
+    "jiris.bus": {
+      "comment": "Words screen or action. Convey “Bus”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Bus"
+          }
+        }
+      }
+    },
+    "jiris.camera": {
+      "comment": "Automation, Cameras, Events screen or action. Convey “Camera”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera"
+          }
+        }
+      }
+    },
+    "jiris.cameraAddress": {
+      "comment": "Cameras screen or action. Convey “Camera address”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera address"
+          }
+        }
+      }
+    },
+    "jiris.cameraLogin": {
+      "comment": "Words screen or action. Convey “Check the camera login.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Check the camera login."
+          }
+        }
+      }
+    },
+    "jiris.cameras": {
+      "comment": "Access, Admin, Cameras, Review screen or action. Convey “Cameras”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cameras"
+          }
+        }
+      }
+    },
+    "jiris.capacity": {
+      "comment": "System screen or action. Convey “Capacity (GB)”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Capacity (GB)"
+          }
+        }
+      }
+    },
+    "jiris.car": {
+      "comment": "Words screen or action. Convey “Car”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Car"
+          }
+        }
+      }
+    },
+    "jiris.cat": {
+      "comment": "Words screen or action. Convey “Cat”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cat"
+          }
+        }
+      }
+    },
+    "jiris.check": {
+      "comment": "System screen or action. Convey “Check”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Check"
+          }
+        }
+      }
+    },
+    "jiris.checking": {
+      "comment": "Words screen or action. Convey “Checking”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Checking"
+          }
+        }
+      }
+    },
+    "jiris.choose": {
+      "comment": "Automation screen or action. Convey “Choose”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Choose"
+          }
+        }
+      }
+    },
+    "jiris.close": {
+      "comment": "Wall screen or action. Convey “Close”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "jiris.conflict": {
+      "comment": "Words screen or action. Convey “This has changed. Refresh first.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "This has changed. Refresh first."
+          }
+        }
+      }
+    },
+    "jiris.connected": {
+      "comment": "Cameras screen or action. Convey “Connected”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Connected"
+          }
+        }
+      }
+    },
+    "jiris.connecting": {
+      "comment": "Wall, Words screen or action. Convey “Connecting”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Connecting"
+          }
+        }
+      }
+    },
+    "jiris.connection": {
+      "comment": "Cameras screen or action. Convey “Connection”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Connection"
+          }
+        }
+      }
+    },
+    "jiris.continuous": {
+      "comment": "Words screen or action. Convey “Continuous”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Continuous"
+          }
+        }
+      }
+    },
+    "jiris.cooldown": {
+      "comment": "Automation screen or action. Convey “Cooldown in seconds”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cooldown in seconds"
+          }
+        }
+      }
+    },
+    "jiris.coralpcie": {
+      "comment": "Words screen or action. Convey “Coral PCIe”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Coral PCIe"
+          }
+        }
+      }
+    },
+    "jiris.coralusb": {
+      "comment": "Words screen or action. Convey “Coral USB”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Coral USB"
+          }
+        }
+      }
+    },
+    "jiris.cpu": {
+      "comment": "System, Words screen or action. Convey “CPU”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "CPU"
+          }
+        }
+      }
+    },
+    "jiris.create": {
+      "comment": "Access screen or action. Convey “Create”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Create"
+          }
+        }
+      }
+    },
+    "jiris.createAlertRule": {
+      "comment": "Words screen or action. Convey “Create alert rule”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Create alert rule"
+          }
+        }
+      }
+    },
+    "jiris.createCamera": {
+      "comment": "Words screen or action. Convey “Create camera”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Create camera"
+          }
+        }
+      }
+    },
+    "jiris.createProfile": {
+      "comment": "Words screen or action. Convey “Create profile”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Create profile"
+          }
+        }
+      }
+    },
+    "jiris.createToken": {
+      "comment": "Words screen or action. Convey “Create token”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Create token"
+          }
+        }
+      }
+    },
+    "jiris.createUser": {
+      "comment": "Words screen or action. Convey “Create user”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Create user"
+          }
+        }
+      }
+    },
+    "jiris.credentials": {
+      "comment": "Words screen or action. Convey “Check your login or code.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Check your login or code."
+          }
+        }
+      }
+    },
+    "jiris.current": {
+      "comment": "JIris screen or action. Convey “Current password”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Current password"
+          }
+        }
+      }
+    },
+    "jiris.day": {
+      "comment": "Review screen or action. Convey “1 day”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "1 day"
+          }
+        }
+      }
+    },
+    "jiris.days": {
+      "comment": "System screen or action. Convey “Days recorded”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Days recorded"
+          }
+        }
+      }
+    },
+    "jiris.defaultAddress": {
+      "comment": "JIris screen or action. Convey “Use default address”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Use default address"
+          }
+        }
+      }
+    },
+    "jiris.deleteAlertRule": {
+      "comment": "Words screen or action. Convey “Delete alert rule”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Delete alert rule"
+          }
+        }
+      }
+    },
+    "jiris.deleteCamera": {
+      "comment": "Words screen or action. Convey “Delete camera”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Delete camera"
+          }
+        }
+      }
+    },
+    "jiris.deleteProfile": {
+      "comment": "Words screen or action. Convey “Delete profile”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Delete profile"
+          }
+        }
+      }
+    },
+    "jiris.deleteToken": {
+      "comment": "Words screen or action. Convey “Delete token”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Delete token"
+          }
+        }
+      }
+    },
+    "jiris.deleteUser": {
+      "comment": "Words screen or action. Convey “Delete user”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Delete user"
+          }
+        }
+      }
+    },
+    "jiris.detection": {
+      "comment": "Admin, Automation, Cameras screen or action. Convey “Detection”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Detection"
+          }
+        }
+      }
+    },
+    "jiris.devices": {
+      "comment": "Access screen or action. Convey “Devices”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Devices"
+          }
+        }
+      }
+    },
+    "jiris.disabled": {
+      "comment": "Words screen or action. Convey “Disabled”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Disabled"
+          }
+        }
+      }
+    },
+    "jiris.discover": {
+      "comment": "Cameras screen or action. Convey “Discover”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Discover"
+          }
+        }
+      }
+    },
+    "jiris.disks": {
+      "comment": "System screen or action. Convey “Disks”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Disks"
+          }
+        }
+      }
+    },
+    "jiris.dog": {
+      "comment": "Words screen or action. Convey “Dog”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Dog"
+          }
+        }
+      }
+    },
+    "jiris.done": {
+      "comment": "Access, Events, Review, Wall screen or action. Convey “Done”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "jiris.down": {
+      "comment": "Wall screen or action. Convey “Down”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Down"
+          }
+        }
+      }
+    },
+    "jiris.drawHint": {
+      "comment": "Cameras screen or action. Convey “Tap at least three corners. Add the shape, then save the camera.”. No variables. Maximum 120 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Tap at least three corners. Add the shape, then save the camera."
+          }
+        }
+      }
+    },
+    "jiris.edit": {
+      "comment": "Automation screen or action. Convey “Edit”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Edit"
+          }
+        }
+      }
+    },
+    "jiris.email": {
+      "comment": "Words screen or action. Convey “Email”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Email"
+          }
+        }
+      }
+    },
+    "jiris.enabled": {
+      "comment": "Automation, Cameras screen or action. Convey “Enabled”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Enabled"
+          }
+        }
+      }
+    },
+    "jiris.end": {
+      "comment": "Automation, Review screen or action. Convey “End”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "End"
+          }
+        }
+      }
+    },
+    "jiris.events": {
+      "comment": "Events, JIris, Review, Words screen or action. Convey “Events”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Events"
+          }
+        }
+      }
+    },
+    "jiris.expired": {
+      "comment": "Store screen or action. Convey “Sign in again.”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sign in again."
+          }
+        }
+      }
+    },
+    "jiris.export": {
+      "comment": "Events, Review screen or action. Convey “Export”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Export"
+          }
+        }
+      }
+    },
+    "jiris.failed": {
+      "comment": "Words screen or action. Convey “Couldn’t complete this request.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Couldn’t complete this request."
+          }
+        }
+      }
+    },
+    "jiris.failing": {
+      "comment": "Words screen or action. Convey “Failing”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Failing"
+          }
+        }
+      }
+    },
+    "jiris.featured": {
+      "comment": "Wall screen or action. Convey “Featured”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Featured"
+          }
+        }
+      }
+    },
+    "jiris.files": {
+      "comment": "Review screen or action. Convey “Save to Files”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Save to Files"
+          }
+        }
+      }
+    },
+    "jiris.filters": {
+      "comment": "Events screen or action. Convey “Filters”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Filters"
+          }
+        }
+      }
+    },
+    "jiris.forbidden": {
+      "comment": "Words screen or action. Convey “You don’t have access.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "You don’t have access."
+          }
+        }
+      }
+    },
+    "jiris.fri": {
+      "comment": "Words screen or action. Convey “Fri”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Fri"
+          }
+        }
+      }
+    },
+    "jiris.good": {
+      "comment": "Words screen or action. Convey “Good”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Good"
+          }
+        }
+      }
+    },
+    "jiris.grid": {
+      "comment": "Wall screen or action. Convey “Grid”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Grid"
+          }
+        }
+      }
+    },
+    "jiris.hardware": {
+      "comment": "Automation screen or action. Convey “Hardware”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Hardware"
+          }
+        }
+      }
+    },
+    "jiris.health": {
+      "comment": "Admin, System screen or action. Convey “System health”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "System health"
+          }
+        }
+      }
+    },
+    "jiris.history": {
+      "comment": "Admin, System screen or action. Convey “Change history”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Change history"
+          }
+        }
+      }
+    },
+    "jiris.home": {
+      "comment": "Wall screen or action. Convey “Home”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Home"
+          }
+        }
+      }
+    },
+    "jiris.hour": {
+      "comment": "Review screen or action. Convey “1 hour”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "1 hour"
+          }
+        }
+      }
+    },
+    "jiris.idle": {
+      "comment": "Words screen or action. Convey “Idle”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Idle"
+          }
+        }
+      }
+    },
+    "jiris.install": {
+      "comment": "System, Words screen or action. Convey “Install”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Install"
+          }
+        }
+      }
+    },
+    "jiris.installing": {
+      "comment": "Words screen or action. Convey “Installing”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Installing"
+          }
+        }
+      }
+    },
+    "jiris.invalid": {
+      "comment": "Words screen or action. Convey “Check the values and try again.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Check the values and try again."
+          }
+        }
+      }
+    },
+    "jiris.invalidLink": {
+      "comment": "JIris, Store screen or action. Convey “Check the invitation link.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Check the invitation link."
+          }
+        }
+      }
+    },
+    "jiris.invitation": {
+      "comment": "JIris screen or action. Convey “Invitation link”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Invitation link"
+          }
+        }
+      }
+    },
+    "jiris.invite": {
+      "comment": "Access screen or action. Convey “Invite”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Invite"
+          }
+        }
+      }
+    },
+    "jiris.inviteHint": {
+      "comment": "JIris screen or action. Convey “Open the invitation you received or scan its QR code.”. No variables. Maximum 120 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Open the invitation you received or scan its QR code."
+          }
+        }
+      }
+    },
+    "jiris.large": {
+      "comment": "Wall screen or action. Convey “Large”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Large"
+          }
+        }
+      }
+    },
+    "jiris.layout": {
+      "comment": "Wall screen or action. Convey “Wall layout”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Wall layout"
+          }
+        }
+      }
+    },
+    "jiris.left": {
+      "comment": "Wall screen or action. Convey “Left”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Left"
+          }
+        }
+      }
+    },
+    "jiris.limit": {
+      "comment": "Words screen or action. Convey “Try again later.”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Try again later."
+          }
+        }
+      }
+    },
+    "jiris.listen": {
+      "comment": "Wall screen or action. Convey “Listen”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Listen"
+          }
+        }
+      }
+    },
+    "jiris.live": {
+      "comment": "JIris, Wall screen or action. Convey “Live”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Live"
+          }
+        }
+      }
+    },
+    "jiris.mainStream": {
+      "comment": "Cameras screen or action. Convey “Main stream”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Main stream"
+          }
+        }
+      }
+    },
+    "jiris.markNew": {
+      "comment": "Events screen or action. Convey “Mark unreviewed”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Mark unreviewed"
+          }
+        }
+      }
+    },
+    "jiris.markReviewed": {
+      "comment": "Events screen or action. Convey “Mark reviewed”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Mark reviewed"
+          }
+        }
+      }
+    },
+    "jiris.mask": {
+      "comment": "Cameras screen or action. Convey “Mask”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Mask"
+          }
+        }
+      }
+    },
+    "jiris.masks": {
+      "comment": "Cameras screen or action. Convey “Masks”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Masks"
+          }
+        }
+      }
+    },
+    "jiris.memory": {
+      "comment": "System screen or action. Convey “Memory”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Memory"
+          }
+        }
+      }
+    },
+    "jiris.microphone": {
+      "comment": "Wall screen or action. Convey “Allow microphone access in Settings.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Allow microphone access in Settings."
+          }
+        }
+      }
+    },
+    "jiris.minimum": {
+      "comment": "JIris screen or action. Convey “Use 10 or more characters.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Use 10 or more characters."
+          }
+        }
+      }
+    },
+    "jiris.minimumScore": {
+      "comment": "Automation, Cameras screen or action. Convey “Minimum score”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Minimum score"
+          }
+        }
+      }
+    },
+    "jiris.missing": {
+      "comment": "Words screen or action. Convey “Missing”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Missing"
+          }
+        }
+      }
+    },
+    "jiris.mode": {
+      "comment": "Cameras screen or action. Convey “Mode”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Mode"
+          }
+        }
+      }
+    },
+    "jiris.model": {
+      "comment": "Automation screen or action. Convey “Model”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Model"
+          }
+        }
+      }
+    },
+    "jiris.mon": {
+      "comment": "Words screen or action. Convey “Mon”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Mon"
+          }
+        }
+      }
+    },
+    "jiris.more": {
+      "comment": "Events, System screen or action. Convey “More”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "More"
+          }
+        }
+      }
+    },
+    "jiris.motion": {
+      "comment": "Cameras, Words screen or action. Convey “Motion”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Motion"
+          }
+        }
+      }
+    },
+    "jiris.motorcycle": {
+      "comment": "Words screen or action. Convey “Motorcycle”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Motorcycle"
+          }
+        }
+      }
+    },
+    "jiris.move": {
+      "comment": "Wall screen or action. Convey “Move”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Move"
+          }
+        }
+      }
+    },
+    "jiris.mqtt": {
+      "comment": "Words screen or action. Convey “MQTT”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "MQTT"
+          }
+        }
+      }
+    },
+    "jiris.mute": {
+      "comment": "Wall screen or action. Convey “Mute”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Mute"
+          }
+        }
+      }
+    },
+    "jiris.name": {
+      "comment": "Access, Automation, Cameras screen or action. Convey “Name”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "jiris.network": {
+      "comment": "Store screen or action. Convey “Couldn’t reach the recorder.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Couldn’t reach the recorder."
+          }
+        }
+      }
+    },
+    "jiris.newPassword": {
+      "comment": "JIris screen or action. Convey “New password”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "New password"
+          }
+        }
+      }
+    },
+    "jiris.nextEvent": {
+      "comment": "Review screen or action. Convey “Next event”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Next event"
+          }
+        }
+      }
+    },
+    "jiris.noCameras": {
+      "comment": "Wall screen or action. Convey “No cameras”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "No cameras"
+          }
+        }
+      }
+    },
+    "jiris.noEvents": {
+      "comment": "Events screen or action. Convey “No events”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "No events"
+          }
+        }
+      }
+    },
+    "jiris.noRoute": {
+      "comment": "Words screen or action. Convey “Camera unreachable”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera unreachable"
+          }
+        }
+      }
+    },
+    "jiris.notLive": {
+      "comment": "Wall screen or action. Convey “Not live”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Not live"
+          }
+        }
+      }
+    },
+    "jiris.notes": {
+      "comment": "System screen or action. Convey “Notes”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Notes"
+          }
+        }
+      }
+    },
+    "jiris.notifications": {
+      "comment": "JIris screen or action. Convey “Enable notifications”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Enable notifications"
+          }
+        }
+      }
+    },
+    "jiris.notificationsOff": {
+      "comment": "JIris screen or action. Convey “Allow notifications in Settings.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Allow notifications in Settings."
+          }
+        }
+      }
+    },
+    "jiris.nvidia": {
+      "comment": "Words screen or action. Convey “NVIDIA”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "NVIDIA"
+          }
+        }
+      }
+    },
+    "jiris.off": {
+      "comment": "Words screen or action. Convey “Off”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Off"
+          }
+        }
+      }
+    },
+    "jiris.offline": {
+      "comment": "JIris, Words screen or action. Convey “Disconnected”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Disconnected"
+          }
+        }
+      }
+    },
+    "jiris.ok": {
+      "comment": "JIris screen or action. Convey “OK”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "jiris.once": {
+      "comment": "Access screen or action. Convey “Copy this token now. It appears only once.”. No variables. Maximum 120 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Copy this token now. It appears only once."
+          }
+        }
+      }
+    },
+    "jiris.online": {
+      "comment": "Words screen or action. Convey “Online”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Online"
+          }
+        }
+      }
+    },
+    "jiris.openvino": {
+      "comment": "Words screen or action. Convey “OpenVINO”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "OpenVINO"
+          }
+        }
+      }
+    },
+    "jiris.operatorRole": {
+      "comment": "Words screen or action. Convey “Operator”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Operator"
+          }
+        }
+      }
+    },
+    "jiris.orderCameras": {
+      "comment": "Words screen or action. Convey “Order cameras”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Order cameras"
+          }
+        }
+      }
+    },
+    "jiris.otherAddress": {
+      "comment": "JIris screen or action. Convey “Other address”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Other address"
+          }
+        }
+      }
+    },
+    "jiris.package": {
+      "comment": "Words screen or action. Convey “Package”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Package"
+          }
+        }
+      }
+    },
+    "jiris.pair": {
+      "comment": "JIris screen or action. Convey “Continue”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Continue"
+          }
+        }
+      }
+    },
+    "jiris.pairCode": {
+      "comment": "JIris screen or action. Convey “Invitation link or code”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Invitation link or code"
+          }
+        }
+      }
+    },
+    "jiris.password": {
+      "comment": "Cameras, JIris screen or action. Convey “Password”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Password"
+          }
+        }
+      }
+    },
+    "jiris.pause": {
+      "comment": "Review screen or action. Convey “Pause”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Pause"
+          }
+        }
+      }
+    },
+    "jiris.person": {
+      "comment": "Words screen or action. Convey “Person”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Person"
+          }
+        }
+      }
+    },
+    "jiris.photos": {
+      "comment": "Review screen or action. Convey “Save to Photos”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Save to Photos"
+          }
+        }
+      }
+    },
+    "jiris.picture": {
+      "comment": "Automation screen or action. Convey “Picture”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Picture"
+          }
+        }
+      }
+    },
+    "jiris.pip": {
+      "comment": "Wall screen or action. Convey “Picture in picture”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Picture in picture"
+          }
+        }
+      }
+    },
+    "jiris.plates": {
+      "comment": "Automation screen or action. Convey “Plates”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Plates"
+          }
+        }
+      }
+    },
+    "jiris.play": {
+      "comment": "Review screen or action. Convey “Play”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Play"
+          }
+        }
+      }
+    },
+    "jiris.preset": {
+      "comment": "Automation screen or action. Convey “Preset”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Preset"
+          }
+        }
+      }
+    },
+    "jiris.previousWindow": {
+      "comment": "Review screen or action. Convey “Previous window”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Previous window"
+          }
+        }
+      }
+    },
+    "jiris.priority": {
+      "comment": "Automation screen or action. Convey “Detector order”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Detector order"
+          }
+        }
+      }
+    },
+    "jiris.probe": {
+      "comment": "Cameras screen or action. Convey “Probe”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Probe"
+          }
+        }
+      }
+    },
+    "jiris.profile": {
+      "comment": "Automation screen or action. Convey “Profile”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Profile"
+          }
+        }
+      }
+    },
+    "jiris.profiles": {
+      "comment": "Admin, Automation, Wall screen or action. Convey “Profiles”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Profiles"
+          }
+        }
+      }
+    },
+    "jiris.ptzpreset": {
+      "comment": "Words screen or action. Convey “PTZ preset”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "PTZ preset"
+          }
+        }
+      }
+    },
+    "jiris.push": {
+      "comment": "Words screen or action. Convey “Push”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Push"
+          }
+        }
+      }
+    },
+    "jiris.pushBody": {
+      "comment": "NotificationService screen or action. Convey “Open to see the event.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Open to see the event."
+          }
+        }
+      }
+    },
+    "jiris.pushTitle": {
+      "comment": "NotificationService screen or action. Convey “Camera activity”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera activity"
+          }
+        }
+      }
+    },
+    "jiris.ready": {
+      "comment": "Words screen or action. Convey “Ready”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ready"
+          }
+        }
+      }
+    },
+    "jiris.recipients": {
+      "comment": "Automation screen or action. Convey “Recipients”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Recipients"
+          }
+        }
+      }
+    },
+    "jiris.recorded": {
+      "comment": "Review screen or action. Convey “Recorded”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Recorded"
+          }
+        }
+      }
+    },
+    "jiris.recorder": {
+      "comment": "Admin, JIris, System screen or action. Convey “Recorder”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Recorder"
+          }
+        }
+      }
+    },
+    "jiris.recording": {
+      "comment": "Cameras screen or action. Convey “Recording”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Recording"
+          }
+        }
+      }
+    },
+    "jiris.regions": {
+      "comment": "Cameras screen or action. Convey “Zones and masks”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Zones and masks"
+          }
+        }
+      }
+    },
+    "jiris.remove": {
+      "comment": "Automation screen or action. Convey “Remove”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Remove"
+          }
+        }
+      }
+    },
+    "jiris.removeCamera": {
+      "comment": "Cameras screen or action. Convey “Remove camera”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Remove camera"
+          }
+        }
+      }
+    },
+    "jiris.reset": {
+      "comment": "Events screen or action. Convey “Reset”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Reset"
+          }
+        }
+      }
+    },
+    "jiris.restart": {
+      "comment": "System screen or action. Convey “The recorder will restart.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "The recorder will restart."
+          }
+        }
+      }
+    },
+    "jiris.review": {
+      "comment": "JIris, Review screen or action. Convey “Timeline”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Timeline"
+          }
+        }
+      }
+    },
+    "jiris.revoke": {
+      "comment": "Access screen or action. Convey “Revoke”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Revoke"
+          }
+        }
+      }
+    },
+    "jiris.right": {
+      "comment": "Wall screen or action. Convey “Right”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Right"
+          }
+        }
+      }
+    },
+    "jiris.role": {
+      "comment": "Access screen or action. Convey “Role”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Role"
+          }
+        }
+      }
+    },
+    "jiris.rollback": {
+      "comment": "System, Words screen or action. Convey “Rollback”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Rollback"
+          }
+        }
+      }
+    },
+    "jiris.rule": {
+      "comment": "Automation screen or action. Convey “Rule”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Rule"
+          }
+        }
+      }
+    },
+    "jiris.rules": {
+      "comment": "Admin, Automation screen or action. Convey “Alert rules”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Alert rules"
+          }
+        }
+      }
+    },
+    "jiris.sat": {
+      "comment": "Words screen or action. Convey “Sat”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sat"
+          }
+        }
+      }
+    },
+    "jiris.save": {
+      "comment": "Access, Automation, Cameras, JIris screen or action. Convey “Save”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "jiris.saved": {
+      "comment": "Automation, Review, Wall screen or action. Convey “Saved”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Saved"
+          }
+        }
+      }
+    },
+    "jiris.scan": {
+      "comment": "JIris screen or action. Convey “Scan QR code”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Scan QR code"
+          }
+        }
+      }
+    },
+    "jiris.schedule": {
+      "comment": "Automation screen or action. Convey “Schedule”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Schedule"
+          }
+        }
+      }
+    },
+    "jiris.scrub": {
+      "comment": "Review screen or action. Convey “Scrub”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Scrub"
+          }
+        }
+      }
+    },
+    "jiris.sensitivity": {
+      "comment": "Cameras screen or action. Convey “Sensitivity”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sensitivity"
+          }
+        }
+      }
+    },
+    "jiris.shareInvite": {
+      "comment": "Access screen or action. Convey “Share invite”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Share invite"
+          }
+        }
+      }
+    },
+    "jiris.signIn": {
+      "comment": "JIris screen or action. Convey “Sign in”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sign in"
+          }
+        }
+      }
+    },
+    "jiris.signOut": {
+      "comment": "JIris screen or action. Convey “Sign out”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sign out"
+          }
+        }
+      }
+    },
+    "jiris.siren": {
+      "comment": "Words screen or action. Convey “Siren”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Siren"
+          }
+        }
+      }
+    },
+    "jiris.size": {
+      "comment": "Wall screen or action. Convey “Size”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Size"
+          }
+        }
+      }
+    },
+    "jiris.snapshot": {
+      "comment": "Wall screen or action. Convey “Snapshot”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Snapshot"
+          }
+        }
+      }
+    },
+    "jiris.star": {
+      "comment": "Events screen or action. Convey “Star”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Star"
+          }
+        }
+      }
+    },
+    "jiris.starred": {
+      "comment": "Events screen or action. Convey “Starred”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Starred"
+          }
+        }
+      }
+    },
+    "jiris.start": {
+      "comment": "Automation, Review screen or action. Convey “Start”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Start"
+          }
+        }
+      }
+    },
+    "jiris.startUpdate": {
+      "comment": "Words screen or action. Convey “Start update”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Start update"
+          }
+        }
+      }
+    },
+    "jiris.status": {
+      "comment": "System screen or action. Convey “Status”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Status"
+          }
+        }
+      }
+    },
+    "jiris.stopTalk": {
+      "comment": "Wall screen or action. Convey “Stop talk”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Stop talk"
+          }
+        }
+      }
+    },
+    "jiris.storage": {
+      "comment": "Words screen or action. Convey “Couldn’t save sign-in details.”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Couldn’t save sign-in details."
+          }
+        }
+      }
+    },
+    "jiris.subStream": {
+      "comment": "Cameras screen or action. Convey “Sub stream”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sub stream"
+          }
+        }
+      }
+    },
+    "jiris.sun": {
+      "comment": "Words screen or action. Convey “Sun”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Sun"
+          }
+        }
+      }
+    },
+    "jiris.talk": {
+      "comment": "Wall screen or action. Convey “Talk”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Talk"
+          }
+        }
+      }
+    },
+    "jiris.temperature": {
+      "comment": "System screen or action. Convey “Temperature”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Temperature"
+          }
+        }
+      }
+    },
+    "jiris.tenMinutes": {
+      "comment": "Review screen or action. Convey “10 min”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "10 min"
+          }
+        }
+      }
+    },
+    "jiris.testRule": {
+      "comment": "Automation screen or action. Convey “Test rule”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Test rule"
+          }
+        }
+      }
+    },
+    "jiris.thu": {
+      "comment": "Words screen or action. Convey “Thu”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Thu"
+          }
+        }
+      }
+    },
+    "jiris.tokens": {
+      "comment": "Access, Admin screen or action. Convey “Phones and tokens”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Phones and tokens"
+          }
+        }
+      }
+    },
+    "jiris.topic": {
+      "comment": "Automation screen or action. Convey “Topic”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Topic"
+          }
+        }
+      }
+    },
+    "jiris.truck": {
+      "comment": "Words screen or action. Convey “Truck”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Truck"
+          }
+        }
+      }
+    },
+    "jiris.tue": {
+      "comment": "Words screen or action. Convey “Tue”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Tue"
+          }
+        }
+      }
+    },
+    "jiris.undo": {
+      "comment": "System screen or action. Convey “Undo”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Undo"
+          }
+        }
+      }
+    },
+    "jiris.undoChange": {
+      "comment": "Words screen or action. Convey “Undo change”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Undo change"
+          }
+        }
+      }
+    },
+    "jiris.undoPoint": {
+      "comment": "Cameras screen or action. Convey “Undo point”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Undo point"
+          }
+        }
+      }
+    },
+    "jiris.unknown": {
+      "comment": "Words screen or action. Convey “Unknown”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Unknown"
+          }
+        }
+      }
+    },
+    "jiris.unreviewed": {
+      "comment": "Events screen or action. Convey “Unreviewed”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Unreviewed"
+          }
+        }
+      }
+    },
+    "jiris.unstar": {
+      "comment": "Events screen or action. Convey “Unstar”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Unstar"
+          }
+        }
+      }
+    },
+    "jiris.up": {
+      "comment": "Wall screen or action. Convey “Up”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Up"
+          }
+        }
+      }
+    },
+    "jiris.updateAlertRule": {
+      "comment": "Words screen or action. Convey “Update alert rule”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Update alert rule"
+          }
+        }
+      }
+    },
+    "jiris.updateCamera": {
+      "comment": "Words screen or action. Convey “Update camera”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Update camera"
+          }
+        }
+      }
+    },
+    "jiris.updateDetectionSettings": {
+      "comment": "Words screen or action. Convey “Update detection settings”. No variables. Maximum 64 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Update detection settings"
+          }
+        }
+      }
+    },
+    "jiris.updateProfile": {
+      "comment": "Words screen or action. Convey “Update profile”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Update profile"
+          }
+        }
+      }
+    },
+    "jiris.updateSettings": {
+      "comment": "Words screen or action. Convey “Update settings”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Update settings"
+          }
+        }
+      }
+    },
+    "jiris.updateUser": {
+      "comment": "Words screen or action. Convey “Update user”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Update user"
+          }
+        }
+      }
+    },
+    "jiris.updates": {
+      "comment": "Admin, System screen or action. Convey “Updates”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Updates"
+          }
+        }
+      }
+    },
+    "jiris.useInvitation": {
+      "comment": "JIris screen or action. Convey “Use invitation”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Use invitation"
+          }
+        }
+      }
+    },
+    "jiris.used": {
+      "comment": "System screen or action. Convey “Used (GB)”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Used (GB)"
+          }
+        }
+      }
+    },
+    "jiris.user": {
+      "comment": "Access screen or action. Convey “User”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "User"
+          }
+        }
+      }
+    },
+    "jiris.username": {
+      "comment": "Access, Cameras, JIris screen or action. Convey “Username”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Username"
+          }
+        }
+      }
+    },
+    "jiris.users": {
+      "comment": "Access, Admin screen or action. Convey “Users”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Users"
+          }
+        }
+      }
+    },
+    "jiris.version": {
+      "comment": "System screen or action. Convey “Version”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Version"
+          }
+        }
+      }
+    },
+    "jiris.viewer": {
+      "comment": "Words screen or action. Convey “Viewer”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Viewer"
+          }
+        }
+      }
+    },
+    "jiris.warning": {
+      "comment": "Words screen or action. Convey “Warning”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Warning"
+          }
+        }
+      }
+    },
+    "jiris.webhook": {
+      "comment": "Automation, Words screen or action. Convey “Webhook”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Webhook"
+          }
+        }
+      }
+    },
+    "jiris.wed": {
+      "comment": "Words screen or action. Convey “Wed”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Wed"
+          }
+        }
+      }
+    },
+    "jiris.window": {
+      "comment": "Review screen or action. Convey “Window”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Window"
+          }
+        }
+      }
+    },
+    "jiris.zone": {
+      "comment": "Cameras, Events screen or action. Convey “Zone”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Zone"
+          }
+        }
+      }
+    },
+    "jiris.zones": {
+      "comment": "Cameras screen or action. Convey “Zones”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Zones"
+          }
+        }
+      }
+    },
+    "jiris.zoomIn": {
+      "comment": "Wall screen or action. Convey “Zoom in”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Zoom in"
+          }
+        }
+      }
+    },
+    "jiris.zoomOut": {
+      "comment": "Wall screen or action. Convey “Zoom out”. No variables. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Zoom out"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

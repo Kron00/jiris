@@ -1,0 +1,126 @@
+import Synchronization
+import AVKit
+import Observation
+import SwiftUI
+
+struct Watchdog {
+    enum Action { case connecting, live, fallback, reconnect }
+    let whep: Bool
+    var start: Double
+    private(set) var last: Double?
+    private var stamp: Int64?
+    init(whep:Bool,now:Double) { self.whep = whep; start = now }
+    mutating func check(at now:Double,stamp next:Int64?,failed:Bool = false) -> Action {
+        if let next, next != stamp { stamp = next; last = now }
+        let limit = last == nil ? (whep ? 3.0 : 10.0) : 3.0
+        if failed || now - (last ?? start) >= limit { return whep ? .fallback : .reconnect }
+        return last == nil ? .connecting : .live
+    }
+}
+@Observable @MainActor final class Playback {
+    enum State { case connecting, live, stale, offline }
+    var state = State.connecting
+    var peer: Peer?
+    let player = AVPlayer()
+    let layer = AVPlayerLayer()
+    var muted = true { didSet { player.isMuted = muted; peer?.mute(muted) } }
+    var talking = false
+    var pip: AVPictureInPictureController?
+    private var generation = UUID()
+
+    init() {
+        layer.player = player
+        player.isMuted = true
+    }
+    func stop() {
+        generation = UUID()
+        state = .offline
+        peer?.stop(); peer = nil; talking = false
+        pip?.stopPictureInPicture()
+        pip = nil
+        player.pause(); player.replaceCurrentItem(with:nil)
+
+    }
+    func live(api:API,camera:Camera,main:Bool,preferHLS:Bool,talk:Bool) async {
+        stop()
+        guard camera.status.state == "online" else { return }
+        state = .connecting
+        let ticket = generation
+        let path = "cameras/\(camera.id)/live/"
+        let query = [URLQueryItem(name:"stream",value:main ? "main":"sub")]
+        if !preferHLS {
+            let rtc = Peer(api:api)
+            peer = rtc
+            do {
+                try await rtc.start(api.url(path+"whep",query),audio:main && camera.can?.audio != false,talk:talk,muted:muted)
+                if talk { talking = await rtc.talk(true) }
+                var monitor = Watchdog(whep:true,now:CACurrentMediaTime())
+                while !Task.isCancelled && generation == ticket {
+                    let result = monitor.check(at:CACurrentMediaTime(),stamp:rtc.frames.timestamp.withLock { $0 })
+                    if result == .fallback { break }
+                    state = result == .live ? .live : .connecting
+                    try await Task.sleep(for:.milliseconds(300))
+                }
+            } catch {}
+            rtc.stop()
+            guard ticket == generation, !Task.isCancelled else { return }
+            if state == .live { state = .stale }
+            peer = nil; talking = false
+        }
+        while !Task.isCancelled && ticket == generation {
+            do {
+                let media = try await MediaTokens.shared.url(api:api,path:path+"index.m3u8",query:query)
+                let item = AVPlayerItem(url:media.url)
+                guard ticket == generation, !Task.isCancelled else { return }
+
+                let output = AVPlayerItemVideoOutput(pixelBufferAttributes:nil)
+                item.add(output)
+                player.replaceCurrentItem(with:item)
+                if main && AVPictureInPictureController.isPictureInPictureSupported() { pip = AVPictureInPictureController(playerLayer:layer) }
+                player.play()
+                var monitor = Watchdog(whep:false,now:CACurrentMediaTime())
+                while !Task.isCancelled && generation == ticket {
+                    if media.refresh <= .now { break }
+                    let time = output.itemTime(forHostTime:CACurrentMediaTime())
+                    var pts = CMTime.invalid
+                    var stamp: Int64?
+                    if time.isNumeric,output.hasNewPixelBuffer(forItemTime:time),
+                       output.copyPixelBuffer(forItemTime:time,itemTimeForDisplay:&pts) != nil, pts.isNumeric {
+                        stamp = pts.convertScale(90000,method:.default).value
+                    }
+                    let result = monitor.check(at:CACurrentMediaTime(),stamp:stamp,failed:item.status == .failed)
+                    if result == .reconnect { break }
+                    if result == .live { state = .live }
+                    try await Task.sleep(for:.milliseconds(300))
+                }
+            } catch {}
+            guard ticket == generation else { return }
+            state = .stale
+            pip?.stopPictureInPicture()
+            player.replaceCurrentItem(with:nil)
+            try? await Task.sleep(for:.seconds(2))
+        }
+    }
+}
+struct PlayerSurface: UIViewRepresentable {
+    let playback: Playback
+    func makeUIView(context:Context) -> Surface { Surface() }
+    func updateUIView(_ view:Surface,context:Context) {
+        view.install(playback.peer?.view,layer:playback.layer)
+    }
+    final class Surface: UIView {
+        private var video: UIView?
+        private var player:AVPlayerLayer?
+        func install(_ current:UIView?,layer next:AVPlayerLayer) {
+            if player !== next { player?.removeFromSuperlayer(); player = next; layer.addSublayer(next) }
+            if current !== video { video?.removeFromSuperview(); video = current; if let current { addSubview(current) } }
+            setNeedsLayout()
+        }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            player?.frame = bounds; video?.frame = bounds
+            CATransaction.commit()
+        }
+    }
+}

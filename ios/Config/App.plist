@@ -21,13 +21,13 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string></string>
+	<string>NSCameraUsageDescription</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string></string>
+	<string>NSLocalNetworkUsageDescription</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string></string>
+	<string>NSMicrophoneUsageDescription</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string></string>
+	<string>NSPhotoLibraryAddUsageDescription</string>
 	<key>SessionGroup</key>
 	<string>$(AppIdentifierPrefix)$(JIRIS_BUNDLE_ID).session</string>
 	<key>UIBackgroundModes</key>
