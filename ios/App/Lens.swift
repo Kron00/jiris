@@ -118,10 +118,10 @@ struct MediaCaption: View {
     var expanded = false
     var body: some View {
         HStack(spacing: 7) {
-            if live {
-                Circle().fill(Iris.live).frame(width: 7, height: 7)
-                    .accessibilityLabel(L.live)
-            }
+            // Keep the name still while the cached picture gives way to video.
+            Circle().fill(Iris.live).frame(width: 7, height: 7)
+                .opacity(live ? 1 : 0)
+                .accessibilityLabel(L.live).accessibilityHidden(!live)
             Text(name).font(expanded ? .title2.bold() : .subheadline.weight(.semibold)).lineLimit(2)
         }
         .foregroundStyle(.white)
