@@ -2,25 +2,33 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Kron00/jiris/internal/access"
+	"github.com/Kron00/jiris/internal/alert"
 	"github.com/Kron00/jiris/internal/cameras"
+	"github.com/Kron00/jiris/internal/detect"
+	"github.com/Kron00/jiris/internal/export"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/record"
 	"github.com/Kron00/jiris/internal/store"
+	"github.com/Kron00/jiris/internal/watch"
 )
 
 // Server answers requests.
@@ -34,8 +42,21 @@ type Server struct {
 	Cameras                *cameras.Manager
 	Events                 *Stream
 	WebRTC                 *cameras.WebRTC
+	Watcher                *watch.Watcher
+	Alerts                 *alert.Alerts
+	Exports                *export.Exports
+	Detector               *detect.Client // may be nil
 	// Apply hands the settings to the parts of the system outside of this program. May be nil.
 	Apply func(model.Settings) error
+	// Data is the folder of the small files that this program and the updater share.
+	Data string
+
+	refreshing sync.Mutex
+	applied    map[string]bool        // the cameras that run
+	active     atomic.Pointer[string] // the profile
+	usage      usage
+	started    time.Time
+	reported   map[string]bool // problems that somebody heard of
 }
 
 type problem struct {
@@ -54,9 +75,11 @@ type handler func(w http.ResponseWriter, r *http.Request, s *access.Session) err
 
 // Handler is the whole API.
 func (a *Server) Handler() http.Handler {
+	a.started = time.Now().UTC()
 	mux := http.NewServeMux()
 	open := func(pattern string, h handler) { mux.Handle(pattern, a.wrap("", h)) }
 	viewer := func(pattern string, h handler) { mux.Handle(pattern, a.wrap("viewer", h)) }
+	operator := func(pattern string, h handler) { mux.Handle(pattern, a.wrap("operator", h)) }
 	admin := func(pattern string, h handler) { mux.Handle(pattern, a.wrap("admin", h)) }
 
 	open("GET /api/v1/health", a.getHealth)
@@ -91,6 +114,32 @@ func (a *Server) Handler() http.Handler {
 	viewer("GET /api/v1/cameras/{id}/recording/index.m3u8", a.playRecording)
 	viewer("GET /api/v1/cameras/{id}/recording/file/{start}", a.recordingFile)
 	viewer("GET /api/v1/stream", a.openStream)
+	viewer("GET /api/v1/events", a.listEvents)
+	viewer("GET /api/v1/events/{id}", a.getEvent)
+	viewer("PATCH /api/v1/events/{id}", a.updateEvent)
+	operator("DELETE /api/v1/events/{id}", a.deleteEvent)
+	viewer("GET /api/v1/events/{id}/thumbnail", a.thumbnail)
+	viewer("GET /api/v1/exports", a.listExports)
+	viewer("POST /api/v1/exports", a.createExport)
+	viewer("GET /api/v1/exports/{id}", a.getExport)
+	viewer("DELETE /api/v1/exports/{id}", a.deleteExport)
+	viewer("GET /api/v1/exports/{id}/file", a.downloadExport)
+	viewer("GET /api/v1/profiles", a.listProfiles)
+	admin("POST /api/v1/profiles", a.createProfile)
+	admin("PATCH /api/v1/profiles/{id}", a.updateProfile)
+	admin("DELETE /api/v1/profiles/{id}", a.deleteProfile)
+	operator("POST /api/v1/profiles/{id}/activate", a.activateProfile)
+	admin("GET /api/v1/alert-rules", a.listAlertRules)
+	admin("POST /api/v1/alert-rules", a.createAlertRule)
+	admin("PATCH /api/v1/alert-rules/{id}", a.updateAlertRule)
+	admin("DELETE /api/v1/alert-rules/{id}", a.deleteAlertRule)
+	admin("POST /api/v1/alert-rules/{id}/test", a.testAlertRule)
+	admin("GET /api/v1/detectors", a.listDetectors)
+	admin("GET /api/v1/detection", a.getDetection)
+	admin("PATCH /api/v1/detection", a.updateDetection)
+	admin("GET /api/v1/system", a.getSystem)
+	admin("GET /api/v1/update", a.getUpdate)
+	admin("POST /api/v1/update", a.startUpdate)
 	admin("GET /api/v1/settings", a.getSettings)
 	admin("PATCH /api/v1/settings", a.updateSettings)
 	admin("GET /api/v1/changes", a.listChanges)
@@ -191,6 +240,21 @@ func read(r *http.Request, v any) error {
 			return err
 		}
 		return fail(http.StatusUnprocessableEntity, "invalid", strings.TrimPrefix(err.Error(), "json: "))
+	}
+	return nil
+}
+
+// patch reads a request into an object that has values already.
+func patch(r *http.Request, v any) error {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	var invalid *model.Invalid
+	if err := model.Patch(v, body); err != nil && !errors.As(err, &invalid) {
+		return fail(http.StatusUnprocessableEntity, "invalid", strings.TrimPrefix(err.Error(), "json: "))
+	} else if err != nil {
+		return err
 	}
 	return nil
 }
@@ -597,41 +661,25 @@ func (a *Server) getCamera(w http.ResponseWriter, r *http.Request, s *access.Ses
 	return reply(w, 200, a.camera(c, s))
 }
 
-// change reads a request into a camera. Fields that are not in the request stay.
-func change(r *http.Request, c *model.Camera) error {
-	id := c.ID
-	if err := read(r, c); err != nil {
-		return err
-	}
-	c.ID = id
-	return c.Check(store.NewID)
-}
+type checkedCamera struct{ model.Camera }
+
+func (c *checkedCamera) Check() error { return c.Camera.Check(store.NewID) }
 
 func (a *Server) createCamera(w http.ResponseWriter, r *http.Request, s *access.Session) error {
-	c := model.NewCamera(store.NewID())
-	if err := change(r, &c); err != nil {
-		return err
-	}
-	if err := a.Store.Create(r.Context(), s.Actor(), "createCamera", store.Cameras, c.ID, c); err != nil {
-		return err
-	}
-	a.applied(store.Cameras, c.ID, &c)
-	return reply(w, 201, a.camera(c, s))
-}
-
-func (a *Server) updateCamera(w http.ResponseWriter, r *http.Request, s *access.Session) error {
-	var saved model.Camera
-	id := r.PathValue("id")
-	err := edit(r.Context(), a.Store, s.Actor(), "updateCamera", store.Cameras, id, func(c *model.Camera) error {
-		err := change(r, c)
-		saved = *c
-		return err
-	})
+	id := store.NewID()
+	c, err := create(a, r, s, "createCamera", store.Cameras, id, checkedCamera{model.NewCamera(id)})
 	if err != nil {
 		return err
 	}
-	a.applied(store.Cameras, id, &saved)
-	return reply(w, 200, a.camera(saved, s))
+	return reply(w, 201, a.camera(c.Camera, s))
+}
+
+func (a *Server) updateCamera(w http.ResponseWriter, r *http.Request, s *access.Session) error {
+	c, err := update[checkedCamera](a, r, s, "updateCamera", store.Cameras)
+	if err != nil {
+		return err
+	}
+	return reply(w, 200, a.camera(c.Camera, s))
 }
 
 func (a *Server) deleteCamera(w http.ResponseWriter, r *http.Request, s *access.Session) error {
@@ -639,7 +687,9 @@ func (a *Server) deleteCamera(w http.ResponseWriter, r *http.Request, s *access.
 	if err := a.remove(r.Context(), s, "deleteCamera", store.Cameras, id); err != nil {
 		return err
 	}
-	a.applied(store.Cameras, id, nil)
+	if err := a.changed(r.Context(), store.Cameras, id); err != nil {
+		return err
+	}
 	if r.URL.Query().Get("recordings") == "true" {
 		if err := a.Cameras.DeleteRecordings(r.Context(), id); err != nil {
 			return err
@@ -658,20 +708,6 @@ func (a *Server) orderCameras(w http.ResponseWriter, r *http.Request, _ *access.
 	}
 	a.Events.Send("settings.changed", "", map[string]string{"kind": store.Cameras})
 	return none(w)
-}
-
-// applied makes the recorder use a setting that was saved, and tells the apps.
-func (a *Server) applied(kind, id string, c *model.Camera) {
-	if kind == store.Cameras {
-		if c == nil {
-			a.Cameras.Remove(id)
-		} else {
-			a.Cameras.Apply(*c)
-		}
-		a.Events.Send("settings.changed", id, map[string]string{"kind": kind, "id": id})
-		return
-	}
-	a.Events.Send("settings.changed", "", map[string]string{"kind": kind, "id": id})
 }
 
 // --- recordings
@@ -709,11 +745,17 @@ func (a *Server) getTimeline(w http.ResponseWriter, r *http.Request, s *access.S
 			ids = append(ids, c.ID)
 		}
 	}
+	type short struct {
+		ID    string     `json:"id"`
+		Label string     `json:"label"`
+		From  time.Time  `json:"from"`
+		To    *time.Time `json:"to"`
+	}
 	type entry struct {
 		CameraID string      `json:"camera_id"`
 		Recorded []jsonRange `json:"recorded"`
 		Motion   []jsonRange `json:"motion"`
-		Events   []struct{}  `json:"events"`
+		Events   []short     `json:"events"`
 	}
 	list := []entry{}
 	for _, id := range ids {
@@ -724,16 +766,29 @@ func (a *Server) getTimeline(w http.ResponseWriter, r *http.Request, s *access.S
 		if err != nil {
 			return err
 		}
-		e := entry{CameraID: id, Recorded: []jsonRange{}, Motion: []jsonRange{}, Events: []struct{}{}}
+		e := entry{CameraID: id, Recorded: []jsonRange{}, Motion: []jsonRange{}, Events: []short{}}
 		for _, one := range ranges {
 			e.Recorded = append(e.Recorded, jsonRange(one))
+		}
+		moves, err := a.Store.Motion(r.Context(), id, from, to)
+		if err != nil {
+			return err
+		}
+		for _, one := range moves {
+			e.Motion = append(e.Motion, jsonRange(one))
+		}
+		events, err := a.Store.Events(r.Context(), store.EventFilter{CameraIDs: []string{id}, From: from, To: to, Limit: 5000})
+		if err != nil {
+			return err
+		}
+		for _, one := range slices.Backward(events) { // from left to right
+			e.Events = append(e.Events, short{one.ID, one.Label, one.StartedAt, one.EndedAt})
 		}
 		list = append(list, e)
 	}
 	return reply(w, 200, list)
 }
 
-// playRecording writes an HLS playlist. Each entry is a piece of a file that starts with a key frame.
 func (a *Server) playRecording(w http.ResponseWriter, r *http.Request, s *access.Session) error {
 	id := r.PathValue("id")
 	if !s.Sees(id) {
@@ -750,46 +805,22 @@ func (a *Server) playRecording(w http.ResponseWriter, r *http.Request, s *access
 	if err != nil {
 		return err
 	}
-	var body strings.Builder
-	var longest time.Duration
-	count := 0
 	query := ""
 	if token := r.URL.Query().Get("access_token"); token != "" {
 		query = "?" + url.Values{"access_token": {token}}.Encode()
 	}
-	for i, seg := range segments {
-		file := "file/" + strconv.FormatInt(seg.Start.UnixMilli(), 10) + query
-		at, header := seg.Start, false
-		for j := 0; j < len(seg.Parts); {
-			piece := seg.Parts[j]
-			for j++; j < len(seg.Parts) && !seg.Parts[j].Key; j++ {
-				piece.Size += seg.Parts[j].Size
-				piece.Duration += seg.Parts[j].Duration
-			}
-			start := at
-			at = at.Add(piece.Duration)
-			if !at.After(from) || !start.Before(to) {
-				continue
-			}
-			if !header {
-				if i > 0 && count > 0 {
-					body.WriteString("#EXT-X-DISCONTINUITY\n")
-				}
-				fmt.Fprintf(&body, "#EXT-X-MAP:URI=\"%s\",BYTERANGE=\"%d@0\"\n", file, seg.InitSize)
-				fmt.Fprintf(&body, "#EXT-X-PROGRAM-DATE-TIME:%s\n", start.Format("2006-01-02T15:04:05.000Z"))
-				header = true
-			}
-			fmt.Fprintf(&body, "#EXTINF:%.3f,\n#EXT-X-BYTERANGE:%d@%d\n%s\n", piece.Duration.Seconds(), piece.Size, piece.Offset, file)
-			longest = max(longest, piece.Duration)
-			count++
-		}
+	var list bytes.Buffer
+	count, err := record.Playlist(&list, segments, from, to, func(seg record.Segment) string {
+		return "file/" + strconv.FormatInt(seg.Start.UnixMilli(), 10) + query
+	})
+	if err != nil {
+		return err
 	}
 	if count == 0 {
 		return fail(http.StatusNotFound, "no_recording", "there is no recording at this time")
 	}
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-	_, err = fmt.Fprintf(w, "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:%d\n%s#EXT-X-ENDLIST\n",
-		int(longest.Seconds()+0.999), body.String())
+	_, err = w.Write(list.Bytes())
 	return err
 }
 
@@ -841,7 +872,7 @@ func hide(data json.RawMessage) any {
 func hideIn(v map[string]any) {
 	for key, value := range v {
 		switch key {
-		case "password", "password_hash", "tunnel_token":
+		case "password", "password_hash", "tunnel_token", "key":
 			v[key] = "(hidden)"
 		default:
 			if inner, ok := value.(map[string]any); ok {
@@ -897,22 +928,8 @@ func (a *Server) undoChange(w http.ResponseWriter, r *http.Request, s *access.Se
 	if err != nil {
 		return err
 	}
-	var camera *model.Camera
-	if c.Kind == store.Cameras && c.Before != nil {
-		camera = &model.Camera{}
-		if err := json.Unmarshal(c.Before, camera); err != nil {
-			return err
-		}
-	}
-	a.applied(c.Kind, c.Target, camera)
-	if c.Kind == store.Settings {
-		settings, err := a.Settings(r.Context())
-		if err != nil {
-			return err
-		}
-		if err := a.ApplySettings(settings); err != nil {
-			return err
-		}
+	if err := a.changed(r.Context(), c.Kind, c.Target); err != nil {
+		return err
 	}
 	return none(w)
 }

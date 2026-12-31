@@ -221,3 +221,19 @@ type Event struct {
 	Reviewed     bool       `json:"reviewed"`
 	Note         string     `json:"note"`
 }
+
+// Export is an MP4 file that somebody made from a recording.
+type Export struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CameraID  string    `json:"camera_id"`
+	UserID    string    `json:"user_id"`
+	From      time.Time `json:"from"`
+	To        time.Time `json:"to"`
+	Timelapse int       `json:"timelapse"`
+	State     string    `json:"state"`
+	Progress  float64   `json:"progress"`
+	Bytes     int64     `json:"bytes"`
+	Problem   *string   `json:"problem"`
+	CreatedAt time.Time `json:"created_at"`
+}

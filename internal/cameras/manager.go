@@ -357,6 +357,22 @@ func (m *Manager) Segments(ctx context.Context, id string, from, to time.Time) (
 	return append(list, *open), nil
 }
 
+// HasRecording says if there is a picture of this moment.
+func (m *Manager) HasRecording(ctx context.Context, id string, at time.Time) (bool, error) {
+	if yes, err := m.Store.HasRecording(ctx, id, at); yes || err != nil {
+		return yes, err
+	}
+	m.mutex.Lock()
+	c := m.running[id]
+	m.mutex.Unlock()
+	if c == nil {
+		return false, nil
+	}
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return c.open != nil && at.After(c.open.Start.Add(-time.Second)) || c.status.Recording && time.Since(at) < 10*time.Second, nil
+}
+
 // Recorded says when a camera has recordings.
 func (m *Manager) Recorded(ctx context.Context, id string, from, to time.Time) ([]store.Range, error) {
 	list, err := m.Store.Recorded(ctx, id, from, to)
@@ -472,6 +488,11 @@ func (m *Manager) Clean(ctx context.Context, keepFreePercent int, defaultKeepDay
 			}
 		}
 	}
+	for _, c := range list {
+		if err := m.cleanCamera(ctx, c); err != nil {
+			return err
+		}
+	}
 	for {
 		percent, err := used()
 		if err != nil || percent <= float64(100-keepFreePercent) {
@@ -486,6 +507,44 @@ func (m *Manager) Clean(ctx context.Context, keepFreePercent int, defaultKeepDay
 			return err
 		}
 	}
+}
+
+// unsure is how long a file of a camera that keeps only events waits: an event is known a little later,
+// and it can go on for a while.
+const unsure = 5 * time.Minute
+
+func (m *Manager) cleanCamera(ctx context.Context, c model.Camera) error {
+	for c.Record.Mode == "events" {
+		pre, post := time.Duration(c.Record.PreSeconds)*time.Second, time.Duration(c.Record.PostSeconds)*time.Second
+		old, err := m.Store.Unneeded(ctx, c.ID, time.Now().Add(-unsure-post), pre, post, 500)
+		if err != nil {
+			return err
+		}
+		if err := m.delete(ctx, old); err != nil {
+			return err
+		}
+		if len(old) < 500 {
+			break
+		}
+	}
+	if c.Record.MaxGB == nil {
+		return nil
+	}
+	size, err := m.Store.CameraBytes(ctx, c.ID)
+	for limit := int64(*c.Record.MaxGB) * 1_000_000_000; err == nil && size > limit; {
+		var old []store.OldSegment
+		if old, err = m.Store.Oldest(ctx, c.ID, time.Time{}, 20); err != nil || len(old) == 0 {
+			break
+		}
+		for i, one := range old {
+			if size -= one.Size; size <= limit {
+				old = old[:i+1]
+				break
+			}
+		}
+		err = m.delete(ctx, old)
+	}
+	return err
 }
 
 func (m *Manager) delete(ctx context.Context, list []store.OldSegment) error {

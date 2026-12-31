@@ -167,3 +167,11 @@ func (s *Store) HasSegment(ctx context.Context, path string) (bool, error) {
 	err := s.db.QueryRowContext(ctx, "select count(*) from segments where path = ?", path).Scan(&n)
 	return n > 0, err
 }
+
+// HasRecording says if a file has this moment, or one very near.
+func (s *Store) HasRecording(ctx context.Context, cameraID string, at time.Time) (bool, error) {
+	var yes bool
+	err := s.db.QueryRowContext(ctx, "select exists (select 1 from segments where camera_id = ? and start_ms < ? and start_ms > ? and end_ms > ?)",
+		cameraID, at.UnixMilli()+1000, at.Add(-24*time.Hour).UnixMilli(), at.UnixMilli()-1000).Scan(&yes)
+	return yes, err
+}

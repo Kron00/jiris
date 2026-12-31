@@ -147,8 +147,8 @@ func (s *Store) EndEvents(ctx context.Context) error {
 // OldEvents finds events that have no recording any more, so that they can go too.
 func (s *Store) OldEvents(ctx context.Context, limit int) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `select id from events e where starred = 0 and end_ms < ?1 and
-		start_ms < coalesce((select min(start_ms) from segments s where s.camera_id = e.camera_id), ?1) limit ?2`,
-		time.Now().Add(-24*time.Hour).UnixMilli(), limit)
+		start_ms < coalesce((select min(start_ms) from segments s where s.camera_id = e.camera_id), ?2) limit ?3`,
+		time.Now().Add(-24*time.Hour).UnixMilli(), time.Now().AddDate(0, 0, -30).UnixMilli(), limit) // 30 days for a camera that records nothing
 	if err != nil {
 		return nil, err
 	}

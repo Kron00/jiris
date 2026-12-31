@@ -18,10 +18,14 @@ import (
 	"time"
 
 	"github.com/Kron00/jiris/internal/access"
+	"github.com/Kron00/jiris/internal/alert"
 	"github.com/Kron00/jiris/internal/api"
 	"github.com/Kron00/jiris/internal/cameras"
+	"github.com/Kron00/jiris/internal/detect"
+	"github.com/Kron00/jiris/internal/export"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/store"
+	"github.com/Kron00/jiris/internal/watch"
 )
 
 // version comes from bin/bundle.
@@ -71,8 +75,15 @@ func run() error {
 	}
 	secureAddress := env("JIRIS_LISTEN_TLS", ":8481")
 	_, securePort, _ := net.SplitHostPort(secureAddress)
-	server := &api.Server{Version: version, Fingerprint: fingerprint, LocalPort: securePort, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events,
+	server := &api.Server{Version: version, Fingerprint: fingerprint, LocalPort: securePort, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events, Data: data,
 		Apply: func(s model.Settings) error { return handOver(data, s) }}
+	if err := server.First(ctx, env("JIRIS_INITIAL_SETTINGS", filepath.Join(data, "initial-settings.json"))); err != nil {
+		return err
+	}
+	watcher, err := eventsOf(ctx, server, manager, db, data)
+	if err != nil {
+		return err
+	}
 	settings, err := server.Settings(ctx)
 	if err != nil {
 		return err
@@ -97,24 +108,7 @@ func run() error {
 	}
 	web := &http.Server{Handler: server.Handler(), ConnContext: api.FromTunnel,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
-	go func() {
-		clean := time.NewTicker(time.Minute)
-		defer clean.Stop()
-		for {
-			s, err := server.Settings(ctx)
-			if err == nil {
-				err = manager.Clean(ctx, s.Storage.KeepFreePercent, s.Storage.DefaultKeepDays, manager.Used)
-			}
-			if err != nil && ctx.Err() == nil {
-				slog.Error("cannot delete old recordings", "error", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-clean.C:
-			}
-		}
-	}()
+	go everyMinute(ctx, server)
 	failed := make(chan error, 3)
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -154,10 +148,57 @@ func run() error {
 	}
 	// Recordings end first. Then the apps may finish what they load.
 	manager.Wait()
+	watcher.Wait()
 	end, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	web.Shutdown(end)
 	return nil
+}
+
+// eventsOf starts everything that looks at pictures or acts on them. Recording does not need any of it.
+func eventsOf(ctx context.Context, server *api.Server, manager *cameras.Manager, db *store.Store, data string) (*watch.Watcher, error) {
+	server.Detector = &detect.Client{Path: env("JIRIS_DETECT_SOCKET", "/run/jiris-detect/detect.sock"), Order: func() ([]string, string) {
+		d, err := server.Detection(ctx)
+		if err != nil {
+			slog.Error("cannot read the detection settings", "error", err)
+		}
+		return d.Order, d.Model
+	}}
+	go server.Detector.Run(ctx)
+	watcher := &watch.Watcher{Store: db, Cameras: manager, Detector: server.Detector, Folder: filepath.Join(data, "events")}
+	alerts := &alert.Alerts{Store: db, Access: server.Access, Settings: server.Settings, Profile: server.Profile, Picture: watcher.Picture}
+	alerts.Init()
+	go alerts.Run(ctx)
+	watcher.Notify = func(kind string, e model.Event) {
+		server.Events.Send("event."+kind, e.CameraID, e)
+		alerts.Add(kind, e)
+	}
+	server.Watcher, server.Alerts = watcher, alerts
+	if err := watcher.Start(ctx); err != nil {
+		return nil, err
+	}
+	server.Exports = &export.Exports{Store: db, Cameras: manager, Folder: filepath.Join(manager.Folder, "exports")}
+	if err := server.Exports.Init(); err != nil { // the disk of the recordings can be broken, and the owner has to see that in the app
+		slog.Error("no exports", "error", err)
+	}
+	go server.Exports.Run(ctx)
+	return watcher, nil
+}
+
+// everyMinute follows the schedule of the profiles, deletes what nobody needs, and tells the owner of problems.
+func everyMinute(ctx context.Context, server *api.Server) {
+	clock := time.NewTicker(time.Minute)
+	defer clock.Stop()
+	for {
+		if err := server.Tidy(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("the work of each minute failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-clock.C:
+		}
+	}
 }
 
 // handOver writes what the updater and jiris-apply, which run as root, need from the settings.

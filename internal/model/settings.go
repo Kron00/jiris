@@ -4,6 +4,7 @@ import (
 	"encoding/pem"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // checks names of time zones also on a PC without the list
@@ -138,6 +139,34 @@ func (s *Settings) Check() error {
 		if m.Prefix == "" {
 			m.Prefix = "jiris"
 		}
+	}
+	return nil
+}
+
+// DetectionSettings say which detector the box uses.
+type DetectionSettings struct {
+	// Order of the kinds of detectors, best first. The first one that works is used.
+	Order []string `json:"order"`
+	Model string   `json:"model"`
+}
+
+var detectorKinds = []string{"coral_pcie", "coral_usb", "nvidia", "openvino_gpu", "openvino_npu", "cpu"}
+
+func NewDetectionSettings() DetectionSettings {
+	return DetectionSettings{Order: slices.Clone(detectorKinds)}
+}
+
+func (d *DetectionSettings) Check() error {
+	if len(d.Order) == 0 {
+		return invalid("order", "name one kind or more")
+	}
+	for i, kind := range d.Order {
+		if !slices.Contains(detectorKinds, kind) || slices.Contains(d.Order[:i], kind) {
+			return invalid("order", "use each of coral_pcie, coral_usb, nvidia, openvino_gpu, openvino_npu and cpu once or not at all")
+		}
+	}
+	if len(d.Model) > 100 || strings.ContainsAny(d.Model, "/\\\x00") {
+		return invalid("model", "use the name of a model, or nothing")
 	}
 	return nil
 }

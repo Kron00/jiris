@@ -3,8 +3,8 @@ package api
 import (
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Kron00/jiris/internal/access"
@@ -85,9 +85,11 @@ func (a *Server) snapshot(w http.ResponseWriter, r *http.Request, s *access.Sess
 	return err
 }
 
+var mediaPath = regexp.MustCompile(`^/api/v1/(cameras/[^/]+/(live|recording)/.+|events/[^/]+/thumbnail)$`)
+
 // forMedia lets a player in that cannot send a header: its address has a media token.
 func forMedia(r *http.Request) string {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead || !strings.Contains(r.URL.Path, "/live/") && !strings.Contains(r.URL.Path, "/recording/") {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead || !mediaPath.MatchString(r.URL.Path) {
 		return ""
 	}
 	return r.URL.Query().Get("access_token")
