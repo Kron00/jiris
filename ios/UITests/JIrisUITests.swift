@@ -15,7 +15,7 @@ final class JIrisUITests: XCTestCase {
         password.tap()
         password.typeText("demo")
         app.buttons["login"].tap()
-        XCTAssertTrue(app.buttons["camera.0"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["camera.0"].wait(for: \.isHittable, toEqual: true, timeout: 12))
         return app
     }
 
