@@ -20,6 +20,16 @@ final class JIrisUITests: XCTestCase {
     }
 
     @MainActor
+    private func openFirstCamera(in app: XCUIApplication) {
+        // XCTest can auto-scroll the first grid tile to {-1, -1} during
+        // the sign-in transition, even when the tile is already hittable.
+        let frame = app.buttons["camera.0"].frame.intersection(app.frame)
+        XCTAssertFalse(frame.isEmpty)
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+    }
+
+    @MainActor
     private func selectTab(_ index: Int, in app: XCUIApplication) {
         let tab = app.tabBars.buttons.element(boundBy: index)
         XCTAssertTrue(tab.waitForExistence(timeout: 8))
@@ -129,7 +139,7 @@ extension JIrisUITests {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = login("viewer")
-        app.buttons["camera.0"].tap()
+        openFirstCamera(in: app)
         let picture = app.descendants(matching: .any)["camera.main.ready"]
         XCTAssertTrue(picture.waitForExistence(timeout: 12))
         let first = picture.label
@@ -170,7 +180,7 @@ extension JIrisUITests {
     @MainActor
     func testCameraDetailsAndTimeline() {
         let app = login("viewer")
-        app.buttons["camera.0"].tap()
+        openFirstCamera(in: app)
         let sound = app.buttons["camera.sound"]
         XCTAssertTrue(sound.waitForExistence(timeout: 8))
         let muted = sound.label
