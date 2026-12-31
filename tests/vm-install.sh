@@ -127,6 +127,7 @@ install_pc() {
   mkdir -p "$work"
   ssh-keygen -q -t ed25519 -N "" -C test -f "$work/id"
   ssh-keygen -q -t ed25519 -N "" -C test -f "$work/release-key"
+  git -C "$root" rev-parse HEAD >"$work/commit" # somebody may commit while this runs
   # Not in the clean environment below, where Go would download everything again.
   "$root/bin/bundle" "$version" "$work/app.tar.zst"
   "$root/bin/bundle" "$(next 1)" "$work/next.tar.zst"
@@ -199,7 +200,7 @@ CONFIG
   box cat /var/lib/jiris/history.jsonl | tee "$work/history.jsonl"
   # One line, with this commit and build. The VM started with a wrong clock, so the
   # time is right only if first boot corrected it.
-  python3 - "$work/history.jsonl" "$(git -C "$root" rev-parse HEAD)" "$(box cat /etc/jiris/build-id)" <<'PY' || fail "the first line of the history is wrong"
+  python3 - "$work/history.jsonl" "$(<"$work/commit")" "$(box cat /etc/jiris/build-id)" <<'PY' || fail "the first line of the history is wrong"
 import json, sys
 from datetime import datetime, timezone
 (text,), commit, build = open(sys.argv[1]).read().splitlines(), *sys.argv[2:]
@@ -262,7 +263,7 @@ check_pc() {
   box 'test -z "$(dpkg --audit)" && sudo apt-get check -qq && test ! -e /usr/sbin/policy-rc.d &&
     ! dpkg-query -W -f "\${Package} \${db:Status-Status}\n" snapd kdump-tools 2>/dev/null | grep " installed"' || fail "the packages are not right"
   box 'cloudflared --version; apt-cache policy cloudflared | sed -n 1,6p
-    apt-cache policy cloudflared | grep -q "500 https://pkg.cloudflare.com/cloudflared any/main"' || fail "cloudflared is not from Cloudflare"
+    apt-cache policy cloudflared | grep -A 1 -E "^ \*\*\* .* 500$" | grep -q " -10 https://pkg.cloudflare.com/cloudflared any/main"' || fail "cloudflared is not from Cloudflare"
   box 'sudo unattended-upgrade --dry-run --debug 2>&1 | grep -m 1 "Allowed origins are" | tr "," "\n" | grep cloudflared' ||
     fail "unattended-upgrades does not update cloudflared"
 
