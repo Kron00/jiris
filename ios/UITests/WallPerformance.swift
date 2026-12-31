@@ -22,6 +22,24 @@ final class WallPerformance: XCTestCase {
         }
     }
 
+    @MainActor func testLargeTileAccessibilityAfterScrolling() throws {
+        let app = start()
+        let wall = app.scrollViews.firstMatch
+        wall.swipeUp()
+        wall.swipeDown()
+        let tile = app.buttons["camera.0"]
+        XCTAssertTrue(tile.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        let snapshot = try tile.snapshot()
+        let frame = tile.frame
+        print("Large tile after scroll: frame=\(frame), AX=\(snapshot.frame), hittable=\(tile.isHittable)")
+        XCTAssertEqual(frame, snapshot.frame)
+        XCTAssertTrue(app.frame.contains(frame))
+        XCTAssertGreaterThan(frame.width, app.frame.width * 0.8)
+        XCTAssertEqual(frame.height, frame.width * 9 / 16, accuracy: 1)
+        tile.tap()
+        XCTAssertTrue(app.buttons["camera.close"].waitForExistence(timeout: 8))
+    }
+
     @MainActor func testTwentyOpens() {
         let app = start()
         let tile = app.buttons["camera.0"]

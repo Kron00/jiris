@@ -15,18 +15,14 @@ final class JIrisUITests: XCTestCase {
         password.tap()
         password.typeText("demo")
         app.buttons["login"].tap()
-        XCTAssertTrue(app.buttons["camera.0"].wait(for: \.isHittable, toEqual: true, timeout: 12))
+        let tile = app.buttons["camera.0"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 12))
+        // iOS may offer to save the mock password after the wall appears.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let decline = springboard.buttons["Not Now"]
+        if decline.waitForExistence(timeout: 3) { decline.tap() }
+        XCTAssertTrue(tile.wait(for: \.isHittable, toEqual: true, timeout: 8))
         return app
-    }
-
-    @MainActor
-    private func openFirstCamera(in app: XCUIApplication) {
-        // XCTest can auto-scroll the first grid tile to {-1, -1} during
-        // the sign-in transition, even when the tile is already hittable.
-        let frame = app.buttons["camera.0"].frame.intersection(app.frame)
-        XCTAssertFalse(frame.isEmpty)
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
     }
 
     @MainActor
@@ -139,7 +135,7 @@ extension JIrisUITests {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
         let app = login("viewer")
-        openFirstCamera(in: app)
+        app.buttons["camera.0"].tap()
         let picture = app.descendants(matching: .any)["camera.main.ready"]
         XCTAssertTrue(picture.waitForExistence(timeout: 12))
         let first = picture.label
@@ -180,7 +176,7 @@ extension JIrisUITests {
     @MainActor
     func testCameraDetailsAndTimeline() {
         let app = login("viewer")
-        openFirstCamera(in: app)
+        app.buttons["camera.0"].tap()
         let sound = app.buttons["camera.sound"]
         XCTAssertTrue(sound.waitForExistence(timeout: 8))
         let muted = sound.label
