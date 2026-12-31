@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -17,10 +18,15 @@ import (
 	"time"
 
 	"github.com/Kron00/jiris/internal/access"
+	"github.com/Kron00/jiris/internal/agent"
+	"github.com/Kron00/jiris/internal/alert"
 	"github.com/Kron00/jiris/internal/api"
 	"github.com/Kron00/jiris/internal/cameras"
+	"github.com/Kron00/jiris/internal/detect"
+	"github.com/Kron00/jiris/internal/export"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/store"
+	"github.com/Kron00/jiris/internal/watch"
 )
 
 // version comes from bin/bundle.
@@ -34,6 +40,9 @@ func env(name, other string) string {
 }
 
 func main() {
+	if filepath.Base(os.Args[0]) == "jiris" { // the same file with another name
+		os.Exit(agent.Command(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if err := run(); err != nil {
 		slog.Error("jirisd stopped", "error", err)
 		os.Exit(1)
@@ -64,8 +73,21 @@ func run() error {
 		return err
 	}
 	name, _ := os.Hostname()
-	server := &api.Server{Version: version, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events,
+	certificate, fingerprint, err := api.Certificate(ctx, db)
+	if err != nil {
+		return err
+	}
+	secureAddress := env("JIRIS_LISTEN_TLS", ":8481")
+	_, securePort, _ := net.SplitHostPort(secureAddress)
+	server := &api.Server{Version: version, Fingerprint: fingerprint, LocalPort: securePort, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events, Data: data,
 		Apply: func(s model.Settings) error { return handOver(data, s) }}
+	if err := server.First(ctx, env("JIRIS_INITIAL_SETTINGS", filepath.Join(data, "initial-settings.json"))); err != nil {
+		return err
+	}
+	watcher, err := eventsOf(ctx, server, manager, db, data)
+	if err != nil {
+		return err
+	}
 	settings, err := server.Settings(ctx)
 	if err != nil {
 		return err
@@ -88,27 +110,11 @@ func run() error {
 	if err := server.WebRTC.Open(); err != nil {
 		slog.Error("no WebRTC, the apps use HLS", "error", err)
 	}
-	web := &http.Server{Handler: server.Handler(), ConnContext: api.FromTunnel,
+	local := os.Getenv("JIRIS_LOCAL_SOCKET")
+	web := &http.Server{Handler: server.Handler(), ConnContext: api.Entrance(local),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
-	go func() {
-		clean := time.NewTicker(time.Minute)
-		defer clean.Stop()
-		for {
-			s, err := server.Settings(ctx)
-			if err == nil {
-				err = manager.Clean(ctx, s.Storage.KeepFreePercent, s.Storage.DefaultKeepDays, manager.Used)
-			}
-			if err != nil && ctx.Err() == nil {
-				slog.Error("cannot delete old recordings", "error", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-clean.C:
-			}
-		}
-	}()
-	failed := make(chan error, 2)
+	go everyMinute(ctx, server)
+	failed := make(chan error, 4)
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		stop()
@@ -116,17 +122,23 @@ func run() error {
 		return err
 	}
 	go func() { failed <- web.Serve(listener) }()
-	if path := os.Getenv("JIRIS_TUNNEL_SOCKET"); path != "" {
-		os.Remove(path)
-		tunnel, err := net.Listen("unix", path)
-		if err == nil {
-			err = os.Chmod(path, 0o660) // for the group that cloudflared is in
+	if secure, err := net.Listen("tcp", secureAddress); err != nil {
+		slog.Error("phones at home have no direct way", "error", err)
+	} else {
+		go func() {
+			failed <- web.Serve(tls.NewListener(secure, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}))
+		}()
+	}
+	for path, mode := range map[string]os.FileMode{os.Getenv("JIRIS_TUNNEL_SOCKET"): 0o660, local: 0o600} { // cloudflared is in the group
+		if path == "" {
+			continue
 		}
+		socket, err := listenUnix(path, mode)
 		if err != nil {
-			slog.Error("no entrance for the tunnel", "error", err)
-		} else {
-			go func() { failed <- web.Serve(tunnel) }()
+			slog.Error("no socket", "path", path, "error", err)
+			continue
 		}
+		go func() { failed <- web.Serve(socket) }()
 	}
 	slog.Info("jirisd runs", "version", version, "address", listener.Addr().String())
 	select {
@@ -140,10 +152,71 @@ func run() error {
 	}
 	// Recordings end first. Then the apps may finish what they load.
 	manager.Wait()
+	watcher.Wait()
 	end, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	web.Shutdown(end)
 	return nil
+}
+
+// listenUnix opens a socket that nobody else can use, not even for the moment before its mode is set.
+func listenUnix(path string, mode os.FileMode) (net.Listener, error) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	old := syscall.Umask(0o177)
+	socket, err := net.Listen("unix", path)
+	syscall.Umask(old)
+	if err != nil {
+		return nil, err
+	}
+	return socket, os.Chmod(path, mode)
+}
+
+// eventsOf starts everything that looks at pictures or acts on them. Recording does not need any of it.
+func eventsOf(ctx context.Context, server *api.Server, manager *cameras.Manager, db *store.Store, data string) (*watch.Watcher, error) {
+	server.Detector = &detect.Client{Path: env("JIRIS_DETECT_SOCKET", "/run/jiris-detect/detect.sock"), Order: func() ([]string, string) {
+		d, err := server.Detection(ctx)
+		if err != nil {
+			slog.Error("cannot read the detection settings", "error", err)
+		}
+		return d.Order, d.Model
+	}}
+	go server.Detector.Run(ctx)
+	watcher := &watch.Watcher{Store: db, Cameras: manager, Detector: server.Detector, Folder: filepath.Join(data, "events")}
+	alerts := &alert.Alerts{Store: db, Access: server.Access, Settings: server.Settings, Profile: server.Profile, Picture: watcher.Picture}
+	alerts.Init()
+	go alerts.Run(ctx)
+	watcher.Notify = func(kind string, e model.Event) {
+		server.Events.Send("event."+kind, e.CameraID, e)
+		alerts.Add(kind, e)
+	}
+	server.Watcher, server.Alerts = watcher, alerts
+	if err := watcher.Start(ctx); err != nil {
+		return nil, err
+	}
+	server.Exports = &export.Exports{Store: db, Cameras: manager, Folder: filepath.Join(manager.Folder, "exports")}
+	if err := server.Exports.Init(); err != nil { // the disk of the recordings can be broken, and the owner has to see that in the app
+		slog.Error("no exports", "error", err)
+	}
+	go server.Exports.Run(ctx)
+	return watcher, nil
+}
+
+// everyMinute follows the schedule of the profiles, deletes what nobody needs, and tells the owner of problems.
+func everyMinute(ctx context.Context, server *api.Server) {
+	clock := time.NewTicker(time.Minute)
+	defer clock.Stop()
+	for {
+		if err := server.Tidy(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("the work of each minute failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-clock.C:
+		}
+	}
 }
 
 // handOver writes what the updater and jiris-apply, which run as root, need from the settings.

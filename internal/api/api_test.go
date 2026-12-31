@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,10 +18,13 @@ import (
 	"time"
 
 	"github.com/Kron00/jiris/internal/access"
+	"github.com/Kron00/jiris/internal/alert"
 	"github.com/Kron00/jiris/internal/cameras"
+	"github.com/Kron00/jiris/internal/export"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/store"
 	"github.com/Kron00/jiris/internal/testcam"
+	"github.com/Kron00/jiris/internal/watch"
 )
 
 const stickCode = "ABCD-EFGH-JKLM-NPQR"
@@ -32,6 +36,7 @@ type box struct {
 	db      *store.Store
 	manager *cameras.Manager
 	applied []model.Settings
+	server  *Server
 }
 
 func newBox(t *testing.T) *box {
@@ -56,10 +61,26 @@ func newBox(t *testing.T) *box {
 	if err := calls.Open(); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer((&Server{Version: "1.2.3", BoxName: "test", Store: db, Access: who, Cameras: b.manager, Events: events, WebRTC: calls,
-		Apply: func(s model.Settings) error { b.applied = append(b.applied, s); return nil }}).Handler())
+	watcher := &watch.Watcher{Store: db, Cameras: b.manager, Folder: t.TempDir()}
+	b.server = &Server{Version: "1.2.3", BoxName: "test", Store: db, Access: who, Cameras: b.manager, Events: events, WebRTC: calls, Data: t.TempDir(), Watcher: watcher,
+		Exports: &export.Exports{Store: db, Cameras: b.manager, Folder: filepath.Join(b.folder, "exports")},
+		Apply:   func(s model.Settings) error { b.applied = append(b.applied, s); return nil }}
+	b.server.Alerts = &alert.Alerts{Store: db, Access: who, Settings: b.server.Settings, Profile: b.server.Profile, Picture: watcher.Picture}
+	b.server.Alerts.Init()
+	if err := errors.Join(watcher.Start(ctx), b.server.Exports.Init()); err != nil {
+		t.Fatal(err)
+	}
+	go b.server.Exports.Run(ctx)
+	server := httptest.NewServer(b.server.Handler())
 	b.url = server.URL
-	t.Cleanup(func() { cancel(); b.manager.Wait(); server.CloseClientConnections(); server.Close(); db.Close() })
+	t.Cleanup(func() {
+		cancel()
+		b.manager.Wait()
+		watcher.Wait()
+		server.CloseClientConnections()
+		server.Close()
+		db.Close()
+	})
 	return b
 }
 
@@ -140,6 +161,9 @@ func TestFromTheStickToAPlayingRecording(t *testing.T) {
 		t.Fatal(health)
 	}
 	time.Sleep(8 * time.Second)
+	if parts, err := b.manager.Segments(t.Context(), made.ID, time.Now().Add(-1500*time.Millisecond), time.Now()); err != nil || len(parts) != 1 {
+		t.Fatal("what was recorded a second ago cannot be played yet", err)
+	}
 	between := "from=" + url.QueryEscape(started.Add(-time.Minute).Format(time.RFC3339)) + "&to=" + url.QueryEscape(time.Now().UTC().Add(time.Minute).Format(time.RFC3339))
 	var line []struct {
 		CameraID string `json:"camera_id"`
@@ -231,7 +255,7 @@ func TestStrangersGetNothing(t *testing.T) {
 	for _, r := range [][2]string{{"GET", "/me"}, {"GET", "/cameras"}, {"POST", "/cameras"}, {"GET", "/cameras/x"}, {"PATCH", "/cameras/x"}, {"DELETE", "/cameras/x"},
 		{"PUT", "/cameras/order"}, {"GET", "/timeline"}, {"GET", "/cameras/x/recording/index.m3u8"}, {"GET", "/cameras/x/recording/file/1"}, {"GET", "/stream"},
 		{"GET", "/cameras/x/live/index.m3u8"}, {"POST", "/cameras/x/live/whep"}, {"DELETE", "/cameras/x/live/whep/x"}, {"GET", "/cameras/x/snapshot"},
-		{"POST", "/media-token"}, {"GET", "/settings"}, {"PATCH", "/settings"},
+		{"POST", "/media-token"}, {"GET", "/local"}, {"PUT", "/me/push"}, {"DELETE", "/me/push"}, {"GET", "/settings"}, {"PATCH", "/settings"},
 		{"GET", "/users"}, {"POST", "/users"}, {"PATCH", "/users/x"}, {"DELETE", "/users/x"}, {"GET", "/tokens"}, {"POST", "/tokens"}, {"DELETE", "/tokens/x"},
 		{"GET", "/changes"}, {"POST", "/changes/1/undo"}, {"POST", "/logout"}, {"PUT", "/me/password"}, {"POST", "/pairing-codes"}} {
 		b.want(401, "", r[0], r[1], nil, nil)
@@ -292,4 +316,42 @@ func ownerID(b *box, token string) string {
 	var me struct{ ID string }
 	b.want(200, token, "GET", "/me", nil, &me)
 	return me.ID
+}
+
+func TestPhonesAtHomeNeedHTTPS(t *testing.T) {
+	b := newBox(t)
+	pair, fingerprint, err := Certificate(t.Context(), b.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, same, err := Certificate(t.Context(), b.db); err != nil || same != fingerprint || !bytes.Equal(again.Certificate[0], pair.Certificate[0]) {
+		t.Fatal("a restart changed the certificate", err)
+	}
+	friend := tailnet[0].Addr().Next().String()
+	for from, want := range map[string]bool{"127.0.0.1:5": true, "[::1]:5": true, friend + ":5": true, "[fd7a:115c:a1e0::1]:5": true, "[::ffff:" + friend + "]:5": true,
+		"192.0.2.20:5": false, "[fe80::1]:5": false, "203.0.113.4:5": false, "": false} {
+		if got := protected(&http.Request{RemoteAddr: from}); got != want {
+			t.Error(from, got)
+		}
+	}
+	// The header of Cloudflare counts only on the socket of the tunnel.
+	r := &http.Request{RemoteAddr: "192.0.2.20:5", Header: http.Header{"Cf-Connecting-Ip": {"198.51.100.1"}}}
+	if address(r) != "192.0.2.20" || address(r.WithContext(context.WithValue(t.Context(), tunnelKey{}, true))) != "tunnel 198.51.100.1" {
+		t.Fatal(address(r))
+	}
+}
+
+func TestAPhoneThatSignsOutGetsNoNotifications(t *testing.T) {
+	b := newBox(t)
+	owner := b.owner()
+	device := strings.Repeat("0a", 32)
+	b.want(422, owner, "PUT", "/me/push", object{"kind": "apns", "token": "../../3/device"}, nil)
+	b.want(204, owner, "PUT", "/me/push", object{"kind": "apns", "token": device, "environment": "development"}, nil)
+	if list, err := b.db.PushTargets(t.Context()); err != nil || len(list) != 1 || list[0].Address != device || list[0].Environment != "development" {
+		t.Fatal(list, err)
+	}
+	b.want(204, owner, "POST", "/logout", nil, nil)
+	if list, _ := b.db.PushTargets(t.Context()); len(list) != 0 {
+		t.Fatal(list)
+	}
 }

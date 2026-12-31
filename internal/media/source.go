@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5"
@@ -42,6 +44,20 @@ type Track struct {
 	Video     bool
 	ClockRate int
 	Codec     codecs.Codec
+	// G711 is "mulaw" or "alaw" for the original sound of such a camera. It is only for WebRTC, its
+	// Codec is nil, and the same sound comes as AAC on another track.
+	G711 string
+}
+
+// Files returns the tracks that files and HLS can hold.
+func Files(tracks []*Track) []*Track {
+	var list []*Track
+	for _, t := range tracks {
+		if t.Codec != nil {
+			list = append(list, t)
+		}
+	}
+	return list
 }
 
 // Frame is one picture, or one piece of audio. Nobody may change it, because all
@@ -72,6 +88,17 @@ type Reader interface {
 	Frame(*Frame)
 }
 
+type oneByOne struct {
+	Reader
+	mutex sync.Mutex
+}
+
+func (o *oneByOne) Frame(f *Frame) {
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	o.Reader.Frame(f)
+}
+
 // Run connects and reads until the connection ends or ctx is done. The error is never nil.
 func (s Source) Run(ctx context.Context, r Reader) error {
 	u, err := s.address()
@@ -99,7 +126,13 @@ func (s Source) Run(ctx context.Context, r Reader) error {
 	if err != nil {
 		return classify(err)
 	}
-	tracks, err := s.setup(c, desc, r)
+	// The sound can come from ffmpeg, so from another goroutine. It ends before Run returns.
+	r = &oneByOne{Reader: r}
+	sound, cancel := context.WithCancel(ctx)
+	var running sync.WaitGroup
+	defer running.Wait()
+	defer cancel()
+	tracks, err := s.setup(sound, &running, c, desc, r)
 	if err != nil {
 		return err
 	}
@@ -150,7 +183,7 @@ func classify(err error) error {
 }
 
 // setup asks for the first video track and the first audio track that JIris knows.
-func (s Source) setup(c *gortsplib.Client, desc *description.Session, r Reader) ([]*Track, error) {
+func (s Source) setup(ctx context.Context, running *sync.WaitGroup, c *gortsplib.Client, desc *description.Session, r Reader) ([]*Track, error) {
 	var tracks []*Track
 	add := func(m *description.Media, f format.Format, video bool, codec codecs.Codec) (*Track, error) {
 		if _, err := c.Setup(desc.BaseURL, m, 0, 0); err != nil {
@@ -188,6 +221,7 @@ func (s Source) setup(c *gortsplib.Client, desc *description.Session, r Reader) 
 	// A camera with strange audio still has good video, so audio errors do not stop it.
 	var aac *format.MPEG4Audio
 	var opus *format.Opus
+	var g711 *format.G711
 	if m := desc.FindFormat(&aac); m != nil && aac.Config != nil {
 		if dec, err := aac.CreateDecoder(); err == nil {
 			if t, err := add(m, aac, false, &codecs.MPEG4Audio{Config: *aac.Config}); err == nil {
@@ -216,6 +250,32 @@ func (s Source) setup(c *gortsplib.Client, desc *description.Session, r Reader) 
 					}
 				})
 			}
+		}
+	}
+	if m := desc.FindFormat(&g711); len(tracks) == 1 && m != nil && g711.ChannelCount <= 2 {
+		kind := "alaw"
+		if g711.MULaw {
+			kind = "mulaw"
+		}
+		if t, err := add(m, g711, false, nil); err == nil {
+			t.G711 = kind
+			aac := &Track{ID: len(tracks) + 1, ClockRate: aacRate, Codec: &codecs.MPEG4Audio{Config: soundConfig}}
+			tracks = append(tracks, aac)
+			var from atomic.Int64 // the time of the first piece, in samples of the AAC
+			from.Store(-1)
+			put := toAAC(ctx, running, kind, g711.SampleRate, g711.ChannelCount, func(pts int64, unit []byte) {
+				at := from.Load() + pts
+				r.Frame(&Frame{Track: aac, Key: true, PTS: at, DTS: at, Time: time.Now(), Units: [][]byte{unit}})
+			})
+			c.OnPacketRTP(m, g711, func(pkt *rtp.Packet) {
+				pts, ok := c.PacketPTS(m, pkt)
+				if !ok || len(pkt.Payload) == 0 {
+					return
+				}
+				from.CompareAndSwap(-1, max(pts*aacRate/int64(t.ClockRate), 0))
+				put(pkt.Payload)
+				r.Frame(&Frame{Track: t, Key: true, PTS: pts, DTS: pts, Time: time.Now(), Units: [][]byte{pkt.Payload}})
+			})
 		}
 	}
 	return tracks, nil

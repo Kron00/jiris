@@ -294,6 +294,20 @@ func (a *Access) ByID(ctx context.Context, id string) (*Session, error) {
 	return a.session(ctx, token)
 }
 
+// Local is the session of somebody who has root on the box. They could read the database too.
+func (a *Access) Local(ctx context.Context) (*Session, error) {
+	users, err := store.List[model.User](ctx, a.store, store.Users)
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		if u.Role == "admin" {
+			return &Session{User: u, Role: "admin", Agent: true, Name: "console"}, nil
+		}
+	}
+	return nil, ErrWrong
+}
+
 const mediaLife = 12 * time.Hour
 
 // MediaToken makes a token for addresses of video. Addresses end up in logs, so it can only watch,

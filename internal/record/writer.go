@@ -47,6 +47,8 @@ type Writer struct {
 	Segment time.Duration
 	// Done gets each file when it is complete.
 	Done func(Segment)
+	// Progress gets the open file after each part. What it names is on the disk and can be played.
+	Progress func(Segment)
 
 	tracks  []*media.Track
 	file    *os.File
@@ -237,6 +239,9 @@ func (w *Writer) flush(next *media.Frame) error {
 	w.seg.Size += size
 	w.seg.End = w.seg.End.Add(length)
 	w.number++
+	if w.Progress != nil {
+		w.Progress(w.seg)
+	}
 	return nil
 }
 

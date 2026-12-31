@@ -104,7 +104,14 @@ func (w *WebRTC) Call(ctx context.Context, owner, cameraID string, sub bool, off
 			mime = webrtc.MimeTypeH265
 		case *codecs.Opus:
 			mime = webrtc.MimeTypeOpus
-		default: // WebRTC has no AAC. Who wants the sound uses HLS.
+		}
+		switch t.G711 {
+		case "mulaw":
+			mime = webrtc.MimeTypePCMU
+		case "alaw":
+			mime = webrtc.MimeTypePCMA
+		}
+		if mime == "" { // WebRTC has no AAC. Who wants the sound of such a camera uses HLS.
 			continue
 		}
 		track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: mime}, fmt.Sprintf("t%d", t.ID), "jiris")

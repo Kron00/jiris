@@ -1,8 +1,10 @@
 package model
 
 import (
+	"encoding/pem"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // checks names of time zones also on a PC without the list
@@ -34,6 +36,14 @@ type MQTTSettings struct {
 	Prefix   string `json:"prefix"`
 }
 
+// PushSettings are the key for Apple's push notifications.
+type PushSettings struct {
+	KeyID  string `json:"key_id"`
+	TeamID string `json:"team_id"`
+	Topic  string `json:"topic"` // the bundle ID of the app
+	Key    string `json:"key,omitempty"`
+}
+
 // RemoteSettings make the API reachable for phones that are not at home, through a Cloudflare Tunnel.
 type RemoteSettings struct {
 	Enabled bool `json:"enabled"`
@@ -51,6 +61,7 @@ type Settings struct {
 	Storage  StorageSettings `json:"storage"`
 	Updates  UpdateSettings  `json:"updates"`
 	Remote   RemoteSettings  `json:"remote"`
+	Push     *PushSettings   `json:"push"`
 	Email    *EmailSettings  `json:"email"`
 	MQTT     *MQTTSettings   `json:"mqtt"`
 }
@@ -61,6 +72,7 @@ func NewSettings(name string) Settings {
 }
 
 var hostname = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
+var appleID = regexp.MustCompile(`^[A-Z0-9]{10}$`)
 var tunnelToken = regexp.MustCompile(`^[A-Za-z0-9+/=_-]{40,1000}$`)
 
 func (s *Settings) Check() error {
@@ -101,6 +113,14 @@ func (s *Settings) Check() error {
 	if r.Stun != "" && !strings.HasPrefix(r.Stun, "stun:") {
 		return invalid("remote.stun", "use an address such as stun:stun.cloudflare.com:3478, or nothing")
 	}
+	if p := s.Push; p != nil {
+		if !appleID.MatchString(p.KeyID) || !appleID.MatchString(p.TeamID) || p.Topic == "" {
+			return invalid("push.key_id", "push needs key_id, team_id (10 letters and digits each), topic and key")
+		}
+		if block, _ := pem.Decode([]byte(p.Key)); block == nil {
+			return invalid("push.key", "use the whole content of the .p8 file")
+		}
+	}
 	if e := s.Email; e != nil {
 		if e.Host == "" || e.From == "" {
 			return invalid("email.host", "email needs host and from")
@@ -119,6 +139,34 @@ func (s *Settings) Check() error {
 		if m.Prefix == "" {
 			m.Prefix = "jiris"
 		}
+	}
+	return nil
+}
+
+// DetectionSettings say which detector the box uses.
+type DetectionSettings struct {
+	// Order of the kinds of detectors, best first. The first one that works is used.
+	Order []string `json:"order"`
+	Model string   `json:"model"`
+}
+
+var detectorKinds = []string{"coral_pcie", "coral_usb", "nvidia", "openvino_gpu", "openvino_npu", "cpu"}
+
+func NewDetectionSettings() DetectionSettings {
+	return DetectionSettings{Order: slices.Clone(detectorKinds)}
+}
+
+func (d *DetectionSettings) Check() error {
+	if len(d.Order) == 0 {
+		return invalid("order", "name one kind or more")
+	}
+	for i, kind := range d.Order {
+		if !slices.Contains(detectorKinds, kind) || slices.Contains(d.Order[:i], kind) {
+			return invalid("order", "use each of coral_pcie, coral_usb, nvidia, openvino_gpu, openvino_npu and cpu once or not at all")
+		}
+	}
+	if len(d.Model) > 100 || strings.ContainsAny(d.Model, "/\\\x00") {
+		return invalid("model", "use the name of a model, or nothing")
 	}
 	return nil
 }
