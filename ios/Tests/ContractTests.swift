@@ -774,3 +774,32 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     current().wrappedValue = .featured
     #expect(defaults.integer(forKey: key) == 0)
 }
+
+@Test func viewerZoomStopsAtNativePixels() {
+    let uhd = CGSize(width: 3840, height: 2160)
+    let phone = CGSize(width: 400, height: 225)
+    #expect(abs(ViewerZoom.limit(pixels: uhd, fit: phone, scale: 3) - 3.2) < 0.000001)
+    #expect(ViewerZoom.limit(pixels: uhd, fit: CGSize(width: 960, height: 540), scale: 2) == 2)
+    #expect(ViewerZoom.limit(pixels: CGSize(width: 640, height: 360), fit: phone, scale: 3) == 1)
+    #expect(ViewerZoom.limit(pixels: uhd, fit: .zero, scale: 3) == 1)
+}
+
+@MainActor @Test func eventClipIncludesPrerollAndPlacesDetectionOnScrubber() {
+    let start = Date(timeIntervalSince1970: 100)
+    let event = Event(id: "1", cameraId: "0", label: "person", startedAt: start,
+                      endedAt: start.addingTimeInterval(6), zones: nil, starred: nil,
+                      reviewed: false, hasRecording: true, note: nil)
+    let clip = EventView.span(event)
+    #expect(clip.duration == 12)
+    #expect(clip.fraction(start) == 0.25)
+    #expect(clip.at(0.25) == start)
+}
+
+@Test func landscapeCropsAtMostOneThird() {
+    let screen = CGSize(width: 874, height: 402)
+    let wide = ViewerZoom.fill(viewport: screen, fit: CGSize(width: 402 * 16.0 / 9, height: 402))
+    #expect(wide > 1.22 && wide < 1.23)
+    #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 536, height: 402)) == 1)
+    #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 226, height: 402)) == 1)
+    #expect(ViewerZoom.fill(viewport: CGSize(width: 900, height: 400), fit: CGSize(width: 600, height: 400)) == 1.5)
+}

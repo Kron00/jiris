@@ -11,11 +11,13 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 8))
         name.tap()
         name.typeText(role)
-        let password = app.secureTextFields["password"]
+        let password = app.textFields["password"]
         password.tap()
         password.typeText("demo")
         app.buttons["login"].tap()
-        XCTAssertTrue(app.buttons["camera.0"].waitForExistence(timeout: 12))
+        let tile = app.buttons["camera.0"]
+        XCTAssertTrue(tile.waitForExistence(timeout: 12))
+        XCTAssertTrue(tile.wait(for: \.isHittable, toEqual: true, timeout: 8))
         return app
     }
 
@@ -38,10 +40,12 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(event.waitForExistence(timeout: 8))
         event.tap()
         XCTAssertTrue(app.buttons["event.star"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["event.review"].exists)
-        let note = app.descendants(matching: .any)["event.note"]
-        XCTAssertTrue(note.exists)
+        app.buttons["event.more"].tap()
+        XCTAssertTrue(app.buttons["event.review"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["event.delete"].exists)
+        app.buttons["event.addNote"].tap()
+        let note = app.descendants(matching: .any)["event.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 4))
         note.tap()
         note.typeText(" checked")
         let save = app.buttons["event.save"]
@@ -116,5 +120,78 @@ final class JIrisUITests: XCTestCase {
         app.buttons["review.export"].tap()
         let sheet = app.descendants(matching: .any)["review.share"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 12))
+    }
+}
+
+extension JIrisUITests {
+    @MainActor
+    func testViewerRotationControlsAndSwipe() async throws {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = login("viewer")
+        app.buttons["camera.0"].tap()
+        let picture = app.descendants(matching: .any)["camera.main.ready"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 12))
+        let first = picture.label
+        let expand = app.buttons["camera.fullscreen"]
+        let close = app.buttons["camera.close"]
+        func requests() async throws -> Int {
+            let url = try XCTUnwrap(URL(string: "http://localhost:8799/mock/main-requests"))
+            let (data, _) = try await URLSession.shared.data(from: url)
+            return try XCTUnwrap(JSONDecoder().decode([String: Int].self, from: data)["0"])
+        }
+        let initial = try await requests()
+        expand.tap()
+        XCTAssertTrue(expand.wait(for: \.label, toEqual: "Exit full screen", timeout: 5))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        let closeFrame = close.frame
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+        // The former close target must now reveal controls, never dismiss.
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: closeFrame.midX, dy: closeFrame.midY)).tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        expand.tap()
+        XCTAssertTrue(app.buttons["camera.switch.1"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let after = try await requests()
+        XCTAssertEqual(initial, after)
+        picture.swipeLeft()
+        XCTAssertTrue(app.buttons["camera.switch.0"].waitForExistence(timeout: 5))
+        XCTAssertTrue(picture.waitForExistence(timeout: 12))
+        XCTAssertNotEqual(picture.label, first)
+        picture.swipeRight()
+        XCTAssertTrue(picture.wait(for: \.label, toEqual: first, timeout: 10))
+        picture.swipeDown()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+    }
+}
+
+extension JIrisUITests {
+    @MainActor
+    func testCameraDetailsAndTimeline() {
+        let app = login("viewer")
+        app.buttons["camera.0"].tap()
+        let sound = app.buttons["camera.sound"]
+        XCTAssertTrue(sound.waitForExistence(timeout: 8))
+        let muted = sound.label
+        sound.tap()
+        XCTAssertNotEqual(sound.label, muted)
+        let event = app.buttons["event.0"]
+        XCTAssertTrue(event.waitForExistence(timeout: 8))
+        event.tap()
+        let done = app.buttons["event.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        done.tap()
+        let other = app.buttons["camera.switch.1"]
+        XCTAssertTrue(other.waitForExistence(timeout: 6))
+        other.tap()
+        XCTAssertTrue(app.buttons["event.1"].waitForExistence(timeout: 8))
+        app.buttons["camera.recordings"].tap()
+        let timeline = app.buttons["review.camera.1"]
+        XCTAssertTrue(timeline.waitForExistence(timeout: 8))
+        XCTAssertTrue(timeline.isSelected)
     }
 }

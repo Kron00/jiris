@@ -633,7 +633,19 @@ struct Review: View {
             .toolbar(landscape && (vertical == .compact || hidden) ? .hidden : .visible, for: .tabBar)
             .statusBarHidden(landscape && hidden)
             .onChange(of: Session(api: store.api, active: active, ids: ids), initial: true) { _, value in
-                if value.active { deck.activate(value.api, ids: value.ids) } else { deck.stop() }
+                if value.active {
+                    if let id = store.recordingsCamera {
+                        deck.choose(id)
+                        if let time = store.recordingsTime {
+                            deck.live = false
+                            deck.position = time
+                            deck.playing = true
+                            store.recordingsTime = nil
+                        }
+                        store.recordingsCamera = nil
+                    }
+                    deck.activate(value.api, ids: value.ids)
+                } else { deck.stop() }
             }
             .onChange(of: reduceMotion, initial: true) { deck.reduceMotion = reduceMotion }
             .onChange(of: store.revision) {

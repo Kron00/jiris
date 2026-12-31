@@ -1,6 +1,90 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "jiris.sameDay": {
+      "comment": "Event viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More from the same day"
+          }
+        }
+      }
+    },
+    "jiris.showInTimeline": {
+      "comment": "Event viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Timeline"
+          }
+        }
+      }
+    },
+    "jiris.allEvents": {
+      "comment": "Single camera viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See all"
+          }
+        }
+      }
+    },
+    "jiris.cameraEvents": {
+      "comment": "Single camera viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent events"
+          }
+        }
+      }
+    },
+    "jiris.otherCameras": {
+      "comment": "Single camera viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other cameras"
+          }
+        }
+      }
+    },
+    "jiris.exitFullScreen": {
+      "comment": "Single camera viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exit full screen"
+          }
+        }
+      }
+    },
+    "jiris.fullScreen": {
+      "comment": "Single camera viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full screen"
+          }
+        }
+      }
+    },
     "box.accessibility": {
       "comment": "Event and notification picture. VoiceOver description of a highlighted object in an event picture. Maximum 120 characters. One %1$@ object label and one %2$@ camera name.",
       "extractionState": "manual",
@@ -1485,18 +1569,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mark as unseen"
-          }
-        }
-      }
-    },
-    "jiris.markReviewed": {
-      "comment": "Event list and clip. Set the reviewed flag on this event. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mark as seen"
           }
         }
       }

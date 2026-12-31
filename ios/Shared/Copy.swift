@@ -1,6 +1,13 @@
 import Foundation
 
 enum L {
+    static var sameDay: String { String(localized: "jiris.sameDay") }
+    static var showInTimeline: String { String(localized: "jiris.showInTimeline") }
+    static var allEvents: String { String(localized: "jiris.allEvents") }
+    static var cameraEvents: String { String(localized: "jiris.cameraEvents") }
+    static var otherCameras: String { String(localized: "jiris.otherCameras") }
+    static var exitFullScreen: String { String(localized: "jiris.exitFullScreen") }
+    static var fullScreen: String { String(localized: "jiris.fullScreen") }
     static var basicLoginNote: String { String(localized: "jiris.basicLoginNote") }
     static var basicLogin: String { String(localized: "jiris.basicLogin") }
     static var useInvitation: String { String(localized: "jiris.useInvitation") }
@@ -124,7 +131,6 @@ enum L {
     static var live: String { String(localized: "jiris.live") }
     static var mainStream: String { String(localized: "jiris.mainStream") }
     static var markNew: String { String(localized: "jiris.markNew") }
-    static var markReviewed: String { String(localized: "jiris.markReviewed") }
     static var mask: String { String(localized: "jiris.mask") }
     static var masks: String { String(localized: "jiris.masks") }
     static var memory: String { String(localized: "jiris.memory") }

@@ -1,5 +1,3 @@
-import AVFoundation
-import AVKit
 import Photos
 import SwiftUI
 
@@ -28,6 +26,8 @@ struct Wall: View {
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("wall.size") private var size = WallSize.large
     @AppStorage("wall.order") private var order = Data()
+    @Namespace private var transition
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var focus: Selection?
     @State private var editing = false
     @State private var account = false
@@ -108,7 +108,12 @@ struct Wall: View {
             .fullScreenCover(item: $focus) { selected in
                 let list = ordered
                 if list.contains(where: { $0.id == selected.id }) {
-                    CameraView(cameras: list, initialID: selected.id).modifier(Feedback())
+                    let viewer = CameraView(cameras: list, initialID: selected.id).modifier(Feedback())
+                    if reduceMotion {
+                        viewer
+                    } else {
+                        viewer.navigationTransition(.zoom(sourceID: selected.id, in: transition))
+                    }
                 } else {
                     Color.clear.onAppear { focus = nil }
                 }
@@ -117,6 +122,7 @@ struct Wall: View {
     }
     func tile(_ camera: Camera) -> some View {
         WallTile(camera: camera, focus: $focus, motion: motion)
+            .matchedTransitionSource(id: camera.id, in: transition)
     }
 }
 
@@ -280,8 +286,6 @@ struct PictureView: View {
     let stream: VideoStream?
     let preview: UIImage?
     var showVideo = true
-    var scale: CGFloat = 1
-    var expanded = false
     var body: some View {
         let live = showVideo && stream?.state == .playing && stream?.stalled == false
         let hasVideo = showVideo && stream?.hasPicture == true
@@ -291,11 +295,11 @@ struct PictureView: View {
         Color(white: 0.085)
             .overlay {
                 if let preview {
-                    Image(uiImage: preview).resizable().scaledToFit().scaleEffect(scale).clipped()
+                    Image(uiImage: preview).resizable().scaledToFit().clipped()
                         .accessibilityHidden(true)
                 }
                 if showVideo, let stream {
-                    VideoSurface(stream: stream).scaleEffect(scale).clipped().opacity(hasVideo ? 1 : 0)
+                    VideoSurface(stream: stream).clipped().opacity(hasVideo ? 1 : 0)
                         .accessibilityHidden(true)
                 }
             }
@@ -311,217 +315,10 @@ struct PictureView: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                MediaCaption(name: camera.title, live: live, expanded: expanded)
+                MediaCaption(name: camera.title, live: live)
             }
             .foregroundStyle(.white)
             .accessibilityElement(children: .combine)
-    }
-}
-
-struct CameraView: View {
-    @Environment(Store.self) var store
-    @Environment(\.dismiss) var dismiss
-    @Environment(\.verticalSizeClass) var height
-    @Environment(\.scenePhase) var phase
-    let cameras: [Camera]
-    @State private var currentID: String
-    @State private var mainLease = UUID()
-    @State private var subLease = UUID()
-    @State private var mainStream: VideoStream?
-    @State private var subStream: VideoStream?
-    @State private var preview: UIImage?
-    @State private var muted = true
-    @State private var zoom: CGFloat = 1
-    @GestureState private var magnification: CGFloat = 1
-    @State private var pipRequested = false
-
-    init(cameras: [Camera], initialID: String) {
-        self.cameras = cameras
-        _currentID = State(initialValue: initialID)
-        _preview = State(initialValue: Frames.preloaded(Store.shared.session?.token, id: initialID))
-        _subStream = State(initialValue: Store.shared.streams.existing(camera: initialID, main: false))
-        _mainStream = State(initialValue: Store.shared.streams.existing(camera: initialID, main: true))
-    }
-
-    private var camera: Camera {
-        store.camera(currentID) ?? cameras.first(where: { $0.id == currentID }) ?? cameras[0]
-    }
-
-    private struct SelectionKey: Equatable {
-        let id: String
-        let active: Bool
-    }
-
-    var body: some View {
-        let current = camera
-        let pipActive = mainStream?.isPictureInPictureActive == true
-        let active = phase != .background || pipActive
-        let mainReady = mainStream?.hasPicture == true && mainStream?.state == .playing
-        let handoff = active && !mainReady && (subStream?.hasPicture == true || subStream?.state == .playing)
-
-        ZStack {
-            Iris.black.ignoresSafeArea()
-            if height != .compact {
-                RadialGradient(
-                    colors: [Iris.orange.opacity(0.14), .clear],
-                    center: .center, startRadius: 80, endRadius: 390
-                )
-                .ignoresSafeArea().accessibilityHidden(true)
-            }
-            ZStack {
-                if handoff, let subStream {
-                    PictureView(
-                        camera: current, stream: subStream, preview: preview,
-                        scale: zoom * magnification, expanded: height != .compact)
-                }
-                PictureView(
-                    camera: current, stream: mainStream, preview: preview,
-                    scale: zoom * magnification, expanded: height != .compact
-                )
-                .opacity(handoff ? 0 : 1)
-                .accessibilityIdentifier(mainReady ? "camera.main.ready" : "camera.main.waiting")
-            }
-            .task(id: SelectionKey(id: currentID, active: active)) {
-                guard active else { return }
-                let id = currentID
-                zoom = 1
-                if current.status.state != "disabled" {
-                    let sub = store.streams.acquire(api: store.api, camera: id, main: false, lease: subLease)
-                    subStream = sub
-                    let main = store.streams.acquire(
-                        api: store.api, camera: id, main: true, lease: mainLease, muted: muted)
-                    main.preparePictureInPicture()
-                    mainStream = main
-                    if main.hasPicture {
-                        store.streams.release(camera: id, main: false, lease: subLease, grace: .seconds(4))
-                    }
-                }
-                preview = Frames.preloaded(store.session?.token, id: id)
-                if preview == nil {
-                    let loaded = await Frames.cached(store.api, id: id, width: 1120)
-                    if !Task.isCancelled && currentID == id { preview = loaded }
-                }
-            }
-            .onChange(of: mainStream?.hasPicture == true) { _, ready in
-                if ready {
-                    store.streams.release(camera: currentID, main: false, lease: subLease, grace: .seconds(4))
-                }
-            }
-            .onChange(of: mainStream?.isPictureInPictureActive == true) { _, activePiP in
-                store.pipStreamKey = activePiP ? StreamKey(camera: currentID, main: true) : nil
-                if !activePiP && phase == .background {
-                    store.streams.suspendAll(except: nil)
-                }
-            }
-            .onDisappear {
-                let keepPiP = mainStream?.isPictureInPictureActive == true
-                if !keepPiP {
-                    store.pipStreamKey = nil
-                    store.streams.release(camera: currentID, main: true, lease: mainLease, grace: .zero)
-                }
-                store.streams.release(camera: currentID, main: false, lease: subLease, grace: .seconds(4))
-                #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
-                    if Diagnostics.enabled {
-                        Diagnostics.closes += 1
-                        Diagnostics.sample()
-                    }
-                #endif
-            }
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .gesture(
-                MagnifyGesture().updating($magnification) { value, state, _ in state = value.magnification }
-                    .onEnded { zoom = min(6, max(1, zoom * $0.magnification)) }
-            )
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 36)
-                    .onEnded { value in
-                        guard zoom <= 1.01, cameras.count > 1,
-                            abs(value.translation.width) > abs(value.translation.height) * 1.4
-                        else { return }
-                        stepCamera(by: value.translation.width < 0 ? 1 : -1)
-                    }
-            )
-            .onTapGesture(count: 2) { zoom = 1 }
-            .accessibilityAdjustableAction { direction in
-                zoom = min(6, max(1, zoom + (direction == .increment ? 1 : -1)))
-            }
-            VStack {
-                HStack {
-                    Button(L.close, systemImage: "xmark") { dismiss() }.accessibilityIdentifier("camera.close")
-                    Spacer()
-                    if height != .compact {
-                        Image("Wordmark").resizable().scaledToFit().frame(width: 82)
-                            .accessibilityLabel(L.brand)
-                    }
-                }
-                Spacer()
-                ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
-                        if current.can?.audio != false {
-                            Button(
-                                muted ? L.listen : L.mute,
-                                systemImage: muted ? "speaker.slash.fill" : "speaker.wave.2.fill"
-                            ) {
-                                muted.toggle()
-                                if !muted {
-                                    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-                                    try? AVAudioSession.sharedInstance().setActive(true)
-                                }
-                                mainStream?.muted = muted
-                            }
-                            .accessibilityLabel(muted ? L.listen : L.mute)
-                        }
-                        Button(L.snapshot, systemImage: "camera.fill") { Task { await saveImage() } }
-                            .accessibilityLabel(L.snapshot)
-                        if AVPictureInPictureController.isPictureInPictureSupported() {
-                            Button(L.pip, systemImage: "pip.enter") {
-                                pipRequested = true
-                            }.accessibilityLabel(L.pip)
-                        }
-                    }.labelStyle(CameraActionLabel()).padding(4)
-                }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center, for: .alignment)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding().buttonStyle(.glass).controlSize(.large).labelStyle(.iconOnly)
-        }
-        .tint(.white)
-        .task(id: pipRequested) {
-            guard pipRequested else { return }
-            defer { pipRequested = false }
-            mainStream?.preparePictureInPicture()
-            for _ in 0..<25 {
-                if let stream = mainStream, stream.isPictureInPicturePossible, stream.hasPicture {
-                    if stream.startPictureInPicture() { return }
-                }
-                try? await Task.sleep(for: .milliseconds(100))
-                if Task.isCancelled { return }
-            }
-            store.notice = L.notLive
-        }
-        .onAppear { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
-    }
-
-    private func stepCamera(by delta: Int) {
-        guard let idx = cameras.firstIndex(where: { $0.id == currentID }) else { return }
-        let nextIndex = (idx + delta + cameras.count) % cameras.count
-        let nextID = cameras[nextIndex].id
-        guard nextID != currentID else { return }
-        let oldID = currentID
-        store.streams.release(camera: oldID, main: true, lease: mainLease, grace: .zero)
-        store.streams.release(camera: oldID, main: false, lease: subLease, grace: .seconds(4))
-        mainLease = UUID()
-        subLease = UUID()
-        mainStream = nil
-        subStream = store.streams.existing(camera: nextID, main: false)
-        currentID = nextID
-    }
-
-    func saveImage() async {
-        await store.perform {
-            let data = try await store.api.image("cameras/\(camera.id)/snapshot")
-            try await Photos.save(data: data)
-            store.notice = L.saved
-        }
     }
 }
 

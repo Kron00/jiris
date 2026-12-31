@@ -11,6 +11,13 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
+| `jiris.fullScreen` | Single camera viewer | Full screen | 30 | — |
+| `jiris.exitFullScreen` | Single camera viewer | Exit full screen | 30 | — |
+| `jiris.otherCameras` | Single camera viewer | Other cameras | 30 | — |
+| `jiris.cameraEvents` | Single camera viewer | Recent events | 30 | — |
+| `jiris.allEvents` | Single camera viewer | See all | 30 | — |
+| `jiris.showInTimeline` | Event viewer | Show in Timeline | 30 | — |
+| `jiris.sameDay` | Event viewer | More from the same day | 30 | — |
 | `jiris.previousEvent` | Recordings transport, VoiceOver | Jump to the previous event | 30 | — |
 | `jiris.connectTitle` | Sign-in and account | Connect to this recorder? | 30 | — |
 | `jiris.connectMessage` | Sign-in and account | This link goes to %@. Continue only if you expected it from the person who runs the cameras. A stranger could send a link like this to steal your password. | 200 | %@ host |
@@ -163,7 +170,6 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.live` | Sign-in and account, Live wall and camera | Tab and VoiceOver status for a feed receiving fresh video frames | 14 | — |
 | `jiris.mainStream` | Camera setup | Main stream | 30 | — |
 | `jiris.markNew` | Event list and clip | Mark unreviewed | 30 | — |
-| `jiris.markReviewed` | Event list and clip | Set the reviewed flag on this event | 30 | — |
 | `jiris.mask` | Camera setup | Area ignored by motion detection | 30 | — |
 | `jiris.masks` | Camera setup | Masks | 30 | — |
 | `jiris.memory` | Health, updates and history | Memory | 30 | — |

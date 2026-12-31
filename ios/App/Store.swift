@@ -75,7 +75,10 @@ import UserNotifications
     var revision = 0
     var notice: String?
     var push: PushTarget?
-    var selectedEvent: Event?
+    var recordingsCamera: String?
+    var eventsCamera: String?
+    var recordingsTime: Date?
+    var selectedEvent: EventSelection?
     var pendingEvent: String?
     var tab = 0 {
         didSet {
@@ -217,6 +220,9 @@ import UserNotifications
         user = nil
         tab = 0
         selectedEvent = nil
+        recordingsTime = nil
+        recordingsCamera = nil
+        eventsCamera = nil
         pendingEvent = nil
         offline = false
     }
@@ -461,7 +467,7 @@ import UserNotifications
         await perform {
             let event = try await api.send(Route<Event>("events/\(id)"))
             tab = 1
-            selectedEvent = event
+            selectedEvent = EventSelection(event: event, rows: [event])
         }
     }
 }

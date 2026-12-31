@@ -200,7 +200,9 @@ struct Home: View {
                     .padding(8).foregroundStyle(Iris.accent).background(Iris.canvas)
             }
         }
-        .sheet(item: $store.selectedEvent) { EventView(event: $0).modifier(Feedback()) }
+        .fullScreenCover(item: $store.selectedEvent, onDismiss: {
+            if store.recordingsCamera != nil { store.tab = 2 }
+        }) { EventView(selection: $0).modifier(Feedback()) }
     }
 }
 struct SignOut: View {
@@ -234,17 +236,25 @@ struct SignInView: View {
                 if login {
                     EntryField {
                         TextField(iris: L.username, text: $username)
-                            .textContentType(.username).autocorrectionDisabled()
+                            .textContentType(store.isolatedTest ? nil : .username).autocorrectionDisabled()
                             .textInputAutocapitalization(.never).accessibilityIdentifier("username")
                             .focused($field, equals: .username).submitLabel(.next)
                             .onSubmit { field = .password }
                     }
                     Divider().padding(.horizontal, 16)
                     EntryField {
-                        SecureField(iris: L.password, text: $password)
-                            .textContentType(.password)
-                            .accessibilityIdentifier("password").focused($field, equals: .password)
-                            .submitLabel(.go).onSubmit { submit() }
+                        Group {
+                            // Simulator mock logins use only the fixture's public demo value.
+                            // A secure field triggers the system Save Password sheet after sign-in.
+                            if store.isolatedTest {
+                                TextField(iris: L.password, text: $password)
+                                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                            } else {
+                                SecureField(iris: L.password, text: $password).textContentType(.password)
+                            }
+                        }
+                        .accessibilityIdentifier("password").focused($field, equals: .password)
+                        .submitLabel(.go).onSubmit { submit() }
                     }
                 } else {
                     EntryField {
