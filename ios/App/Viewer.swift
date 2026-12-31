@@ -313,7 +313,6 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
     @State private var rotation = ViewerRotation()
     @State private var fullscreen = false
     @State private var hidden = false
-    @State private var zoomed = false
     @State private var lastTouch = ContinuousClock.now
     let id: String
     let title: String
@@ -341,8 +340,21 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
                     id: id, title: title, camera: camera, preview: preview, main: main,
                     bridge: bridge, ready: main?.hasPicture == true,
                     tap: { if full { reveal() } }, step: step, close: { dismiss() },
-                    rotation: rotation, reduceMotion: reduceMotion, zoomed: $zoomed
+                    rotation: rotation, reduceMotion: reduceMotion
                 )
+                .overlay {
+                    if preview == nil && main?.hasPicture != true && bridge?.hasPicture != true {
+                        Group {
+                            if main?.state == .offline || (prefix == "camera" && camera?.status.state != "online") {
+                                Image(systemName: "video.slash").font(.largeTitle).foregroundStyle(.secondary)
+                            } else if main != nil {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "photo").font(.largeTitle).foregroundStyle(.secondary)
+                            }
+                        }.allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
                 .ignoresSafeArea(edges: full ? .all : [])
                 .frame(width: proxy.size.width, height: full ? proxy.size.height : proxy.size.width * 9 / 16)
                 if !full {
@@ -377,7 +389,6 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
         .persistentSystemOverlays(fullscreen ? .hidden : .automatic)
         .onChange(of: voiceOver) { reveal() }
         .onChange(of: id) {
-            zoomed = false
             reveal()
         }
         .task(id: lastTouch) {
@@ -386,7 +397,10 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
             hidden = true
         }
         .onDisappear { rotation.restore() }
-        .interactiveDismissDisabled(zoomed)
+        // The system zoom transition also accepts rightward drags for dismissal.
+        // Let the picture own both axes and dismiss explicitly on a downward swipe.
+        .interactiveDismissDisabled(true)
+        .accessibilityAction(.escape) { dismiss() }
     }
 
     private func header(_ full: Bool) -> some View {
@@ -454,7 +468,6 @@ private struct ViewerPicture: UIViewRepresentable {
     let close: () -> Void
     let rotation: ViewerRotation
     let reduceMotion: Bool
-    @Binding var zoomed: Bool
 
     func makeUIView(context: Context) -> PictureScroll { PictureScroll() }
 
@@ -475,7 +488,7 @@ enum ViewerZoom {
     }
 }
 
-private final class PictureScroll: UIScrollView, UIScrollViewDelegate {
+private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     let main = VideoSurface.Surface()
     let bridge = VideoSurface.Surface()
     private let canvas = UIImageView()
@@ -503,6 +516,7 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate {
         addGestureRecognizer(double)
         for direction: UISwipeGestureRecognizer.Direction in [.left, .right, .down] {
             let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped))
+            swipe.delegate = self
             swipe.direction = direction
             addGestureRecognizer(swipe)
         }
@@ -565,10 +579,6 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate {
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { canvas }
     func scrollViewDidZoom(_ scrollView: UIScrollView) { centerPicture() }
 
-    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-        picture?.zoomed = scale > 1
-    }
-
     private func centerPicture() {
         canvas.center = CGPoint(
             x: max(contentSize.width, bounds.width) / 2,
@@ -580,6 +590,12 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate {
         if gestureRecognizer is UISwipeGestureRecognizer { return zoomScale <= 1 && !isZooming }
         if gestureRecognizer === panGestureRecognizer && zoomScale <= 1 { return false }
         return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer is UISwipeGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer
+            && otherGestureRecognizer.view !== self && zoomScale <= 1
     }
 
     @objc private func tapped() { picture?.tap() }
