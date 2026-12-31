@@ -177,6 +177,32 @@ class FileTests(unittest.TestCase):
             for runner in re.findall(r"runs-on: *(.*)", text):
                 self.assertRegex(runner, r"^ubuntu-[0-9.]+$", path)
 
+    def test_it_says_when_the_private_words_of_the_owner_are_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, home = Path(tmp, "repo"), Path(tmp, "home")
+            home.mkdir()
+            (repo / "tests").mkdir(parents=True)
+            (repo / "bin").mkdir()
+            shutil.copy(STICK.parent / "tests/private-check.sh", repo / "tests")
+            shutil.copy(STICK.parent / "bin/check", repo / "bin")
+            (repo / "file").write_text("Our house is in Atlantis.\n")
+            subprocess.run("git init -q && git add -A", shell=True, cwd=repo, check=True)
+
+            def check(**env):
+                done = subprocess.run(["bin/check", "private"], cwd=repo, env={"PATH": os.environ["PATH"], "HOME": tmp, "JIRIS_HOME": str(home), **env},
+                                      capture_output=True, text=True)
+                return done.returncode, done.stdout + done.stderr
+            code, text = check()
+            self.assertEqual(code, 0, text)
+            self.assertIn("WARNING: there is no", text)
+            self.assertNotIn("WARNING", check(GITHUB_ACTIONS="true")[1])
+            (home / "private-terms").write_text("atlantis\n")
+            code, text = check()
+            self.assertEqual(code, 1)
+            self.assertIn("private term: file:1", text)
+            self.assertNotIn("WARNING", text)
+            self.assertNotIn("atlantis", text.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

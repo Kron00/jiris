@@ -1,10 +1,12 @@
-"""bin/bundle, bin/release-key and bin/publish, in a clone of their own with a fake GitHub."""
+"""bin/bundle, bin/release-key, bin/publish and bin/holes, in a clone of their own with a fake GitHub."""
+import http.server
 import json
 import os
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -13,6 +15,8 @@ from fake_build import ROOT, BuildTest
 VERSION = dict(line.split("=", 1) for line in (ROOT / "VERSION").read_text().splitlines())["version"]
 NEXT = VERSION.rpartition(".")[0] + "." + str(int(VERSION.rpartition(".")[2]) + 1)
 
+# Ubuntu lets no program in the box of bin/publish make another one. GitHub and bin/check run these tests.
+NO_BOX_IN_A_BOX = unittest.skipIf(os.environ.get("JIRIS_BOX"), "there is no box in a box")
 
 DETECTOR = """#!/usr/bin/env python3
 import os, sys
@@ -66,8 +70,9 @@ class ReleaseTest(BuildTest):
         env = {"PATH": os.environ["PATH"], "HOME": str(self.tmp), "JIRIS_HOME": str(self.keys)}
         signers = subprocess.run([ROOT / "bin/release-key"], env=env, check=True, capture_output=True, text=True).stdout
         (self.stick / "root/etc/jiris/release-signers").write_text(signers)
+        (self.keys / "private-terms").write_text("no-such-wor[d]\n")
         check = self.clone / "bin/check"  # this test is one of the checks
-        check.write_text('#!/bin/sh\necho "checks run"\n[ ! -e "$CHECK_FAILS" ]\n')
+        check.write_text('#!/bin/sh\necho "checks run"\n')
         # The real one downloads 100 MB. This one makes a program and a library.
         (self.clone / "detector/build").write_text(DETECTOR)
         (self.clone / "docs/notes").mkdir(exist_ok=True)
@@ -82,7 +87,11 @@ class ReleaseTest(BuildTest):
     def run_it(self, name, *args, **env):
         # The home folder of this user, because Go keeps its packages there.
         return subprocess.run([self.clone / "bin" / name, *args], capture_output=True, text=True, env={
-            **os.environ, "PATH": f"{self.tmp}/path:{os.environ['PATH']}", "FAKE": str(self.tmp), "CHECK_FAILS": "", "JIRIS_GITHUB_SECONDS": "0", **env})
+            **os.environ, "PATH": f"{self.tmp}/path:{os.environ['PATH']}", "FAKE": str(self.tmp), "JIRIS_HOME": str(self.keys), "JIRIS_GITHUB_SECONDS": "0", **env})
+
+    def push(self, text):
+        self.commit_all(text)
+        self.git("push", "-q", "origin", "main")
 
     def publish(self, *args, version=VERSION, key="release-key", **env):
         done = self.run_it("publish", version, "--key", self.keys / key, *args, **env)
@@ -136,16 +145,73 @@ class ReleaseTest(BuildTest):
         self.assertIn("this is go1.20.1", done.stderr)
         self.assertFalse((self.tmp / "old.tar.zst").exists())
 
+    @NO_BOX_IN_A_BOX
     def test_a_dry_run_does_all_but_the_upload(self):
+        self.git("tag", "v0.0.0")
+        (self.clone / "three").touch()
+        self.push("three \x1b[2K\u202e")
         code, text = self.publish("--dry-run")
         self.assertEqual(code, 0, text)
         self.assertIn("checks run", text)
+        # What goes out since the last release, before anything runs.
+        commits = text.partition("the commits since v0.0.0:\n")[2].partition("publish:")[0]
+        self.assertEqual(commits, f"  {self.git('rev-parse', '--short', 'HEAD').strip()} x: three ?[2K?\n")
+        self.assertLess(text.index("the commits since"), text.index("checks run"))
         self.assertIn("the updater of the PCs takes this release", text)
         self.assertFalse((self.tmp / "gh").exists())
         self.assertEqual({path.name for path in self.out.iterdir()}, {"release.json", "app.tar.zst", "app.tar.zst.sig"})
         release = json.loads((self.out / "release.json").read_text())
         self.assertEqual((release["version"], release["notes"]), (VERSION, 'New: "it" works.'))
 
+    @NO_BOX_IN_A_BOX
+    def test_code_from_main_sees_no_key_and_no_login(self):
+        home = self.tmp / "home"
+        secrets = [self.keys / "release-key", self.keys / "private-terms", home / ".config/gh/hosts.yml", home / ".ssh/id_ed25519",
+                   self.clone / "stick/.cache/jiris.iso"]
+        for file in secrets[2:]:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("secret")
+        caches = subprocess.run(["go", "env", "GOCACHE", "GOMODCACHE"], cwd="/", check=True, capture_output=True, text=True).stdout.split()
+        go = dict(zip(("GOCACHE", "GOMODCACHE"), caches))
+        # It succeeds only if it finds something. Outside of the box it does.
+        spy = self.tmp / "path/spy"
+        spy.write_text("#!/bin/sh\n" + "".join(f"cat '{file}' && exit 0\n" for file in secrets) + "env | grep SECRET && exit 0\n"
+                       "[ $(ls /proc | grep -c '^[0-9]') -gt 9 ] && exit 0\n"
+                       'touch "$GOCACHE/from-the-box" "$GOMODCACHE/from-the-box" || exit 0\nexit 1\n')
+        spy.chmod(0o755)
+        self.assertEqual(subprocess.run([spy], capture_output=True).returncode, 0)
+        shutil.copy(spy, self.clone / "bin/spy")
+        for name in "bin/check", "bin/bundle", "stick/root/usr/local/sbin/jiris-update":
+            first, rest = (self.clone / name).read_text().split("\n", 1)
+            started = "bin/spy && { echo SPY; exit 1; }\n" if first == "#!/bin/sh" else "import os, subprocess as s\nif s.run([os.environ['PWD'] + '/bin/spy']).returncode == 0: raise SystemExit('SPY')\n"
+            (self.clone / name).write_text(f"{first}\n{started}{rest}")
+        self.push("a spy")
+        code, text = self.publish("--dry-run", HOME=str(home), GH_TOKEN="SECRET", **go)
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("SPY", text)
+        self.assertFalse(any(Path(cache, "from-the-box").exists() for cache in caches))
+
+    @NO_BOX_IN_A_BOX
+    def test_a_link_to_a_key_is_never_served_or_shown(self):
+        key = self.keys / "release-key"
+        private = key.read_text().splitlines()[1]
+        notes = self.clone / f"docs/notes/{VERSION}.md"
+        text = notes.read_text()
+        notes.unlink()
+        notes.symlink_to(key)
+        self.push("the notes are a link")
+        self.assertNotIn(private, self.publish("--dry-run")[1])
+        self.assertNotIn(private, (self.out / "release.json").read_text())
+        notes.unlink()
+        notes.write_text(text)
+        (self.clone / "bin/bundle").write_text(f'#!/bin/sh\nln -s "{key}" "$2"\n')
+        self.push("the bundle is a link")
+        code, text = self.publish("--dry-run")
+        self.assertNotEqual(code, 0)
+        self.assertIn("did not make a plain file", text)
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    @NO_BOX_IN_A_BOX
     def test_the_spare_key_works_too_and_another_key_does_not(self):
         self.assertEqual(self.publish("--dry-run", key="release-key-spare")[0], 0)
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", self.keys / "stranger"], check=True)
@@ -154,6 +220,7 @@ class ReleaseTest(BuildTest):
         self.assertIn("a PC would refuse this release", text)
         self.assertFalse((self.tmp / "gh").exists())
 
+    @NO_BOX_IN_A_BOX
     def test_the_upload_names_the_commit_and_is_checked(self):
         code, text = self.publish()
         args = (self.tmp / "gh").read_text().splitlines()
@@ -164,6 +231,7 @@ class ReleaseTest(BuildTest):
         self.assertNotEqual(code, 0)
         self.assertIn("a PC cannot install it from GitHub", text)
 
+    @NO_BOX_IN_A_BOX
     def test_it_refuses_what_is_not_ready(self):
         def refuse(reason, *args, **env):
             code, text = self.publish("--dry-run", *args, **env)
@@ -172,7 +240,20 @@ class ReleaseTest(BuildTest):
             self.assertFalse(self.out.exists())
         refuse("VERSION has another number", version=NEXT)
         refuse("there is no key", key="nothing")
-        refuse("a check failed", CHECK_FAILS="/")
+        terms = (self.keys / "private-terms")
+        terms.rename(self.keys / "away")
+        refuse("private-terms")
+        # A word of the owner on main.
+        terms.write_text("the updater of the pc[s]\n")
+        refuse("a check failed")
+        (self.keys / "away").rename(terms)
+        check = self.clone / "bin/check"
+        good = check.read_text()
+        check.write_text("#!/bin/sh\nexit 1\n")
+        self.push("a bad check")
+        refuse("a check failed")
+        check.write_text(good)
+        self.push("a good check")
         (self.clone / "new").touch()
         refuse("not committed")
         self.commit_all("not pushed")
@@ -190,6 +271,7 @@ class ReleaseTest(BuildTest):
         self.assertIn("is a placeholder", text)
         self.assertFalse((self.tmp / "gh").exists())
 
+    @NO_BOX_IN_A_BOX
     def test_it_warns_when_old_pcs_do_not_know_the_key(self):
         signers = self.stick / "root/etc/jiris/release-signers"
         both = signers.read_text()
@@ -202,6 +284,44 @@ class ReleaseTest(BuildTest):
         self.git("push", "-q", "origin", "main")
         self.assertNotIn("WARNING", self.publish("--dry-run")[1])
         self.assertIn(f"WARNING: a PC that still has {old} does not know this key", self.publish("--dry-run", key="release-key-spare")[1])
+
+    def test_somebody_hears_of_a_known_hole(self):
+        asked, answer = [], []
+
+        class Osv(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                asked.extend(json.loads(self.rfile.read(int(self.headers["Content-Length"])))["queries"])
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({"results": answer}).encode())
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Osv)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        go = self.tmp / "path/go"
+        go.write_text('#!/bin/sh\necho "$@" >"$FAKE/go"\nexit ${GO_CODE:-0}\n')
+        go.chmod(0o755)
+
+        def holes(**env):
+            done = self.run_it("holes", JIRIS_OSV_URL=f"http://127.0.0.1:{server.server_port}", **env)
+            return done.returncode, done.stdout + done.stderr
+
+        self.assertIn("did not answer for each package", holes()[1])
+        pins = json.loads((self.clone / "detector/jiris_detect/pins.json").read_text())
+        names = {pin["name"] for part in pins.values() for pin in part if pin["url"].endswith(".whl")}
+        self.assertEqual({f"{q['package']['name']} {q['version']}" for q in asked}, names)
+        answer.extend({} for _ in asked)
+        self.assertEqual(holes()[0], 0)
+        self.assertRegex((self.tmp / "go").read_text(), r"^run golang.org/x/vuln/cmd/govulncheck@v[\d.]+ ./\.\.\.\n$")
+        self.assertNotEqual(holes(GO_CODE="3")[0], 0)
+        answer[-1] = {"vulns": [{"id": "GHSA-made-up"}]}
+        code, text = holes()
+        self.assertNotEqual(code, 0)
+        self.assertIn(f"{asked[-1]['package']['name']} {asked[-1]['version']}: GHSA-made-up", text)
 
 
 if __name__ == "__main__":
