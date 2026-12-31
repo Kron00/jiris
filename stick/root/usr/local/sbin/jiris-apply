@@ -1,15 +1,18 @@
 #!/usr/bin/python3
 """jiris-apply: does what the recorder may not do itself, because it has no root rights.
 
-The recorder writes two files. This script looks at them each second (with --once, only one time):
-  /srv/jiris/data/system.json     {"timezone": "...", "tunnel": {"enabled": true, "token": "..."}}
-  /srv/jiris/data/update-request  check, now or rollback
+The recorder writes three files. This script looks at them each second (with --once, only one time):
+  /srv/jiris/data/system.json         {"timezone": "...", "tunnel": {"enabled": true, "token": "..."}}
+  /srv/jiris/data/update-request      check, now or rollback
+  /srv/jiris/data/update-policy.json  {"restart": "automatic", "from_hour": 3, "to_hour": 5}, and more
+                                      that only jiris-update reads
 Somebody who breaks into the recorder can write them too. So everything is checked here, and
 there is no way to give a command.
 
 It is not a systemd.path unit. Those miss a file that is renamed right after it was made, and a change
 that comes just when the script ends (tried with systemd 259).
 """
+import fcntl
 import json
 import os
 import re
@@ -17,11 +20,17 @@ import stat
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(os.environ.get("JIRIS_ROOT", "/"))
 DATA = ROOT / "srv/jiris/data"
 TOKEN = ROOT / "etc/jiris/tunnel-token"
+NEEDS_RESTART = ROOT / "run/reboot-required"  # packages of Ubuntu make it, such as a new kernel
+RESTARTED = ROOT / "var/lib/jiris/restarted"
+# jiris-update holds the first one, and everything that installs packages holds the others.
+LOCKS = ("run/jiris-update.lock", "var/lib/dpkg/lock-frontend", "var/lib/dpkg/lock")
+held = []  # the open locks after a restart began, so that no update can start any more
 
 
 def run(*command):
@@ -95,6 +104,47 @@ def update():
         run("systemd-run", "--collect", "--unit", f"jiris-update-{request}", "/usr/local/sbin/jiris-update", request)
 
 
+def may_restart():
+    """If the owner wants a restart in this hour. Each one costs about a minute of recording, so there is
+    only one in 7 days, even when somebody broke into the recorder and wants more."""
+    try:
+        wanted = json.loads(read("update-policy.json") or "{}")
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(wanted, dict) or wanted.get("restart") != "automatic":
+        return False
+    start, end = wanted.get("from_hour"), wanted.get("to_hour")
+    if type(start) is not int or type(end) is not int:
+        return False
+    time.tzset()  # the owner can change the time zone while this runs
+    hour = datetime.now().hour
+    if not (start <= hour < end if start < end else hour >= start or hour < end):
+        return False
+    try:
+        return abs(time.time() - RESTARTED.stat().st_mtime) > 7 * 24 * 3600
+    except FileNotFoundError:
+        return True
+
+
+def restart():
+    """Restarts the PC. systemd first ends the recorder, which closes its recordings, and then its disks."""
+    if not NEEDS_RESTART.exists() or not may_restart():
+        return
+    files = []
+    try:
+        for name in LOCKS:
+            # Never in the middle of an update. dpkg knows only this kind of lock, and jiris-update the other.
+            files.append(open(ROOT / name, "a"))
+            (fcntl.flock if name == LOCKS[0] else fcntl.lockf)(files[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return
+    RESTARTED.touch()
+    os.sync()
+    print("jiris-apply: restarting this PC for an update of Ubuntu", flush=True)
+    if run("systemctl", "reboot"):
+        held.extend(files)
+
+
 def main():
     before = None
     while True:
@@ -102,6 +152,7 @@ def main():
             before = text
             settings(text)
         update()
+        restart()
         if sys.argv[1:] == ["--once"]:
             return
         time.sleep(1)

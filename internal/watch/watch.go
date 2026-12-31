@@ -22,6 +22,7 @@ import (
 
 	"github.com/Kron00/jiris/internal/cameras"
 	"github.com/Kron00/jiris/internal/detect"
+	"github.com/Kron00/jiris/internal/jail"
 	"github.com/Kron00/jiris/internal/media"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/safefile"
@@ -193,9 +194,13 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 	width, height := w.size()
 
 	args := []string{"-n", "5", "ffmpeg", "-v", "error", "-nostdin"}
-	if hardware {
+	var files jail.Files
+	// Not for H.265: with a bad picture, a camera can write outside of the memory that ffmpeg has for the
+	// graphics chip (CVE-2026-125202). It can come back when Ubuntu 26.04 has the fix, which is in ffmpeg
+	// 7.1.6 and 9.1. Until then the processor reads H.265. Most cameras have H.264 for the small picture.
+	if hardware && format != "hevc" {
 		if _, err := os.Stat(graphics); err == nil {
-			args = append(args, "-hwaccel", "vaapi", "-hwaccel_device", graphics)
+			args, files.Graphics = append(args, "-hwaccel", "vaapi", "-hwaccel_device", graphics), graphics
 		}
 	}
 	// The times are when each picture came. A stream without a file around it has none.
@@ -225,7 +230,7 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 		defer write.Close()
 		go w.keepStrip(c.ID, read)
 	}
-	if err := cmd.Start(); err != nil {
+	if err := jail.Start(cmd, files); err != nil {
 		return 0, err
 	}
 	for _, file := range cmd.ExtraFiles {
