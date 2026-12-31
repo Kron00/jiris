@@ -219,6 +219,8 @@ import UserNotifications
         user = nil
         tab = 0
         selectedEvent = nil
+        recordingsCamera = nil
+        eventsCamera = nil
         pendingEvent = nil
         offline = false
     }

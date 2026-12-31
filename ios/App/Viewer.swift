@@ -15,6 +15,17 @@ struct CameraView: View {
     @State private var muted = true
     @State private var pipRequested = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var rotation = ViewerRotation()
+    @State private var expanded = false
+    @State private var fullscreen = false
+    @State private var hidden = false
+    @State private var zoomed = false
+    @State private var lastTouch = ContinuousClock.now
+    @State private var event: Event?
+
     init(cameras: [Camera], initialID: String) {
         self.cameras = cameras
         _currentID = State(initialValue: initialID)
@@ -160,17 +171,6 @@ struct CameraView: View {
         }
         .onAppear { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
     }
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @Environment(\.dynamicTypeSize) private var type
-    @State private var rotation = ViewerRotation()
-    @State private var expanded = false
-    @State private var fullscreen = false
-    @State private var hidden = false
-    @State private var zoomed = false
-    @State private var lastTouch = ContinuousClock.now
-    @State private var event: Event?
 
     private func reveal() {
         hidden = false

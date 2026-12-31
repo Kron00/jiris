@@ -167,3 +167,30 @@ extension JIrisUITests {
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
     }
 }
+
+extension JIrisUITests {
+    @MainActor
+    func testCameraDetailsAndTimeline() {
+        let app = login("viewer")
+        app.buttons["camera.0"].tap()
+        let sound = app.buttons["camera.sound"]
+        XCTAssertTrue(sound.waitForExistence(timeout: 8))
+        let muted = sound.label
+        sound.tap()
+        XCTAssertNotEqual(sound.label, muted)
+        let event = app.buttons["event.0"]
+        XCTAssertTrue(event.waitForExistence(timeout: 8))
+        event.tap()
+        let done = app.buttons["event.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        done.tap()
+        let other = app.buttons["camera.switch.1"]
+        XCTAssertTrue(other.waitForExistence(timeout: 6))
+        other.tap()
+        XCTAssertTrue(app.buttons["event.1"].waitForExistence(timeout: 8))
+        app.buttons["camera.recordings"].tap()
+        let timeline = app.buttons["review.camera.1"]
+        XCTAssertTrue(timeline.waitForExistence(timeout: 8))
+        XCTAssertTrue(timeline.isSelected)
+    }
+}
