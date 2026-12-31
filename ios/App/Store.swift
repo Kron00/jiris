@@ -8,6 +8,7 @@ import UserNotifications
 struct LaunchSnapshot: Sendable {
     let session: Session?
     let cameras: [Camera]
+    let ordered: [Camera]
     let user: User?
     let firstStill: UIImage?
 }
@@ -55,7 +56,7 @@ final class LaunchBootstrap: @unchecked Sendable {
             let args = ProcessInfo.processInfo.arguments
             if args.contains("-mock") {
                 if !args.contains("-measure-wall") {
-                    publish(LaunchSnapshot(session: nil, cameras: [], user: nil, firstStill: nil))
+                    publish(LaunchSnapshot(session: nil, cameras: [], ordered: [], user: nil, firstStill: nil))
                     return
                 }
                 let mockSession = Store.mockServerURL.map {
@@ -97,7 +98,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         }
 
         guard let session, !session.needsPassword else {
-            publish(LaunchSnapshot(session: session, cameras: [], user: nil, firstStill: nil))
+            publish(LaunchSnapshot(session: session, cameras: [], ordered: [], user: nil, firstStill: nil))
             return
         }
 
@@ -109,7 +110,9 @@ final class LaunchBootstrap: @unchecked Sendable {
             let visibleCameras = Array(ordered.prefix(items.count))
             // Decode all visible stills first so LaunchSnapshot is ready with zero contention.
             Frames.preloadParallel(session.token, items: items)
-            publish(LaunchSnapshot(session: session, cameras: savedCameras, user: savedUser, firstStill: nil))
+            publish(
+                LaunchSnapshot(
+                    session: session, cameras: savedCameras, ordered: ordered, user: savedUser, firstStill: nil))
             // Immediately connect and pre-decode live sub streams off the main thread while UIKit finishes boot.
             DispatchQueue.global(qos: .userInitiated).async {
                 PrewarmedStreamHub.shared.prewarm(api: origin, cameras: visibleCameras)
@@ -123,7 +126,9 @@ final class LaunchBootstrap: @unchecked Sendable {
             }
         } else {
             let firstStill = Frames.preloadFirstSync(session.token)
-            publish(LaunchSnapshot(session: session, cameras: [], user: savedUser, firstStill: firstStill))
+            publish(
+                LaunchSnapshot(
+                    session: session, cameras: [], ordered: [], user: savedUser, firstStill: firstStill))
         }
     }
 
@@ -149,6 +154,7 @@ final class LaunchBootstrap: @unchecked Sendable {
     // Start decoding while SwiftUI builds the first scene. A new login must
     // never inherit a previous session's still.
     @ObservationIgnored private(set) var initialStill: LaunchStill?
+    @ObservationIgnored private(set) var launchOrdered: [Camera] = []
     var showingLaunchStill = false
     init() {
         if let snapshot = LaunchBootstrap.shared.consume({ snapshot in
@@ -166,6 +172,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         let origin = API(server: session.server, token: session.token, fingerprint: session.fingerprint)
         if !snapshot.cameras.isEmpty {
             cameras = snapshot.cameras
+            launchOrdered = snapshot.ordered.isEmpty ? snapshot.cameras : snapshot.ordered
             user = snapshot.user
             showingLaunchStill = false
         } else {
@@ -248,6 +255,7 @@ final class LaunchBootstrap: @unchecked Sendable {
     private func setDirect(_ next: API?) {
         guard direct != next else { return }
         direct = next
+        LinkQuality.shared.reset()
         if next != nil { PrewarmedStreamHub.shared.cancelAll() }
         streams.switchAPI(api)
     }
@@ -630,7 +638,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             guard isChange else { return }
             Task { @MainActor in Store.shared.networkRevision += 1 }
         }
-        monitor.start(queue: DispatchQueue(label: "JIris.path"))
+        let pathQueue = DispatchQueue(label: "JIris.path")
+        let pathMonitor = monitor
+        pathQueue.async { pathMonitor.start(queue: pathQueue) }
         if UserDefaults.standard.bool(forKey: "notifications") { application.registerForRemoteNotifications() }
         return true
     }

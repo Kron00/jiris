@@ -373,6 +373,12 @@ struct LiveLatencyMonitor: Sendable {
         }
     }
 
+    func currentDrift(ptsUs: Int64, at now: Double) -> Double {
+        guard let existing = minOffset else { return 0 }
+        let offset = now - Double(ptsUs) / 1_000_000.0
+        return max(0, offset - existing)
+    }
+
     func isStale(at now: Double) -> Bool {
         (now - (lastFrameWall ?? startedAt)) >= staleAfter
     }
@@ -716,6 +722,107 @@ private final class PiPProxy: NSObject, AVPictureInPictureControllerDelegate,
     }
 }
 
+// MARK: - Video-First Stream Priority Coordinator
+
+/// Coordinates network priority between interactive VideoStream requests and
+/// background film-strip / preview loads across all Strips and ScrubPreviews instances.
+@MainActor final class StreamPriority {
+    static let shared = StreamPriority()
+
+    private struct Listener {
+        let onChange: @MainActor (Bool) -> Void
+    }
+
+    private var urgentVideos: [UUID: Task<Void, Never>] = [:]
+    private var listeners: [UUID: Listener] = [:]
+    private(set) var globalStripInFlight = 0
+    private var settleTask: Task<Void, Never>?
+    private var settling = false
+
+    /// True while any VideoStream is connecting, awaiting its first frame, or pre-rolling a recording.
+    var videoUrgent: Bool { !urgentVideos.isEmpty || settling }
+
+    /// Maximum concurrent background strip fetches across all Strips and ScrubPreviews instances.
+    var maxGlobalStripRequests: Int {
+        LinkQuality.shared.isConstrained ? 1 : 3
+    }
+
+    func registerListener(id: UUID, _ onChange: @escaping @MainActor (Bool) -> Void) {
+        listeners[id] = Listener(onChange: onChange)
+    }
+
+    func removeListener(_ id: UUID) {
+        listeners.removeValue(forKey: id)
+    }
+
+    func beginUrgentVideo(_ id: UUID, timeout: Duration = .seconds(2.5)) {
+        let wasUrgent = videoUrgent
+        settleTask?.cancel()
+        settleTask = nil
+        settling = false
+        urgentVideos[id]?.cancel()
+        urgentVideos[id] = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled, let self else { return }
+            self.endUrgentVideo(id, settle: false)
+        }
+        if !wasUrgent { notify(true) }
+    }
+
+    func endUrgentVideo(_ id: UUID, settle: Bool = true) {
+        guard let timer = urgentVideos.removeValue(forKey: id) else { return }
+        timer.cancel()
+        guard urgentVideos.isEmpty else { return }
+        if settle && LinkQuality.shared.isConstrained {
+            // Brief runway after video reaches its first frame / target time so playback
+            // buffers smoothly before background strips share the constrained downlink.
+            settling = true
+            settleTask?.cancel()
+            settleTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self else { return }
+                self.settling = false
+                if !self.videoUrgent { self.notify(false) }
+            }
+        } else {
+            settling = false
+            settleTask?.cancel()
+            settleTask = nil
+            notify(false)
+        }
+    }
+
+    func canStartStrip() -> Bool {
+        !videoUrgent && globalStripInFlight < maxGlobalStripRequests
+    }
+
+    func acquireStripSlot() -> Bool {
+        guard canStartStrip() else { return false }
+        globalStripInFlight += 1
+        return true
+    }
+
+    func releaseStripSlot() {
+        globalStripInFlight = max(0, globalStripInFlight - 1)
+        if !videoUrgent { notify(false) }
+    }
+
+    func resetForTesting() {
+        for task in urgentVideos.values { task.cancel() }
+        urgentVideos.removeAll()
+        settleTask?.cancel()
+        settleTask = nil
+        settling = false
+        globalStripInFlight = 0
+    }
+
+    private func notify(_ urgent: Bool) {
+        for listener in listeners.values {
+            listener.onChange(urgent)
+        }
+    }
+}
+
 // MARK: - Background Decoding & Rendering Pipeline
 
 private struct ParsedVideoFrame: Sendable {
@@ -727,20 +834,27 @@ private struct ParsedVideoFrame: Sendable {
 
 fileprivate final class StreamWorker: @unchecked Sendable {
     enum Mode: Sendable {
-        case live(api: API, camera: String, main: Bool, audio: Bool)
+        case live(api: API, camera: String, main: Bool, audio: Bool, adaptive: Bool)
         case recording(api: API, camera: String, from: Date, speed: Double, audio: Bool)
         case still(api: API, camera: String, at: Date)
     }
 
     struct Callbacks: Sendable {
-        let onState: @Sendable (VideoStream.State, Bool, Bool, Bool) -> Void
-        let onTime: @Sendable (Date) -> Void
+        let onState: @Sendable (UInt64, VideoStream.State, Bool, Bool, Bool) -> Void
+        let onTime: @Sendable (UInt64, Date) -> Void
+        let onReady: @Sendable (UInt64) -> Void
     }
 
     private final class Attempt: @unchecked Sendable {
         let id = UUID()
         let api: API
         let audioRequested: Bool
+        let requestedMain: Bool
+        let isMainUpgrade: Bool
+        let sentAt: Double
+        var responseAt: Double?
+        var burstBytes = 0
+        var recordedBurstThroughput = false
         var task: URLSessionDataTask?
         var statusCode: Int?
         var errorBody = Data()
@@ -754,14 +868,25 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         var hadFrames = false
         var burst = LiveBurstSelector<ParsedVideoFrame>()
         var burstTimer: DispatchSourceTimer?
-        // When overlapping (seamless route/audio switch), stage frames until ready to swap.
+        // When overlapping (seamless route/audio/quality switch), stage frames until ready to swap.
         var staged = false
         var stagedFrames: [ParsedVideoFrame] = []
+        // For speculative sub->main upgrades, verify real-time stability before promoting.
+        var upgradeProbeStartWall: Double?
+        var upgradeProbeStartPtsUs: Int64?
+        var upgradeProbeFrames = 0
 
-        init(api: API, audioRequested: Bool, staged: Bool) {
+        init(
+            api: API, audioRequested: Bool, staged: Bool,
+            requestedMain: Bool = false, isMainUpgrade: Bool = false,
+            sentAt: Double = CFAbsoluteTimeGetCurrent()
+        ) {
             self.api = api
             self.audioRequested = audioRequested
             self.staged = staged
+            self.requestedMain = requestedMain
+            self.isMainUpgrade = isMainUpgrade
+            self.sentAt = sentAt
         }
 
         func cancel() {
@@ -773,22 +898,30 @@ fileprivate final class StreamWorker: @unchecked Sendable {
     }
 
     private let queue = DispatchQueue(label: "JIris.stream.worker", qos: .userInitiated)
-    private let videoRenderer: AVSampleBufferVideoRenderer
+    private var videoRenderer: AVSampleBufferVideoRenderer?
+    private var pendingGOP: [ParsedVideoFrame] = []
     private var _synchronizer: AVSampleBufferRenderSynchronizer?
     private var audioRenderer: AVSampleBufferAudioRenderer?
     private var audioAttached = false
     private let callbacks: Callbacks
 
     private var generation = UUID()
+    private var requestToken: UInt64 = 0
     private var mode: Mode?
     private var active: Attempt?
     private var standby: Attempt?
     private var retry = RetryPolicy()
     private var retryTimer: DispatchSourceTimer?
     private var healthTimer: DispatchSourceTimer?
+    private var mainFallbackTimer: DispatchSourceTimer?
+    private var mainProbeTimer: DispatchSourceTimer?
+    private var upgradeDeadlineTimer: DispatchSourceTimer?
+    private var mainHealthyTimer: DispatchSourceTimer?
     private var timeObserver: Any?
     private var latency: LiveLatencyMonitor?
     private var lastLiveFrameWall: Double?
+    private var servingSub = false
+    private var readyNotified = false
 
     // Timeline state (relative to baseUs to avoid 64-bit CMTime overflow).
     private var baseUs: Int64?
@@ -808,23 +941,76 @@ fileprivate final class StreamWorker: @unchecked Sendable {
     private var capacityLimited = false
     private var muted = true
     private var loggedFirstFrame = false
+    private var loggedRecordingPlaying = false
     private var flushObserver: NSObjectProtocol?
 
-    init(videoRenderer: AVSampleBufferVideoRenderer, callbacks: Callbacks) {
+    init(videoRenderer: AVSampleBufferVideoRenderer?, callbacks: Callbacks) {
         self.videoRenderer = videoRenderer
         self.callbacks = callbacks
+    }
+
+    /// Attaches a MainActor-created video renderer to a launch-prewarmed HTTP stream
+    /// and immediately decodes the already-buffered GOP without waiting on the network.
+    func attachRenderer(_ renderer: AVSampleBufferVideoRenderer) {
+        nonisolated(unsafe) let target = renderer
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.videoRenderer = target
+            guard let attempt = self.active, let fmt = attempt.videoFormat, !self.pendingGOP.isEmpty else {
+                self.pendingGOP.removeAll(keepingCapacity: false)
+                return
+            }
+            let frames = self.pendingGOP
+            self.pendingGOP.removeAll(keepingCapacity: false)
+            target.flush()
+            self.baseUs = frames[0].ptsUs
+            let lastIndex = frames.count - 1
+            for (idx, frame) in frames.enumerated() {
+                let isNewest = idx == lastIndex
+                let relUs = max(0, frame.ptsUs - (self.baseUs ?? frame.ptsUs))
+                let pts = CMTime(value: relUs, timescale: 1_000_000)
+                if isNewest {
+                    self.synchronizer.setRate(1.0, time: CMTime(value: max(0, relUs - 40_000), timescale: 1_000_000))
+                }
+                if let sb = MediaFormatBuilder.videoSampleBuffer(
+                    payload: frame.payload, format: fmt, pts: pts, isKey: frame.isKey,
+                    doNotDisplay: !isNewest, displayImmediately: isNewest
+                ) {
+                    target.enqueue(sb)
+                }
+            }
+            let newest = frames[lastIndex]
+            let now = CACurrentMediaTime()
+            attempt.hadFrames = true
+            _ = attempt.burst.flushNow()
+            self.retry.recordSuccess()
+            self.lastLiveFrameWall = now
+            self.latency = LiveLatencyMonitor(startedAt: now)
+            _ = self.latency?.recordFrame(ptsUs: newest.ptsUs, at: now)
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                if !self.loggedFirstFrame {
+                    self.loggedFirstFrame = true
+                    Diagnostics.mark(attempt.requestedMain ? "main stream" : "tile stream")
+                }
+            #endif
+            self.publishState(.playing, hasPicture: true, stalled: false, capacityLimited: false)
+            self.callbacks.onTime(self.requestToken, Date(timeIntervalSince1970: Double(newest.ptsUs) / 1_000_000.0))
+            self.notifyReady()
+        }
     }
 
     private var synchronizer: AVSampleBufferRenderSynchronizer {
         if let existing = _synchronizer { return existing }
         let sync = AVSampleBufferRenderSynchronizer()
-        sync.addRenderer(videoRenderer)
-        flushObserver = NotificationCenter.default.addObserver(
-            forName: AVSampleBufferVideoRenderer.requiresFlushToResumeDecodingDidChangeNotification,
-            object: videoRenderer,
-            queue: nil
-        ) { [weak self] _ in
-            self?.handleFlushNotification()
+        if let videoRenderer {
+            sync.addRenderer(videoRenderer)
+            flushObserver = NotificationCenter.default.addObserver(
+                forName: AVSampleBufferVideoRenderer.requiresFlushToResumeDecodingDidChangeNotification,
+                object: videoRenderer,
+                queue: nil
+            ) { [weak self] _ in
+                self?.handleFlushNotification()
+            }
         }
         _synchronizer = sync
         return sync
@@ -837,13 +1023,17 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         standby?.cancel()
         retryTimer?.cancel()
         healthTimer?.cancel()
+        mainFallbackTimer?.cancel()
+        mainProbeTimer?.cancel()
+        upgradeDeadlineTimer?.cancel()
+        mainHealthyTimer?.cancel()
     }
 
     private func handleFlushNotification() {
         queue.async { [weak self] in
-            guard let self else { return }
-            if self.videoRenderer.requiresFlushToResumeDecoding {
-                self.videoRenderer.flush()
+            guard let self, let renderer = self.videoRenderer else { return }
+            if renderer.requiresFlushToResumeDecoding {
+                renderer.flush()
                 if let active = self.active { active.sawKeyframe = false }
                 if case .live = self.mode {
                     self.scheduleReconnect(hadFrames: true)
@@ -852,47 +1042,63 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         }
     }
 
-    func start(_ nextMode: Mode, muted: Bool) {
+    func start(_ nextMode: Mode, muted: Bool, token: UInt64 = 0) {
         queue.async { [weak self] in
             guard let self else { return }
             self.muted = muted
             let keepPicture = self.hasPicture
             self.cancelConnections(removeImage: false)
             self.generation = UUID()
+            self.requestToken = token
             self.mode = nextMode
             self.retry.reset()
             self.capacityLimited = false
             self.stalled = false
+            self.servingSub = false
+            self.readyNotified = false
             self.lastLiveFrameWall = CACurrentMediaTime()
             self.loggedFirstFrame = false
+            self.loggedRecordingPlaying = false
             self.endedFromServer = false
             self.reachedFrom = false
             self.resetTimeline()
 
-            if !keepPicture {
-                self.publishState(.connecting, hasPicture: false, stalled: false, capacityLimited: false)
+            self.publishState(.connecting, hasPicture: keepPicture, stalled: false, capacityLimited: false)
+            if case .live(_, _, let main, _, let adaptive) = nextMode, main && adaptive {
+                if LinkQuality.shared.isConstrained {
+                    self.servingSub = true
+                    self.openConnection(for: nextMode, staged: false, forceSub: true)
+                } else {
+                    self.openConnection(for: nextMode, staged: false, forceSub: false)
+                    self.scheduleMainFallback(gen: self.generation)
+                }
             } else {
-                self.publishState(.connecting, hasPicture: true, stalled: false, capacityLimited: false)
+                self.openConnection(for: nextMode, staged: false, forceSub: false)
             }
-            self.openConnection(for: nextMode, staged: false)
         }
     }
 
     func switchAPI(_ newAPI: API) {
         queue.async { [weak self] in
-            guard let self, case .live(let oldAPI, let camera, let main, let audio) = self.mode else { return }
+            guard let self, case .live(let oldAPI, let camera, let main, let audio, let adaptive) = self.mode else {
+                return
+            }
             guard oldAPI != newAPI else { return }
-            let nextMode = Mode.live(api: newAPI, camera: camera, main: main, audio: audio)
+            let nextMode = Mode.live(api: newAPI, camera: camera, main: main, audio: audio, adaptive: adaptive)
             self.mode = nextMode
+            // Switching to a verified local home connection resets constrained fallback.
+            let useSub = newAPI.transport != nil ? false : self.servingSub
+            if newAPI.transport != nil { self.servingSub = false }
             if self.active != nil && !self.stalled {
-                // Race/overlap: keep the active request or picture running while the new route connects.
                 self.standby?.cancel()
-                self.openConnection(for: nextMode, staged: true)
+                self.upgradeDeadlineTimer?.cancel()
+                self.upgradeDeadlineTimer = nil
+                self.openConnection(for: nextMode, staged: true, forceSub: useSub)
             } else {
                 self.cancelConnections(removeImage: false)
                 self.retry.reset()
                 self.resetTimeline()
-                self.openConnection(for: nextMode, staged: false)
+                self.openConnection(for: nextMode, staged: false, forceSub: useSub)
             }
         }
     }
@@ -911,19 +1117,19 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             // Turning sound ON: seamlessly start an audio=true connection if not already receiving audio.
             guard let currentMode = self.mode else { return }
             switch currentMode {
-            case .live(let api, let camera, let main, let audio):
+            case .live(let api, let camera, let main, let audio, let adaptive):
                 guard main, !audio else {
                     self.attachAudioIfNeeded()
                     return
                 }
-                let upgraded = Mode.live(api: api, camera: camera, main: main, audio: true)
+                let upgraded = Mode.live(api: api, camera: camera, main: main, audio: true, adaptive: adaptive)
                 self.mode = upgraded
                 if self.active != nil && self.hasPicture {
                     self.standby?.cancel()
-                    self.openConnection(for: upgraded, staged: true)
+                    self.openConnection(for: upgraded, staged: true, forceSub: self.servingSub)
                 } else {
                     self.cancelConnections(removeImage: false)
-                    self.openConnection(for: upgraded, staged: false)
+                    self.openConnection(for: upgraded, staged: false, forceSub: self.servingSub)
                 }
             case .recording(let api, let camera, let from, let speed, let audio):
                 guard abs(speed - 1.0) < 0.01, !audio else {
@@ -944,22 +1150,26 @@ fileprivate final class StreamWorker: @unchecked Sendable {
 
     func reconnectNow() {
         queue.async { [weak self] in
-            guard let self, case .live = self.mode else { return }
+            guard let self, case .live(_, _, let main, _, let adaptive) = self.mode else { return }
             self.retry.reset()
             self.retryTimer?.cancel()
             self.retryTimer = nil
             if self.active == nil || self.stalled || self.currentState != .playing {
                 self.cancelConnections(removeImage: false)
                 self.resetTimeline()
-                if let mode = self.mode { self.openConnection(for: mode, staged: false) }
+                self.servingSub = main && adaptive && LinkQuality.shared.isConstrained
+                if let mode = self.mode {
+                    self.openConnection(for: mode, staged: false, forceSub: self.servingSub)
+                }
             }
         }
     }
 
-    func pause() {
+    func pause(token: UInt64 = 0) {
         queue.async { [weak self] in
             guard let self else { return }
             self.generation = UUID()
+            self.requestToken = token
             self.mode = nil
             self.cancelConnections(removeImage: false)
             self._synchronizer?.rate = 0
@@ -967,10 +1177,11 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         }
     }
 
-    func stop() {
+    func stop(token: UInt64 = 0) {
         queue.async { [weak self] in
             guard let self else { return }
             self.generation = UUID()
+            self.requestToken = token
             self.mode = nil
             self.cancelConnections(removeImage: true)
             self._synchronizer?.rate = 0
@@ -994,11 +1205,23 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         }
     }
 
+    private func cancelAdaptiveTimers() {
+        mainFallbackTimer?.cancel()
+        mainFallbackTimer = nil
+        mainProbeTimer?.cancel()
+        mainProbeTimer = nil
+        upgradeDeadlineTimer?.cancel()
+        upgradeDeadlineTimer = nil
+        mainHealthyTimer?.cancel()
+        mainHealthyTimer = nil
+    }
+
     private func cancelConnections(removeImage: Bool) {
         retryTimer?.cancel()
         retryTimer = nil
         healthTimer?.cancel()
         healthTimer = nil
+        cancelAdaptiveTimers()
         if let timeObserver {
             _synchronizer?.removeTimeObserver(timeObserver)
             self.timeObserver = nil
@@ -1007,9 +1230,10 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         active = nil
         standby?.cancel()
         standby = nil
+        pendingGOP.removeAll(keepingCapacity: false)
         detachAudio()
         if removeImage {
-            videoRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
+            videoRenderer?.flush(removingDisplayedImage: true, completionHandler: nil)
             hasPicture = false
         } else {
             _synchronizer?.rate = 0
@@ -1053,29 +1277,132 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         self.hasPicture = hasPicture
         self.stalled = stalled
         self.capacityLimited = capacityLimited
-        callbacks.onState(next, hasPicture, stalled, capacityLimited)
+        callbacks.onState(requestToken, next, hasPicture, stalled, capacityLimited)
     }
 
-    private func openConnection(for mode: Mode, staged: Bool) {
+    private func notifyReady() {
+        guard !readyNotified else { return }
+        readyNotified = true
+        callbacks.onReady(requestToken)
+    }
+
+    private func scheduleMainFallback(gen: UUID) {
+        mainFallbackTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .milliseconds(650))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.generation == gen else { return }
+            self.mainFallbackTimer = nil
+            guard case .live(_, _, true, _, true) = self.mode, !self.servingSub else { return }
+            guard self.active?.hadFrames != true else { return }
+            LinkQuality.shared.recordMainDifficulty()
+            self.servingSub = true
+            self.active?.cancel()
+            self.active = nil
+            if let mode = self.mode {
+                self.openConnection(for: mode, staged: false, forceSub: true)
+            }
+        }
+        mainFallbackTimer = timer
+        timer.resume()
+    }
+
+    private func scheduleMainProbeIfEligible(gen: UUID) {
+        guard mainProbeTimer == nil, standby == nil else { return }
+        guard case .live(_, _, true, _, true) = mode, servingSub else { return }
+        guard LinkQuality.shared.canProbeMain() else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .milliseconds(800))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.generation == gen else { return }
+            self.mainProbeTimer = nil
+            guard case .live(_, _, true, _, true) = self.mode, self.servingSub, self.standby == nil else { return }
+            guard LinkQuality.shared.canProbeMain() else { return }
+            self.openConnection(for: self.mode!, staged: true, forceSub: false, isMainUpgrade: true)
+            self.scheduleUpgradeDeadline(gen: gen)
+        }
+        mainProbeTimer = timer
+        timer.resume()
+    }
+
+    private func scheduleUpgradeDeadline(gen: UUID) {
+        upgradeDeadlineTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .seconds(2))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.generation == gen else { return }
+            self.upgradeDeadlineTimer = nil
+            guard let staged = self.standby, staged.isMainUpgrade else { return }
+            staged.cancel()
+            self.standby = nil
+            LinkQuality.shared.recordMainDifficulty()
+        }
+        upgradeDeadlineTimer = timer
+        timer.resume()
+    }
+
+    private func scheduleMainHealthy(gen: UUID) {
+        mainHealthyTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + .seconds(6))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.generation == gen else { return }
+            self.mainHealthyTimer = nil
+            guard case .live(_, _, true, _, true) = self.mode, !self.servingSub, !self.stalled else { return }
+            LinkQuality.shared.recordMainHealthy()
+        }
+        mainHealthyTimer = timer
+        timer.resume()
+    }
+
+    private func stepDownToSub() {
+        guard case .live(_, _, true, _, true) = mode, !servingSub else { return }
+        LinkQuality.shared.recordMainDifficulty()
+        mainHealthyTimer?.cancel()
+        mainHealthyTimer = nil
+        mainProbeTimer?.cancel()
+        mainProbeTimer = nil
+        upgradeDeadlineTimer?.cancel()
+        upgradeDeadlineTimer = nil
+        servingSub = true
+        if active != nil && hasPicture {
+            standby?.cancel()
+            openConnection(for: mode!, staged: true, forceSub: true)
+        } else {
+            active?.cancel()
+            active = nil
+            standby?.cancel()
+            standby = nil
+            resetTimeline()
+            openConnection(for: mode!, staged: false, forceSub: true)
+        }
+    }
+
+    private func openConnection(
+        for mode: Mode, staged: Bool, forceSub: Bool = false, isMainUpgrade: Bool = false
+    ) {
         let gen = generation
         let api: API
         let request: URLRequest
         let audioRequested: Bool
+        let requestedMain: Bool
 
         do {
             switch mode {
-            case .live(let a, let camera, let main, let audio):
+            case .live(let a, let camera, let main, let audio, _):
                 api = a
                 audioRequested = audio
-                var query = [URLQueryItem(name: "stream", value: main ? "main" : "sub")]
+                requestedMain = main && !forceSub
+                var query = [URLQueryItem(name: "stream", value: requestedMain ? "main" : "sub")]
                 if audio { query.append(.init(name: "audio", value: "true")) }
                 request = try a.request(a.url("cameras/\(camera)/live/stream", query))
                 #if JIRIS_METRICS && targetEnvironment(simulator)
-                    if main && !staged { Diagnostics.mark("main requested") }
+                    if requestedMain && !staged { Diagnostics.mark("main requested") }
                 #endif
             case .recording(let a, let camera, let from, let speed, let audio):
                 api = a
                 audioRequested = audio
+                requestedMain = true
                 recordingTargetUs = Int64((from.timeIntervalSince1970 * 1_000_000.0).rounded())
                 recordingSpeed = max(1, min(16, speed))
                 var query = [URLQueryItem(name: "from", value: from.ISO8601Format())]
@@ -1090,6 +1417,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             case .still(let a, let camera, let at):
                 api = a
                 audioRequested = false
+                requestedMain = true
                 let query = [
                     URLQueryItem(name: "from", value: at.ISO8601Format()),
                     URLQueryItem(name: "still", value: "true"),
@@ -1101,7 +1429,9 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             return
         }
 
-        let attempt = Attempt(api: api, audioRequested: audioRequested, staged: staged)
+        let attempt = Attempt(
+            api: api, audioRequested: audioRequested, staged: staged,
+            requestedMain: requestedMain, isMainUpgrade: isMainUpgrade)
         if staged {
             standby = attempt
         } else {
@@ -1114,14 +1444,21 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             }
         }
 
+        let taskPriority = isMainUpgrade ? URLSessionTask.defaultPriority : URLSessionTask.highPriority
         let task = api.streamTask(
             request,
+            priority: taskPriority,
             onResponse: { [weak self, weak attempt] response in
                 guard let self, let attempt else { return .cancel }
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let now = CFAbsoluteTimeGetCurrent()
+                if code == 200 {
+                    LinkQuality.shared.recordResponse(ttfb: now - attempt.sentAt, now: now)
+                }
                 self.queue.async { [weak self, weak attempt] in
                     guard let self, let attempt, self.generation == gen else { return }
                     attempt.statusCode = code
+                    attempt.responseAt = now
                 }
                 return .allow
             },
@@ -1151,10 +1488,16 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + .milliseconds(500), repeating: .milliseconds(500))
         timer.setEventHandler { [weak self] in
-            guard let self, self.generation == gen, case .live = self.mode else { return }
+            guard let self, self.generation == gen, case .live(_, _, let main, _, let adaptive) = self.mode else {
+                return
+            }
             let now = CACurrentMediaTime()
             guard let monitor = self.latency else { return }
             let sinceLastLive = now - (self.lastLiveFrameWall ?? monitor.startedAt)
+            if main && adaptive && !self.servingSub && self.standby == nil && sinceLastLive >= 2.5 {
+                self.stepDownToSub()
+                return
+            }
             let nextStale = sinceLastLive >= monitor.staleAfter
             if nextStale != self.stalled {
                 self.publishState(
@@ -1186,7 +1529,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             guard current.isNumeric else { return }
             let displayUs = Int64((current.seconds * 1_000_000.0).rounded())
             if let date = self.wallDate(forDisplayUs: displayUs) {
-                self.callbacks.onTime(date)
+                self.callbacks.onTime(self.requestToken, date)
             }
             if self.endedFromServer && displayUs >= self.lastEnqueuedDisplayUs {
                 self.synchronizer.rate = 0
@@ -1195,6 +1538,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
                     self.timeObserver = nil
                 }
                 self.publishState(.ended, hasPicture: self.hasPicture, stalled: false, capacityLimited: false)
+                self.notifyReady()
             }
         }
     }
@@ -1229,6 +1573,16 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             }
             return
         }
+        attempt.burstBytes += data.count
+        if !attempt.recordedBurstThroughput, let respAt = attempt.responseAt,
+            case .recording = mode
+        {
+            let elapsed = CFAbsoluteTimeGetCurrent() - respAt
+            if attempt.burstBytes >= 48_000 && elapsed >= 0.025 && elapsed <= 0.8 {
+                attempt.recordedBurstThroughput = true
+                LinkQuality.shared.recordThroughput(bytes: attempt.burstBytes, elapsed: elapsed)
+            }
+        }
         do {
             try attempt.parser.feed(data) { record in
                 try handleRecord(record, for: attempt)
@@ -1236,6 +1590,11 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         } catch {
             attempt.cancel()
             if attempt === standby {
+                if attempt.isMainUpgrade {
+                    upgradeDeadlineTimer?.cancel()
+                    upgradeDeadlineTimer = nil
+                    LinkQuality.shared.recordMainDifficulty()
+                }
                 standby = nil
             } else {
                 handleFailure(statusCode: attempt.statusCode, errorCode: nil, hadFrames: attempt.hadFrames)
@@ -1306,6 +1665,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
                 if !hasPicture || !reachedFrom || lastEnqueuedDisplayUs == 0 {
                     synchronizer.rate = 0
                     publishState(.ended, hasPicture: hasPicture, stalled: false, capacityLimited: false)
+                    notifyReady()
                 }
             }
 
@@ -1320,6 +1680,39 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         }
         attempt.stagedFrames.append(frame)
         let now = CACurrentMediaTime()
+        if attempt.isMainUpgrade {
+            // Only promote a speculative 4K main upgrade after the burst drains and
+            // continuous post-burst frames prove the line can keep up with real time.
+            let actions = attempt.burst.push(frame, ptsUs: frame.ptsUs, isKey: frame.isKey, at: now)
+            if attempt.burst.finishedBurst
+                || actions.contains(where: { if case .display = $0 { return true }; return false })
+            {
+                if attempt.upgradeProbeStartWall == nil {
+                    attempt.upgradeProbeStartWall = now
+                    attempt.upgradeProbeStartPtsUs = frame.ptsUs
+                    attempt.upgradeProbeFrames = 1
+                } else {
+                    attempt.upgradeProbeFrames += 1
+                    let wallElapsed = now - (attempt.upgradeProbeStartWall ?? now)
+                    let mediaElapsed = Double(frame.ptsUs - (attempt.upgradeProbeStartPtsUs ?? frame.ptsUs)) / 1e6
+                    // If wall time is falling significantly behind media time, main cannot hold.
+                    if wallElapsed > mediaElapsed + 0.45 && attempt.upgradeProbeFrames >= 3 {
+                        upgradeDeadlineTimer?.cancel()
+                        upgradeDeadlineTimer = nil
+                        attempt.cancel()
+                        if attempt === standby { standby = nil }
+                        LinkQuality.shared.recordMainDifficulty()
+                        return
+                    }
+                    if attempt.upgradeProbeFrames >= 6 && mediaElapsed >= 0.45 && wallElapsed <= mediaElapsed + 0.35 {
+                        promoteStandby(attempt)
+                    }
+                }
+            } else {
+                scheduleBurstTimer(for: attempt, staged: true)
+            }
+            return
+        }
         let actions = attempt.burst.push(frame, ptsUs: frame.ptsUs, isKey: frame.isKey, at: now)
         if attempt.stagedFrames.count >= 120
             || actions.contains(where: { if case .display = $0 { return true }; return false })
@@ -1340,6 +1733,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         attempt.staged = false
 
         // Keep the last displayed image on screen without a black flash.
+        guard let videoRenderer else { return }
         videoRenderer.flush()
         detachAudio()
         resetTimeline()
@@ -1371,21 +1765,43 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         lastLiveFrameWall = now
         latency = LiveLatencyMonitor(startedAt: now)
         _ = latency?.recordFrame(ptsUs: newest.ptsUs, at: now)
+        mainFallbackTimer?.cancel()
+        mainFallbackTimer = nil
+        if attempt.isMainUpgrade {
+            upgradeDeadlineTimer?.cancel()
+            upgradeDeadlineTimer = nil
+            servingSub = false
+            scheduleMainHealthy(gen: generation)
+        } else if !attempt.requestedMain, case .live(_, _, true, _, true) = mode {
+            servingSub = true
+        }
         if !muted && attempt.audioFormat != nil { attachAudioIfNeeded() }
         #if JIRIS_METRICS && targetEnvironment(simulator)
-            if !loggedFirstFrame, case .live(_, _, let main, _) = mode {
+            if !loggedFirstFrame, case .live = mode {
                 loggedFirstFrame = true
-                Diagnostics.mark(main ? "main stream" : "tile stream")
+                Diagnostics.mark(attempt.requestedMain ? "main stream" : "tile stream")
             }
         #endif
         publishState(.playing, hasPicture: true, stalled: false, capacityLimited: false)
-        callbacks.onTime(Date(timeIntervalSince1970: Double(newest.ptsUs) / 1_000_000.0))
+        callbacks.onTime(requestToken, Date(timeIntervalSince1970: Double(newest.ptsUs) / 1_000_000.0))
+        notifyReady()
     }
 
     private func handleActiveVideoFrame(_ frame: ParsedVideoFrame, for attempt: Attempt) {
         guard let mode else { return }
+        if videoRenderer == nil {
+            if frame.isKey || pendingGOP.count >= 120 {
+                pendingGOP.removeAll(keepingCapacity: true)
+            }
+            if !pendingGOP.isEmpty || frame.isKey {
+                pendingGOP.append(frame)
+                attempt.hadFrames = true
+                lastLiveFrameWall = CACurrentMediaTime()
+            }
+            return
+        }
         switch mode {
-        case .live(_, _, let main, _):
+        case .live(_, _, let main, _, _):
             let now = CACurrentMediaTime()
             let actions = attempt.burst.push(frame, ptsUs: frame.ptsUs, isKey: frame.isKey, at: now)
             if actions.isEmpty {
@@ -1418,10 +1834,18 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             if staged {
                 guard attempt === self.standby else { return }
                 if attempt.burst.flushIfIdle(at: now) != nil {
-                    self.promoteStandby(attempt)
+                    if attempt.isMainUpgrade {
+                        if attempt.upgradeProbeStartWall == nil, let newest = attempt.stagedFrames.last {
+                            attempt.upgradeProbeStartWall = now
+                            attempt.upgradeProbeStartPtsUs = newest.ptsUs
+                            attempt.upgradeProbeFrames = 1
+                        }
+                    } else {
+                        self.promoteStandby(attempt)
+                    }
                 }
             } else {
-                guard attempt === self.active, case .live(_, _, let main, _) = self.mode else { return }
+                guard attempt === self.active, case .live(_, _, let main, _, _) = self.mode else { return }
                 if let action = attempt.burst.flushIfIdle(at: now) {
                     self.applyLiveBurstAction(action, for: attempt, main: main, now: now)
                 }
@@ -1437,7 +1861,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         main: Bool,
         now: Double
     ) {
-        guard let fmt = attempt.videoFormat else { return }
+        guard let fmt = attempt.videoFormat, let videoRenderer else { return }
         if videoRenderer.requiresFlushToResumeDecoding || videoRenderer.status == .failed {
             videoRenderer.flush()
         }
@@ -1483,25 +1907,42 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             attempt.hadFrames = true
             retry.recordSuccess()
             lastLiveFrameWall = now
+            mainFallbackTimer?.cancel()
+            mainFallbackTimer = nil
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 if !loggedFirstFrame {
                     loggedFirstFrame = true
-                    Diagnostics.mark(main ? "main stream" : "tile stream")
+                    Diagnostics.mark(attempt.requestedMain ? "main stream" : "tile stream")
                 }
             #endif
             if currentState != .playing || !hasPicture || stalled || capacityLimited {
                 publishState(.playing, hasPicture: true, stalled: false, capacityLimited: false)
             }
-            callbacks.onTime(Date(timeIntervalSince1970: Double(frame.ptsUs) / 1_000_000.0))
+            callbacks.onTime(requestToken, Date(timeIntervalSince1970: Double(frame.ptsUs) / 1_000_000.0))
+            notifyReady()
 
-            if let grewTooMuch = latency?.recordFrame(ptsUs: frame.ptsUs, at: now), grewTooMuch {
+            if case .live(_, _, true, _, true) = mode {
+                if servingSub {
+                    scheduleMainProbeIfEligible(gen: generation)
+                } else if mainHealthyTimer == nil {
+                    scheduleMainHealthy(gen: generation)
+                }
+            }
+
+            let drift = latency?.currentDrift(ptsUs: frame.ptsUs, at: now) ?? 0
+            let grewTooMuch = latency?.recordFrame(ptsUs: frame.ptsUs, at: now) ?? false
+            if case .live(_, _, true, _, true) = mode, !servingSub,
+                (grewTooMuch || (drift > 1.2 && LinkQuality.shared.isConstrained))
+            {
+                stepDownToSub()
+            } else if grewTooMuch {
                 scheduleReconnect(hadFrames: true)
             }
         }
     }
 
     private func handleRecordingFrame(_ frame: ParsedVideoFrame, for attempt: Attempt) {
-        guard let fmt = attempt.videoFormat else { return }
+        guard let fmt = attempt.videoFormat, let videoRenderer else { return }
         if videoRenderer.requiresFlushToResumeDecoding || videoRenderer.status == .failed {
             videoRenderer.flush()
         }
@@ -1531,9 +1972,11 @@ fileprivate final class StreamWorker: @unchecked Sendable {
 
         let doNotDisplay: Bool
         let displayImmediately: Bool
+        var justReachedFrom = false
         if !reachedFrom {
             if frame.ptsUs >= recordingTargetUs {
                 reachedFrom = true
+                justReachedFrom = true
                 doNotDisplay = false
                 displayImmediately = true
                 synchronizer.setRate(Float(recordingSpeed), time: pts)
@@ -1565,16 +2008,33 @@ fileprivate final class StreamWorker: @unchecked Sendable {
                     loggedFirstFrame = true
                     Diagnostics.mark("recording stream")
                 }
+                if justReachedFrom && !loggedRecordingPlaying {
+                    loggedRecordingPlaying = true
+                    Diagnostics.mark("recording playing")
+                }
             #endif
             if currentState != .playing || !hasPicture {
                 publishState(.playing, hasPicture: true, stalled: false, capacityLimited: false)
-                callbacks.onTime(Date(timeIntervalSince1970: Double(frame.ptsUs) / 1_000_000.0))
+                let reportedUs = reachedFrom ? frame.ptsUs : max(frame.ptsUs, recordingTargetUs)
+                callbacks.onTime(requestToken, Date(timeIntervalSince1970: Double(reportedUs) / 1_000_000.0))
+            } else if justReachedFrom {
+                callbacks.onTime(requestToken, Date(timeIntervalSince1970: Double(frame.ptsUs) / 1_000_000.0))
             }
+        }
+        if justReachedFrom {
+            if !attempt.recordedBurstThroughput, let respAt = attempt.responseAt, attempt.burstBytes >= 24_000 {
+                let elapsed = CFAbsoluteTimeGetCurrent() - respAt
+                if elapsed >= 0.012 {
+                    attempt.recordedBurstThroughput = true
+                    LinkQuality.shared.recordThroughput(bytes: attempt.burstBytes, elapsed: elapsed)
+                }
+            }
+            notifyReady()
         }
     }
 
     private func handleStillFrame(_ frame: ParsedVideoFrame, for attempt: Attempt) {
-        guard let fmt = attempt.videoFormat else { return }
+        guard let fmt = attempt.videoFormat, let videoRenderer else { return }
         videoRenderer.flush()
         let pts = CMTime.zero
         synchronizer.setRate(0, time: pts)
@@ -1592,13 +2052,19 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             }
         #endif
         publishState(.idle, hasPicture: true, stalled: false, capacityLimited: false)
-        callbacks.onTime(Date(timeIntervalSince1970: Double(frame.ptsUs) / 1_000_000.0))
+        callbacks.onTime(requestToken, Date(timeIntervalSince1970: Double(frame.ptsUs) / 1_000_000.0))
+        notifyReady()
         attempt.cancel()
         active = nil
     }
 
     private func handleComplete(_ error: (any Error)?, for attempt: Attempt) {
         if attempt === standby {
+            if attempt.isMainUpgrade {
+                upgradeDeadlineTimer?.cancel()
+                upgradeDeadlineTimer = nil
+                LinkQuality.shared.recordMainDifficulty()
+            }
             standby = nil
             attempt.cancel()
             return
@@ -1606,7 +2072,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         let code = attempt.statusCode
         let apiError = attempt.errorBody.isEmpty ? nil : try? API.decoder.decode(APIError.self, from: attempt.errorBody)
         let hadFrames = attempt.hadFrames
-        if case .live(_, _, let main, _) = mode, error == nil, code == 200,
+        if case .live(_, _, let main, _, _) = mode, error == nil, code == 200,
             let action = attempt.burst.flushNow()
         {
             applyLiveBurstAction(action, for: attempt, main: main, now: CACurrentMediaTime())
@@ -1619,7 +2085,11 @@ fileprivate final class StreamWorker: @unchecked Sendable {
 
         guard let mode else { return }
         switch mode {
-        case .live:
+        case .live(_, _, let main, _, let adaptive):
+            if main && adaptive && !servingSub && attempt.requestedMain && code != 503 && code != 404 && code != 429 {
+                LinkQuality.shared.recordMainDifficulty()
+                servingSub = true
+            }
             handleFailure(statusCode: code, errorCode: apiError?.code, hadFrames: hadFrames)
         case .recording:
             if code == 404 || endedFromServer {
@@ -1638,11 +2108,13 @@ fileprivate final class StreamWorker: @unchecked Sendable {
                     publishState(.ended, hasPicture: hasPicture, stalled: false, capacityLimited: false)
                 }
             }
+            notifyReady()
         case .still:
             if !hadFrames {
                 let nextState: VideoStream.State = code == 404 ? .ended : .offline
                 publishState(nextState, hasPicture: hasPicture, stalled: false, capacityLimited: false)
             }
+            notifyReady()
         }
     }
 
@@ -1656,6 +2128,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
                 stalled: stalled || offline,
                 capacityLimited: tooMany
             )
+            notifyReady()
         }
         if case .live = mode {
             scheduleReconnect(hadFrames: hadFrames && !tooMany && !offline)
@@ -1669,11 +2142,13 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         standby?.cancel()
         standby = nil
         retryTimer?.cancel()
+        cancelAdaptiveTimers()
         resetTimeline()
         let delay = retry.nextDelay(hadFrames: hadFrames)
         let gen = generation
+        let useSub = servingSub
         if delay <= 0 {
-            if let mode { openConnection(for: mode, staged: false) }
+            if let mode { openConnection(for: mode, staged: false, forceSub: useSub) }
             return
         }
         let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -1681,7 +2156,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         timer.setEventHandler { [weak self] in
             guard let self, self.generation == gen, let mode = self.mode else { return }
             self.retryTimer = nil
-            self.openConnection(for: mode, staged: false)
+            self.openConnection(for: mode, staged: false, forceSub: self.servingSub)
         }
         retryTimer = timer
         timer.resume()
@@ -1714,6 +2189,8 @@ fileprivate final class StreamWorker: @unchecked Sendable {
     @ObservationIgnored private var pipProxy: PiPProxy?
     @ObservationIgnored private var pipObservation: NSKeyValueObservation?
     @ObservationIgnored private var activeLiveKey: (camera: String, main: Bool)?
+    @ObservationIgnored private var requestToken: UInt64 = 0
+    @ObservationIgnored nonisolated let urgentID = UUID()
 
     init() {
         let displayLayer = AVSampleBufferDisplayLayer()
@@ -1725,38 +2202,62 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         self.worker = StreamWorker(
             videoRenderer: renderer,
             callbacks: StreamWorker.Callbacks(
-                onState: { [weak self] nextState, nextHasPicture, nextStalled, nextCapacity in
+                onState: { [weak self] token, nextState, nextHasPicture, nextStalled, nextCapacity in
                     Task { @MainActor [weak self] in
-                        guard let self else { return }
+                        guard let self, self.requestToken == token else { return }
                         self.applyWorkerState(nextState, nextHasPicture, nextStalled, nextCapacity)
                     }
                 },
-                onTime: { [weak self] date in
+                onTime: { [weak self] token, date in
                     Task { @MainActor [weak self] in
-                        self?.time = date
+                        guard let self, self.requestToken == token else { return }
+                        self.time = date
+                    }
+                },
+                onReady: { [weak self] token in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.requestToken == token else { return }
+                        StreamPriority.shared.endUrgentVideo(self.urgentID, settle: true)
                     }
                 }
             )
         )
     }
 
-    deinit { worker?.retire() }
+    deinit {
+        let id = urgentID
+        Task { @MainActor in StreamPriority.shared.endUrgentVideo(id, settle: false) }
+        worker?.retire()
+    }
 
-    /// Adopts a live sub stream that was already connected and decoded off the main thread during launch.
+    /// Adopts a live sub stream whose HTTP connection and latest GOP were already
+    /// prewarmed off the main thread during app launch.
     fileprivate init(adopting prewarmed: PrewarmedStream) {
-        self.layer = prewarmed.layer
+        let displayLayer = AVSampleBufferDisplayLayer()
+        displayLayer.videoGravity = .resizeAspect
+        displayLayer.isOpaque = false
+        displayLayer.backgroundColor = nil
+        self.layer = displayLayer
         self.worker = prewarmed.worker
         self.activeLiveKey = (prewarmed.key.camera, prewarmed.key.main)
+        self.requestToken = 0
         let snapshot = prewarmed.bind(
-            onState: { [weak self] nextState, nextHasPicture, nextStalled, nextCapacity in
+            onState: { [weak self] token, nextState, nextHasPicture, nextStalled, nextCapacity in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.requestToken == token else { return }
                     self.applyWorkerState(nextState, nextHasPicture, nextStalled, nextCapacity)
                 }
             },
-            onTime: { [weak self] date in
+            onTime: { [weak self] token, date in
                 Task { @MainActor [weak self] in
-                    self?.time = date
+                    guard let self, self.requestToken == token else { return }
+                    self.time = date
+                }
+            },
+            onReady: { [weak self] token in
+                Task { @MainActor [weak self] in
+                    guard let self, self.requestToken == token else { return }
+                    StreamPriority.shared.endUrgentVideo(self.urgentID, settle: true)
                 }
             }
         )
@@ -1765,6 +2266,7 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         self.stalled = snapshot.stalled
         self.capacityLimited = snapshot.capacityLimited
         self.time = snapshot.time
+        prewarmed.worker.attachRenderer(displayLayer.sampleBufferRenderer)
     }
 
     private func applyWorkerState(
@@ -1779,40 +2281,66 @@ fileprivate final class StreamWorker: @unchecked Sendable {
 
     /// Live. main: the large picture, else the small one.
     func live(_ api: API, camera: String, main: Bool) {
+        startLive(api, camera: camera, main: main, adaptive: true)
+    }
+
+    func startLive(_ api: API, camera: String, main: Bool, adaptive: Bool) {
+        let changed = activeLiveKey?.camera != camera || activeLiveKey?.main != main
         activeLiveKey = (camera, main)
-        if state == .idle || state == .ended || state == .offline {
+        requestToken &+= 1
+        let token = requestToken
+        if changed || state == .idle || state == .ended || state == .offline {
             state = .connecting
         }
+        if main {
+            StreamPriority.shared.beginUrgentVideo(urgentID, timeout: .seconds(2.0))
+        }
         let audio = main && !muted
-        worker.start(.live(api: api, camera: camera, main: main, audio: audio), muted: muted)
+        worker.start(
+            .live(api: api, camera: camera, main: main, audio: audio, adaptive: adaptive),
+            muted: muted, token: token)
     }
 
     /// A recording from a moment on. The picture that is there stays until the new one is ready.
     func play(_ api: API, camera: String, from: Date, speed: Double = 1) {
         activeLiveKey = nil
+        requestToken &+= 1
+        let token = requestToken
         state = .connecting
+        StreamPriority.shared.beginUrgentVideo(urgentID, timeout: .seconds(2.5))
         let audio = !muted && abs(speed - 1.0) < 0.01
-        worker.start(.recording(api: api, camera: camera, from: from, speed: speed, audio: audio), muted: muted)
+        worker.start(
+            .recording(api: api, camera: camera, from: from, speed: speed, audio: audio),
+            muted: muted, token: token)
     }
 
     /// The sharp picture of a moment in the recordings, without playing.
     func still(_ api: API, camera: String, at: Date) {
         activeLiveKey = nil
+        requestToken &+= 1
+        let token = requestToken
         state = .connecting
-        worker.start(.still(api: api, camera: camera, at: at), muted: true)
+        StreamPriority.shared.beginUrgentVideo(urgentID, timeout: .seconds(2.0))
+        worker.start(.still(api: api, camera: camera, at: at), muted: true, token: token)
     }
 
     /// Stops, and keeps the picture.
     func pause() {
         activeLiveKey = nil
-        worker.pause()
+        requestToken &+= 1
+        let token = requestToken
+        StreamPriority.shared.endUrgentVideo(urgentID, settle: false)
+        worker.pause(token: token)
     }
 
     /// Stops, and forgets the picture.
     func stop() {
         activeLiveKey = nil
+        requestToken &+= 1
+        let token = requestToken
+        StreamPriority.shared.endUrgentVideo(urgentID, settle: false)
         stopPictureInPicture()
-        worker.stop()
+        worker.stop(token: token)
         time = nil
     }
 
@@ -1927,8 +2455,8 @@ struct VideoSurface: UIViewRepresentable {
 
 // MARK: - Off-Main-Thread Launch Stream Prewarm
 
-/// Connects and decodes a live sub stream entirely off the main thread during app launch
-/// so its AVSampleBufferDisplayLayer already holds a decoded live frame before Wall mounts.
+/// Connects and buffers a live sub stream's newest GOP completely off the main thread
+/// during app launch so Wall receives live pictures with zero network latency on mount.
 final class PrewarmedStream: @unchecked Sendable {
     struct Snapshot: Sendable {
         var state: VideoStream.State = .connecting
@@ -1940,68 +2468,76 @@ final class PrewarmedStream: @unchecked Sendable {
 
     private struct Sink {
         var snapshot = Snapshot()
-        var onState: (@Sendable (VideoStream.State, Bool, Bool, Bool) -> Void)?
-        var onTime: (@Sendable (Date) -> Void)?
+        var onState: (@Sendable (UInt64, VideoStream.State, Bool, Bool, Bool) -> Void)?
+        var onTime: (@Sendable (UInt64, Date) -> Void)?
+        var onReady: (@Sendable (UInt64) -> Void)?
+    }
+
+    private final class SinkBox: @unchecked Sendable {
+        let mutex = Mutex(Sink())
     }
 
     let api: API
     let key: StreamKey
-    let layer: AVSampleBufferDisplayLayer
     fileprivate let worker: StreamWorker
-    private let sink = Mutex(Sink())
+    private let sink = SinkBox()
 
     init(api: API, camera: String) {
         self.api = api
         self.key = StreamKey(camera: camera, main: false)
-        let displayLayer = AVSampleBufferDisplayLayer()
-        displayLayer.videoGravity = .resizeAspect
-        displayLayer.isOpaque = false
-        displayLayer.backgroundColor = nil
-        self.layer = displayLayer
-
         let sinkRef = sink
         self.worker = StreamWorker(
-            videoRenderer: displayLayer.sampleBufferRenderer,
+            videoRenderer: nil,
             callbacks: StreamWorker.Callbacks(
-                onState: { nextState, nextHasPicture, nextStalled, nextCapacity in
-                    let forward: (@Sendable (VideoStream.State, Bool, Bool, Bool) -> Void)? = sinkRef.withLock { s in
-                        s.snapshot.state = nextState
-                        s.snapshot.hasPicture = nextHasPicture
-                        s.snapshot.stalled = nextStalled
-                        s.snapshot.capacityLimited = nextCapacity
-                        return s.onState
-                    }
-                    forward?(nextState, nextHasPicture, nextStalled, nextCapacity)
+                onState: { token, nextState, nextHasPicture, nextStalled, nextCapacity in
+                    let forward: (@Sendable (UInt64, VideoStream.State, Bool, Bool, Bool) -> Void)? =
+                        sinkRef.mutex.withLock { s in
+                            s.snapshot.state = nextState
+                            s.snapshot.hasPicture = nextHasPicture
+                            s.snapshot.stalled = nextStalled
+                            s.snapshot.capacityLimited = nextCapacity
+                            return s.onState
+                        }
+                    forward?(token, nextState, nextHasPicture, nextStalled, nextCapacity)
                 },
-                onTime: { date in
-                    let forward: (@Sendable (Date) -> Void)? = sinkRef.withLock { s in
+                onTime: { token, date in
+                    let forward: (@Sendable (UInt64, Date) -> Void)? = sinkRef.mutex.withLock { s in
                         s.snapshot.time = date
                         return s.onTime
                     }
-                    forward?(date)
+                    forward?(token, date)
+                },
+                onReady: { token in
+                    let forward: (@Sendable (UInt64) -> Void)? = sinkRef.mutex.withLock { $0.onReady }
+                    forward?(token)
                 }
             )
         )
-        self.worker.start(.live(api: api, camera: camera, main: false, audio: false), muted: true)
+        self.worker.start(
+            .live(api: api, camera: camera, main: false, audio: false, adaptive: false),
+            muted: true, token: 0)
     }
 
     func bind(
-        onState: @escaping @Sendable (VideoStream.State, Bool, Bool, Bool) -> Void,
-        onTime: @escaping @Sendable (Date) -> Void
+        onState: @escaping @Sendable (UInt64, VideoStream.State, Bool, Bool, Bool) -> Void,
+        onTime: @escaping @Sendable (UInt64, Date) -> Void,
+        onReady: @escaping @Sendable (UInt64) -> Void
     ) -> Snapshot {
-        sink.withLock { s in
+        sink.mutex.withLock { s in
             s.onState = onState
             s.onTime = onTime
+            s.onReady = onReady
             return s.snapshot
         }
     }
 
     func stop() {
-        sink.withLock { s in
+        sink.mutex.withLock { s in
             s.onState = nil
             s.onTime = nil
+            s.onReady = nil
         }
-        worker.stop()
+        worker.retire()
     }
 }
 
@@ -2144,7 +2680,8 @@ struct StreamKey: Hashable, Sendable {
         let entry = Entry(stream: stream, api: api)
         entry.leases.insert(lease)
         entries[key] = entry
-        stream.live(api, camera: camera, main: main)
+        let hasActiveSub = main && entries[StreamKey(camera: camera, main: false)]?.stream.hasPicture == true
+        stream.startLive(api, camera: camera, main: main, adaptive: !hasActiveSub)
         return stream
     }
 
@@ -2301,6 +2838,12 @@ struct StripBlock: Hashable, Sendable {
         var entries: [Entry] = []
     }
 
+    private struct InFlightFetch {
+        let id: UUID
+        let task: URLSessionDataTask
+        let request: PendingRequest
+    }
+
     @ObservationIgnored private var cache: [String: CameraBucket] = [:]
     @ObservationIgnored private var memoryBytes = 0
     @ObservationIgnored private var accessTick: UInt64 = 0
@@ -2310,9 +2853,10 @@ struct StripBlock: Hashable, Sendable {
     @ObservationIgnored private var loadedBlocks: [StripBlock: Date] = [:]
     @ObservationIgnored private var desiredByCamera: [String: Set<StripBlock>] = [:]
     @ObservationIgnored private var queued: [StripBlock: PendingRequest] = [:]
-    @ObservationIgnored private var inFlight: [StripBlock: URLSessionDataTask] = [:]
+    @ObservationIgnored private var inFlight: [StripBlock: InFlightFetch] = [:]
     @ObservationIgnored private var readingDisk: Set<StripBlock> = []
     @ObservationIgnored private var customDirectory: URL?
+    @ObservationIgnored nonisolated let priorityListenerID = UUID()
 
     init(
         memoryLimitBytes: Int = 60 * 1024 * 1024,
@@ -2322,6 +2866,19 @@ struct StripBlock: Hashable, Sendable {
         self.memoryLimitBytes = memoryLimitBytes
         self.diskLimitBytes = diskLimitBytes
         self.customDirectory = cacheDirectory
+        StreamPriority.shared.registerListener(id: priorityListenerID) { [weak self] urgent in
+            guard let self else { return }
+            if urgent {
+                self.suspendInFlight()
+            } else {
+                self.pumpQueue()
+            }
+        }
+    }
+
+    deinit {
+        let id = priorityListenerID
+        Task { @MainActor in StreamPriority.shared.removeListener(id) }
     }
 
     /// The nearest picture that is on the phone, and its time. Never waits: call it for each frame of a drag.
@@ -2367,9 +2924,10 @@ struct StripBlock: Hashable, Sendable {
         desiredByCamera[camera] = desiredSet
 
         // Cancel in-flight and queued requests for this camera that nobody wants anymore.
-        for (block, task) in inFlight where block.camera == camera && !desiredSet.contains(block) {
-            task.cancel()
+        for (block, fetch) in inFlight where block.camera == camera && !desiredSet.contains(block) {
+            fetch.task.cancel()
             inFlight.removeValue(forKey: block)
+            StreamPriority.shared.releaseStripSlot()
         }
         for block in queued.keys where block.camera == camera && !desiredSet.contains(block) {
             queued.removeValue(forKey: block)
@@ -2439,12 +2997,32 @@ struct StripBlock: Hashable, Sendable {
         insert([(us, image)], camera: camera)
     }
 
+    /// Cancels in-flight strip HTTP downloads and re-queues still-desired blocks so
+    /// an urgent live or recording stream gets the full link immediately.
+    func suspendInFlight() {
+        guard !inFlight.isEmpty else { return }
+        let active = inFlight
+        inFlight.removeAll()
+        for (block, fetch) in active {
+            fetch.task.cancel()
+            StreamPriority.shared.releaseStripSlot()
+            if isStillDesired(block) {
+                queued[block] = fetch.request
+            }
+        }
+    }
+
     var cachedMemoryBytes: Int { memoryBytes }
     var inFlightCount: Int { inFlight.count }
+    var queuedCount: Int { queued.count }
 
     private func resetInMemory() {
-        for task in inFlight.values { task.cancel() }
+        let active = inFlight
         inFlight.removeAll()
+        for fetch in active.values {
+            fetch.task.cancel()
+            StreamPriority.shared.releaseStripSlot()
+        }
         queued.removeAll()
         desiredByCamera.removeAll()
         readingDisk.removeAll()
@@ -2465,7 +3043,7 @@ struct StripBlock: Hashable, Sendable {
     }
 
     private func pumpQueue() {
-        while inFlight.count < maxConcurrentRequests && !queued.isEmpty {
+        while inFlight.count < maxConcurrentRequests && StreamPriority.shared.canStartStrip() && !queued.isEmpty {
             guard let next = queued.values.max(by: { a, b in
                 if a.priority != b.priority { return a.priority < b.priority }
                 let distA = abs((a.block.startSec + a.block.endSec) / 2 - a.centerSec)
@@ -2474,6 +3052,10 @@ struct StripBlock: Hashable, Sendable {
             }) else { break }
             queued.removeValue(forKey: next.block)
             guard isStillDesired(next.block) else { continue }
+            guard StreamPriority.shared.acquireStripSlot() else {
+                queued[next.block] = next
+                break
+            }
             startFetch(next)
         }
     }
@@ -2486,27 +3068,38 @@ struct StripBlock: Hashable, Sendable {
             URLQueryItem(name: "every", value: String(block.every)),
         ]
         guard let urlReq = try? req.api.request(req.api.url("cameras/\(block.camera)/recording/strip", query)) else {
+            StreamPriority.shared.releaseStripSlot()
             return
         }
 
         final class FetchState: @unchecked Sendable {
             let lock = Mutex<Bool>(false)
+            let sentAt = CFAbsoluteTimeGetCurrent()
+            var responseAt: Double?
             var statusCode = 0
             var parser = StreamParser()
             var raw = Data()
-            var pendingJpegs: [(Int64, Data)] = []
         }
 
         let state = FetchState()
+        let fetchID = UUID()
         let token = req.api.token
         let folder = diskFolder(for: token)
         let diskLimit = diskLimitBytes
 
         let task = req.api.streamTask(
             urlReq,
+            priority: URLSessionTask.lowPriority,
             onResponse: { response in
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                state.lock.withLock { _ in state.statusCode = code }
+                let now = CFAbsoluteTimeGetCurrent()
+                if code == 200 {
+                    LinkQuality.shared.recordResponse(ttfb: now - state.sentAt, now: now)
+                }
+                state.lock.withLock { _ in
+                    state.statusCode = code
+                    state.responseAt = now
+                }
                 return code == 200 ? .allow : .cancel
             },
             onData: { [weak self] chunk in
@@ -2537,17 +3130,24 @@ struct StripBlock: Hashable, Sendable {
             },
             onComplete: { [weak self] error in
                 guard let self else { return }
-                let (ok, rawBytes): (Bool, Data) = state.lock.withLock { _ in
+                let now = CFAbsoluteTimeGetCurrent()
+                let (ok, rawBytes, respAt): (Bool, Data, Double?) = state.lock.withLock { _ in
                     let good = error == nil && state.statusCode == 200 && ((try? state.parser.finish()) != nil)
-                    return (good, good ? state.raw : Data())
+                    return (good, good ? state.raw : Data(), state.responseAt)
+                }
+                if ok, let respAt, rawBytes.count >= 24_000 {
+                    LinkQuality.shared.recordThroughput(bytes: rawBytes.count, elapsed: now - respAt, now: now)
                 }
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    self.inFlight.removeValue(forKey: block)
+                    if self.inFlight[block]?.id == fetchID {
+                        self.inFlight.removeValue(forKey: block)
+                        StreamPriority.shared.releaseStripSlot()
+                    }
                     if ok && self.activeToken == token {
-                        let now = Date.now
-                        self.loadedBlocks[block] = now
-                        let nowSec = Int64(now.timeIntervalSince1970)
+                        let completedAt = Date.now
+                        self.loadedBlocks[block] = completedAt
+                        let nowSec = Int64(completedAt.timeIntervalSince1970)
                         if block.isComplete(nowSec: nowSec), let folder {
                             let bytesToWrite = rawBytes
                             self.diskQueue.async {
@@ -2560,7 +3160,7 @@ struct StripBlock: Hashable, Sendable {
                 }
             }
         )
-        inFlight[block] = task
+        inFlight[block] = InFlightFetch(id: fetchID, task: task, request: req)
         task.resume()
     }
 

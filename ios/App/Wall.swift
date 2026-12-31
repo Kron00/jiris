@@ -28,17 +28,9 @@ struct LaunchWall: View {
     @Environment(Store.self) var store
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("wall.size") private var size = WallSize.large
-    @AppStorage("wall.order") private var order = Data()
 
     private var visible: [Camera] {
-        let all: [Camera]
-        if !order.isEmpty, let ids = try? JSONDecoder().decode([String].self, from: order), !ids.isEmpty {
-            let byID = Dictionary(uniqueKeysWithValues: store.cameras.map { ($0.id, $0) })
-            let idSet = Set(ids)
-            all = ids.compactMap { byID[$0] } + store.cameras.filter { !idSet.contains($0.id) }
-        } else {
-            all = store.cameras
-        }
+        let all = store.launchOrdered.isEmpty ? store.cameras : store.launchOrdered
         let limit = (type.isAccessibilitySize || size == .large) ? 4 : size == .featured ? 5 : 6
         return Array(all.prefix(limit))
     }
@@ -54,7 +46,7 @@ struct LaunchWall: View {
                     .foregroundStyle(.white)
                 Spacer()
             }
-            .frame(height: 44)
+            .frame(height: 54)
             .padding(.horizontal, Iris.inset)
 
             Color.clear
@@ -71,6 +63,7 @@ struct LaunchWall: View {
                     }
                     .padding(.horizontal, Iris.inset)
                     .padding(.top, 8)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .clipped()
                 .ignoresSafeArea(edges: .bottom)
@@ -306,9 +299,9 @@ struct WallTile: View {
         .task(id: Activity(active: active, id: camera.id)) {
             guard active else {
                 // Keep visible wall streams alive for a few seconds when opening a single camera,
-                // and stop off-screen tiles after 2 seconds.
+                // stop off-screen wall tiles after 2 seconds, and release immediately when leaving the tab.
                 if phase != .background {
-                    let grace: Duration = focus != nil ? .seconds(5) : .seconds(2)
+                    let grace: Duration = focus != nil ? .seconds(5) : (store.tab != 0 ? .zero : .seconds(2))
                     store.streams.release(camera: camera.id, main: false, lease: lease, grace: grace)
                 }
                 return
@@ -349,7 +342,8 @@ struct WallTile: View {
             }
         }
         .onDisappear {
-            let grace: Duration = phase == .background ? .zero : (focus != nil ? .seconds(5) : .seconds(2))
+            let grace: Duration =
+                phase == .background ? .zero : (focus != nil ? .seconds(5) : (store.tab != 0 ? .zero : .seconds(2)))
             store.streams.release(camera: camera.id, main: false, lease: lease, grace: grace)
         }
     }

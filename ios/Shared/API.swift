@@ -1,4 +1,100 @@
 import Foundation
+import Synchronization
+
+/// Tracks measured network latency, downlink throughput, and 4K main-stream health
+/// so video streams and background scrub fetches adapt automatically on slow links.
+final class LinkQuality: @unchecked Sendable {
+    static let shared = LinkQuality()
+
+    private struct State: Sendable {
+        var smoothedRTT: Double?
+        var estimatedMbps: Double?
+        var mainDifficultyUntil: Double = 0
+        var lastSampleWall: Double = 0
+    }
+
+    private let state = Mutex(State())
+    let constrainedRTTThreshold: Double
+    let constrainedMbpsThreshold: Double
+    let mainCooldownSeconds: Double
+
+    init(
+        constrainedRTTThreshold: Double = 0.080,
+        constrainedMbpsThreshold: Double = 7.5,
+        mainCooldownSeconds: Double = 45.0
+    ) {
+        self.constrainedRTTThreshold = constrainedRTTThreshold
+        self.constrainedMbpsThreshold = constrainedMbpsThreshold
+        self.mainCooldownSeconds = mainCooldownSeconds
+    }
+
+    func reset() {
+        state.withLock { $0 = State() }
+    }
+
+    func recordResponse(ttfb: Double, now: Double = CFAbsoluteTimeGetCurrent()) {
+        guard ttfb > 0, ttfb < 15.0 else { return }
+        state.withLock { s in
+            if let prev = s.smoothedRTT {
+                let alpha = ttfb > prev ? 0.55 : 0.30
+                s.smoothedRTT = prev * (1 - alpha) + ttfb * alpha
+            } else {
+                s.smoothedRTT = ttfb
+            }
+            s.lastSampleWall = now
+        }
+    }
+
+    func recordThroughput(bytes: Int, elapsed: Double, now: Double = CFAbsoluteTimeGetCurrent()) {
+        guard bytes >= 24_000, elapsed >= 0.012 else { return }
+        let mbps = (Double(bytes) * 8.0) / (elapsed * 1_000_000.0)
+        guard mbps > 0.05, mbps < 10_000 else { return }
+        state.withLock { s in
+            if let prev = s.estimatedMbps {
+                let alpha = mbps < prev ? 0.55 : 0.30
+                s.estimatedMbps = prev * (1 - alpha) + mbps * alpha
+            } else {
+                s.estimatedMbps = mbps
+            }
+            s.lastSampleWall = now
+        }
+    }
+
+    func recordMainDifficulty(now: Double = CFAbsoluteTimeGetCurrent()) {
+        state.withLock { s in
+            s.mainDifficultyUntil = max(s.mainDifficultyUntil, now + mainCooldownSeconds)
+            s.lastSampleWall = now
+        }
+    }
+
+    func recordMainHealthy() {
+        state.withLock { s in
+            s.mainDifficultyUntil = 0
+        }
+    }
+
+    func isConstrained(now: Double = CFAbsoluteTimeGetCurrent()) -> Bool {
+        state.withLock { s in
+            if s.mainDifficultyUntil > now { return true }
+            if let mbps = s.estimatedMbps, mbps < constrainedMbpsThreshold { return true }
+            if let rtt = s.smoothedRTT, rtt >= constrainedRTTThreshold { return true }
+            return false
+        }
+    }
+
+    var isConstrained: Bool { isConstrained(now: CFAbsoluteTimeGetCurrent()) }
+
+    func canProbeMain(now: Double = CFAbsoluteTimeGetCurrent()) -> Bool {
+        state.withLock { s in
+            guard s.mainDifficultyUntil <= now else { return false }
+            if let mbps = s.estimatedMbps, mbps < 3.0 { return false }
+            return true
+        }
+    }
+
+    var estimatedMbps: Double? { state.withLock { $0.estimatedMbps } }
+    var smoothedRTT: Double? { state.withLock { $0.smoothedRTT } }
+}
 
 struct APIError: Error, Decodable {
     let code: String
@@ -136,6 +232,7 @@ struct API: Equatable {
     }
     func streamTask(
         _ req: URLRequest,
+        priority: Float = URLSessionTask.defaultPriority,
         onResponse: @escaping @Sendable (URLResponse) -> URLSession.ResponseDisposition,
         onData: @escaping @Sendable (Data) -> Void,
         onComplete: @escaping @Sendable ((any Error)?) -> Void
@@ -143,6 +240,7 @@ struct API: Equatable {
         var request = req
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let task = connection.dataTask(with: request)
+        task.priority = priority
         let delegate = transport?.delegate ?? Self.networkDelegate
         delegate.register(
             task,
@@ -151,8 +249,14 @@ struct API: Equatable {
     }
 
     @concurrent func data(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let started = CFAbsoluteTimeGetCurrent()
         let (data, response) = try await connection.data(for: req)
-        return (data, try Self.validate(response, data: data))
+        let elapsed = CFAbsoluteTimeGetCurrent() - started
+        let http = try Self.validate(response, data: data)
+        if data.count < 8_192 {
+            LinkQuality.shared.recordResponse(ttfb: elapsed)
+        }
+        return (data, http)
     }
     @concurrent func send<T: Decodable & Sendable>(_ route: Route<T>) async throws -> T {
         var req = try request(url(route.path, route.query), route.method)

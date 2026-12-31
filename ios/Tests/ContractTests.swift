@@ -853,3 +853,100 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(Frames.preloaded(token, id: "1") != nil)
     #expect(Frames.preloaded(token, id: "2") != nil)
 }
+
+@Test func linkQualityDetectsConstrainedLatencyThroughputAndMainCooldown() {
+    let quality = LinkQuality(constrainedRTTThreshold: 0.080, constrainedMbpsThreshold: 7.5, mainCooldownSeconds: 45)
+    let t0 = 1000.0
+    #expect(!quality.isConstrained(now: t0))
+    #expect(quality.canProbeMain(now: t0))
+
+    // Fast home LAN stays unconstrained.
+    quality.recordResponse(ttfb: 0.012, now: t0)
+    quality.recordThroughput(bytes: 200_000, elapsed: 0.020, now: t0) // 80 Mbit/s
+    #expect(!quality.isConstrained(now: t0))
+
+    // Slow 100 ms / 5 Mbit/s link marks constrained immediately on RTT/throughput.
+    let slow = LinkQuality(constrainedRTTThreshold: 0.080, constrainedMbpsThreshold: 7.5, mainCooldownSeconds: 45)
+    slow.recordResponse(ttfb: 0.110, now: t0)
+    #expect(slow.isConstrained(now: t0))
+    slow.recordThroughput(bytes: 100_000, elapsed: 0.160, now: t0) // 5.0 Mbit/s
+    #expect(slow.isConstrained(now: t0))
+    #expect(slow.canProbeMain(now: t0))
+
+    // Main-stream difficulty activates cooldown and pauses probes until it expires or resets.
+    slow.recordMainDifficulty(now: t0)
+    #expect(!slow.canProbeMain(now: t0 + 10))
+    #expect(slow.canProbeMain(now: t0 + 50))
+    slow.recordMainDifficulty(now: t0 + 50)
+    slow.recordMainHealthy()
+    #expect(slow.canProbeMain(now: t0 + 51))
+    slow.reset()
+    #expect(!slow.isConstrained(now: t0 + 51))
+}
+
+@MainActor @Test func streamPrioritySuspendsStripsAndCapsGlobalConcurrency() {
+    let priority = StreamPriority.shared
+    let savedQuality = LinkQuality.shared
+    priority.resetForTesting()
+    savedQuality.reset()
+    defer {
+        priority.resetForTesting()
+        savedQuality.reset()
+    }
+
+    var observed: [Bool] = []
+    let listener = UUID()
+    priority.registerListener(id: listener) { urgent in observed.append(urgent) }
+    defer { priority.removeListener(listener) }
+
+    #expect(!priority.videoUrgent)
+    #expect(priority.maxGlobalStripRequests == 3)
+
+    // Starting an urgent video pauses strip slots immediately.
+    let videoID = UUID()
+    priority.beginUrgentVideo(videoID, timeout: .seconds(5))
+    #expect(priority.videoUrgent)
+    #expect(!priority.canStartStrip())
+    #expect(!priority.acquireStripSlot())
+    #expect(observed == [true])
+
+    // Ending urgent video on an unconstrained link resumes immediately.
+    priority.endUrgentVideo(videoID, settle: true)
+    #expect(!priority.videoUrgent)
+    #expect(priority.canStartStrip())
+    #expect(observed == [true, false])
+
+    // On a constrained link, global strip concurrency caps at 1.
+    savedQuality.recordResponse(ttfb: 0.120)
+    #expect(priority.maxGlobalStripRequests == 1)
+    #expect(priority.acquireStripSlot())
+    #expect(!priority.acquireStripSlot())
+    priority.releaseStripSlot()
+    #expect(priority.canStartStrip())
+}
+
+@MainActor @Test func reviewDeckFallsBackToDiskStillAndClearsOnSignOut() async throws {
+    let token = "review-disk-\(UUID().uuidString)"
+    let dir = Frames.directory(token)
+    defer {
+        Frames.clearMemory(token)
+        try? FileManager.default.removeItem(at: dir)
+    }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let jpeg = try #require(
+        UIImage(cgImage: makeTestImage(width: 64, height: 36, shade: 180)).jpegData(compressionQuality: 0.8))
+    try jpeg.write(to: dir.appending(path: "0"))
+    // Memory cache is empty (wall never ran).
+    #expect(Frames.preloaded(token, id: "0") == nil)
+
+    let server = try #require(URL(string: "http://192.0.2.1:8799"))
+    let api = API(server: server, token: token)
+    let loaded = await Frames.cached(api, id: "0", width: 640)
+    #expect(loaded != nil)
+
+    let deck = ReviewDeck()
+    deck.api = api
+    #expect(deck.cachedStill("0") != nil)
+    deck.forget(token: token)
+    #expect(deck.cachedStill("0") == nil)
+}

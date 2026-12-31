@@ -66,6 +66,7 @@ struct JIrisApp: App {
                 }
             }
             .onChange(of: store.networkRevision) { _, _ in
+                LinkQuality.shared.reset()
                 if phase == .active { store.streams.reconnectAll() }
             }
             .task(id: connection) {
