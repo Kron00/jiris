@@ -168,6 +168,22 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.box.run("now").returncode, 0)
         self.assertEqual(self.box.version(), "0.3.0")
 
+    def test_the_login_screen_names_the_release_that_runs(self):
+        lib = self.box.root / "usr/local/lib/jiris/release"
+        lib.parent.mkdir(parents=True)
+        lib.write_bytes((SCRIPT.parents[1] / "lib/jiris/release").read_bytes())
+        lib.chmod(0o755)
+        issue = self.box.root / "etc/issue.d/jiris.issue"
+        issue.parent.mkdir(parents=True)
+        issue.write_text("  JIris\njiris old\n  jiris: ready: x\n")
+        self.box.release("0.2.0")
+        self.box.run("now")
+        self.assertEqual(issue.read_text(), "  JIris\njiris Alpha Release 0.2.0 (ccccccc)\n  jiris: ready: x\n")
+        self.box.works.discard("0.3.0")
+        self.box.release("0.3.0")
+        self.box.run("now")
+        self.assertIn("\njiris Alpha Release 0.2.0 (ccccccc)\n", issue.read_text())
+
     def test_a_wrong_signature_installs_nothing(self):
         other = self.box.key.with_name("other")
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", other], check=True)

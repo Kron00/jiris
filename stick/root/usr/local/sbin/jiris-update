@@ -116,6 +116,25 @@ def record(kind, **facts):
         file.write(json.dumps(line) + "\n")
 
 
+def facts(version):
+    """What the history says about a release."""
+    manifest = read_json(RELEASES / str(version) / "manifest.json", {})
+    return {"version": version, "commit": manifest.get("commit"), "stage": manifest.get("stage"),
+            "modified": bool(manifest.get("modified"))}
+
+
+def show_version():
+    """The login screen names the release. /usr/local/lib/jiris/console wrote it at first boot."""
+    issue = ROOT / "etc/issue.d/jiris.issue"
+    try:
+        name = subprocess.run([ROOT / "usr/local/lib/jiris/release", HISTORY], stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+        write_file(issue, re.sub(r"(?m)^jiris .*$", lambda _: f"jiris {name}", issue.read_text()).encode())
+    except (OSError, subprocess.CalledProcessError):
+        return  # only a text
+    if ROOT == Path("/"):
+        subprocess.run(["agetty", "--reload"], check=False, stderr=subprocess.DEVNULL)
+
+
 def running():
     """The version that `current` points to, or None on a new PC."""
     try:
@@ -330,7 +349,8 @@ def undo(pending, why):
     restart()
     bad = {**state().get("bad", {}), pending["to"]: why}
     save(pending=None, bad=bad)
-    record("rolled-back", version=pending["from"], tried=pending["to"], why=why)
+    record("rolled-back", **facts(pending["from"]), tried=pending["to"], why=why)
+    show_version()
 
 
 def switch(manifest):
@@ -354,14 +374,16 @@ def switch(manifest):
     if not works:
         undo(pending, why)
         return False
-    finish(pending, manifest, kept)
+    finish(pending, kept)
     return True
 
 
-def finish(pending, manifest, kept):
+def finish(pending, kept):
     save(pending=None, previous=pending["from"], updated=time.time())
-    record("updated", version=pending["to"], commit=manifest.get("commit"), stage=manifest.get("stage"),
-           modified=bool(kept or manifest.get("modified")), **{"from": pending["from"], "kept": kept})
+    about = facts(pending["to"])
+    about["modified"] = about["modified"] or bool(kept)
+    record("updated", **about, **{"from": pending["from"], "kept": kept})
+    show_version()
     keep = {pending["to"], pending["from"]}
     for folder in RELEASES.iterdir():
         if folder.name not in keep:
@@ -391,6 +413,7 @@ def install_newest(release):
     if release["version"] in state().get("bad", {}):
         say(f"{release['version']} did not work here before. Waiting for the release after it")
         return False
+    APP.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=APP, prefix=".download.") as folder:
         manifest = unpack(download(release, Path(folder)))
     if manifest["version"] != release["version"]:
@@ -438,7 +461,8 @@ def rollback():
     point_to(previous)
     restart()
     save(pending=None, previous=None, bad={**state().get("bad", {}), old: "the owner went back"})
-    record("rolled-back", version=previous, tried=old, why="the owner went back")
+    record("rolled-back", **facts(previous), tried=old, why="the owner went back")
+    show_version()
     say(f"back on {previous}")
 
 
@@ -453,7 +477,7 @@ def recover():
     if running() == pending["to"]:
         works, why = healthy(pending["to"])
         if works:
-            finish(pending, read_json(RELEASES / pending["to"] / "manifest.json", {}), [])
+            finish(pending, [])
             return
     else:
         why = "the power went off"

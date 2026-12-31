@@ -65,7 +65,7 @@ storage() {
   id jiris &>/dev/null || useradd --system --home-dir /srv/jiris --no-create-home --shell /usr/sbin/nologin jiris
   install -d -m 755 /srv/jiris
   for name in data recordings; do
-    [[ $(blkid -s TYPE -o value "/dev/$vg/$name") == xfs ]] || mkfs.xfs -L "jiris-$name" "/dev/$vg/$name"
+    [[ $(blkid -s TYPE -o value "/dev/$vg/$name") == xfs ]] || mkfs.xfs -L "$name" "/dev/$vg/$name" # a label has at most 12 letters
     mount_storage "/dev/$vg/$name" "/srv/jiris/$name"
     install -d -m 750 -o jiris -g jiris "/srv/jiris/$name"
   done

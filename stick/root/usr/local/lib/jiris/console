@@ -2,7 +2,7 @@
 # Writes the login screen of this PC: console STATUS [FINISHED STEP]...
 #
 # Two lines are for programs too, so they have no color codes: `jiris <release>` at the
-# first column (the jiris command changes it after an update), and `  jiris: STATUS`
+# first column (jiris-update changes it after an update), and `  jiris: STATUS`
 # (tests/vm-install.sh waits for it). No other line may start with `jiris `.
 # Not in /etc/issue: that is a config file of Ubuntu's base-files, and when we change it, the
 # next version of it stops apt with a question. The login screen shows both, ours last.

@@ -279,6 +279,12 @@ make_data_volumes
         self.assertEqual(self.allocate(192, existing="data"), [self.RECORDINGS])
         self.assertEqual(self.allocate(0, existing="data recordings"), [])
 
+    def test_the_names_of_the_volumes_fit_into_an_xfs_label(self):
+        text = (STICK / "root/usr/local/lib/jiris/storage.sh").read_text()
+        names = re.search(r"for name in ([a-z ]+); do", text)[1].split()
+        self.assertIn('mkfs.xfs -L "$name" ', text)
+        self.assertLessEqual(max(map(len, names)), 12)
+
     def test_swap_is_at_most_an_eighth_of_the_disk_and_a_file_where_the_system_has_room(self):
         script = r"""
 . "$1"
