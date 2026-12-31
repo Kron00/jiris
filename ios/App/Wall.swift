@@ -376,8 +376,8 @@ struct CameraView: View {
                 if current.status.state != "disabled" {
                     let sub = store.streams.acquire(api: store.api, camera: id, main: false, lease: subLease)
                     subStream = sub
-                    let main = store.streams.acquire(api: store.api, camera: id, main: true, lease: mainLease)
-                    main.muted = muted
+                    let main = store.streams.acquire(
+                        api: store.api, camera: id, main: true, lease: mainLease, muted: muted)
                     main.preparePictureInPicture()
                     mainStream = main
                     if main.hasPicture {

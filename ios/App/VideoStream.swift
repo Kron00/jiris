@@ -1707,6 +1707,9 @@ private final class StreamWorker: @unchecked Sendable {
     /// Live. main: the large picture, else the small one.
     func live(_ api: API, camera: String, main: Bool) {
         activeLiveKey = (camera, main)
+        if state == .idle || state == .ended || state == .offline {
+            state = .connecting
+        }
         let audio = main && !muted
         worker.start(.live(api: api, camera: camera, main: main, audio: audio), muted: muted)
     }
@@ -1714,6 +1717,7 @@ private final class StreamWorker: @unchecked Sendable {
     /// A recording from a moment on. The picture that is there stays until the new one is ready.
     func play(_ api: API, camera: String, from: Date, speed: Double = 1) {
         activeLiveKey = nil
+        state = .connecting
         let audio = !muted && abs(speed - 1.0) < 0.01
         worker.start(.recording(api: api, camera: camera, from: from, speed: speed, audio: audio), muted: muted)
     }
@@ -1721,6 +1725,7 @@ private final class StreamWorker: @unchecked Sendable {
     /// The sharp picture of a moment in the recordings, without playing.
     func still(_ api: API, camera: String, at: Date) {
         activeLiveKey = nil
+        state = .connecting
         worker.start(.still(api: api, camera: camera, at: at), muted: true)
     }
 
@@ -1869,7 +1874,7 @@ struct StreamKey: Hashable, Sendable {
     }
 
     @discardableResult
-    func acquire(api: API, camera: String, main: Bool, lease: UUID) -> VideoStream {
+    func acquire(api: API, camera: String, main: Bool, lease: UUID, muted: Bool = true) -> VideoStream {
         let key = StreamKey(camera: camera, main: main)
         if let entry = entries[key] {
             entry.graceTask?.cancel()
@@ -1879,6 +1884,9 @@ struct StreamKey: Hashable, Sendable {
                 entry.prewarmLease = nil
             }
             entry.leases.insert(lease)
+            if main && entry.stream.muted != muted {
+                entry.stream.muted = muted
+            }
             if entry.api != api {
                 entry.api = api
                 entry.stream.switchAPI(api)
@@ -1888,6 +1896,7 @@ struct StreamKey: Hashable, Sendable {
             return entry.stream
         }
         let stream = VideoStream()
+        if main { stream.muted = muted }
         let entry = Entry(stream: stream, api: api)
         entry.leases.insert(lease)
         entries[key] = entry
