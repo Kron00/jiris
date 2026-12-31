@@ -58,7 +58,12 @@ type Writer struct {
 	partKey bool
 	number  uint32
 	base    map[int]int64 // the DTS of each track at the start of the file
+	opened  time.Time     // when the first picture of the file came
+	after   time.Time     // the end of the file before, when this one goes on without a break
 }
+
+// late is how much later or earlier than expected a picture can come from a slow network.
+const late = 2 * time.Second
 
 type pendingTrack struct {
 	track   *media.Track
@@ -124,7 +129,7 @@ func (w *Writer) add(f *media.Frame) error {
 	}
 	if _, ok := w.base[f.Track.ID]; !ok {
 		// Audio starts a bit after the picture that opened the file.
-		w.base[f.Track.ID] = f.DTS - int64(f.Time.Sub(w.seg.Start).Seconds()*float64(f.Track.ClockRate))
+		w.base[f.Track.ID] = f.DTS - int64(f.Time.Sub(w.opened).Seconds()*float64(f.Track.ClockRate))
 	}
 	if p.last != nil {
 		if f.DTS <= p.last.DTS {
@@ -164,6 +169,13 @@ func (p *pendingTrack) push(duration int64) error {
 
 func (w *Writer) open(f *media.Frame) error {
 	start := f.Time.UTC()
+	// The network delays pictures now and then. That must not look like a gap in the recording, so a file
+	// starts where the one before ended. It takes over an eighth of the difference, because the clock of
+	// a camera runs a bit faster or slower than ours.
+	if off := start.Sub(w.after); off.Abs() < late {
+		start = w.after.Add(off / 8)
+	}
+	w.after, w.opened = time.Time{}, f.Time
 	name := filepath.Join(w.CameraID, start.Format("2006-01-02"), start.Format("15"), start.Format("04-05.000")+".mp4")
 	path := filepath.Join(w.Folder, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
@@ -252,6 +264,9 @@ func (w *Writer) finish(next *media.Frame) error {
 	err := w.flush(next)
 	err = errors.Join(err, w.file.Close())
 	w.file = nil
+	if next != nil {
+		w.after = w.seg.End
+	}
 	if len(w.seg.Parts) > 0 && w.Done != nil {
 		w.Done(w.seg)
 	}
