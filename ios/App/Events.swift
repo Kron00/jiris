@@ -24,7 +24,19 @@ struct EventsView: View {
     @State private var next: String?
     @State private var filtering = false
     @State private var loaded = false
+    @State private var failure: String?
     @Environment(\.dynamicTypeSize) var type
+    @Environment(\.horizontalSizeClass) var width
+
+    func time(_ event: Event) -> some View {
+        Text(
+            event.startedAt,
+            format: Calendar.current.isDateInToday(event.startedAt)
+                ? .dateTime.hour().minute() : .dateTime.month(.abbreviated).day().hour().minute()
+        )
+        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -32,36 +44,58 @@ struct EventsView: View {
                     Button {
                         store.selectedEvent = event
                     } label: {
+                        let wide = width == .regular
                         let layout =
                             type.isAccessibilitySize
-                            ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 14))
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                            : AnyLayout(HStackLayout(spacing: 14))
                         layout {
-                            Thumbnail(path: "events/\(event.id)/thumbnail").frame(
-                                width: type.isAccessibilitySize ? nil : 116
-                            ).clipShape(.rect(cornerRadius: 10))
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(L.label(event.label)).font(.headline)
-                                    if event.starred == true {
-                                        Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel(
-                                            L.starred)
+                            Thumbnail(path: "events/\(event.id)/thumbnail")
+                                .frame(width: type.isAccessibilitySize ? nil : wide ? 190 : 148)
+                                .clipShape(.rect(cornerRadius: Iris.radius))
+                            VStack(alignment: .leading, spacing: 6) {
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(alignment: .firstTextBaseline) {
+                                        Text(L.label(event.label)).font(.headline).fixedSize()
+                                        Spacer(minLength: 4)
+                                        time(event).fixedSize()
                                     }
-                                    if event.reviewed != true {
-                                        Circle().fill(.teal).frame(width: 7, height: 7).accessibilityLabel(
-                                            L.unreviewed)
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(L.label(event.label)).font(.headline)
+                                        time(event)
                                     }
                                 }
-                                Text(store.camera(event.cameraId)?.title ?? event.cameraId).font(.subheadline)
-                                Text(event.startedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
-                                    .font(.caption).foregroundStyle(.secondary)
+                                HStack(spacing: 6) {
+                                    Text(store.camera(event.cameraId)?.title ?? event.cameraId)
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                    Spacer(minLength: 0)
+                                    if event.starred == true {
+                                        Image(systemName: "star.fill").foregroundStyle(Iris.accent).font(.caption)
+                                            .accessibilityLabel(L.starred)
+                                    }
+                                    if event.reviewed != true {
+                                        Circle().fill(Iris.orange).frame(width: 8, height: 8)
+                                            .accessibilityLabel(L.unreviewed)
+                                    }
+                                }
                             }
-                        }.padding(.vertical, 4)
+                        }.contentShape(.rect)
                     }.buttonStyle(.plain).accessibilityIdentifier("event." + event.id)
+                        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 18))
                 }
                 if let next { Button(L.more) { Task { await load(cursor: next) } } }
             }
-            .listStyle(.plain).navigationTitle(L.events)
-            .overlay { if loaded && rows.isEmpty { ContentUnavailableView(L.noEvents, systemImage: "bell") } }
+            .listStyle(.plain).irisList().irisTitle(L.events)
+            .overlay {
+                if rows.isEmpty {
+                    if loaded {
+                        EmptyScene(title: L.noEvents, symbol: "bell")
+                    } else {
+                        LoadingScene(failure: failure)
+                    }
+                }
+            }
             .toolbar {
                 Button(
                     L.filters,
@@ -80,11 +114,11 @@ struct EventsView: View {
                             Text(L.all).tag("")
                             ForEach(L.labels, id: \.self) { Text(L.label($0)).tag($0) }
                         }
-                        TextField(L.zone, text: $filter.zone)
+                        TextField(iris: L.zone, text: $filter.zone)
                         Toggle(L.starred, isOn: $filter.starred)
                         Toggle(L.unreviewed, isOn: $filter.unreviewed)
                         Button(L.reset) { filter = EventFilter() }
-                    }.navigationTitle(L.filters).toolbar { Button(L.done) { filtering = false } }
+                    }.irisList().navigationTitle(L.filters).toolbar { Button(L.done) { filtering = false } }
                 }.presentationDetents([.medium, .large])
             }
             .task(id: filter.query + [.init(name: "revision", value: String(store.revision))]) { await load() }
@@ -92,6 +126,10 @@ struct EventsView: View {
         }
     }
     func load(cursor: String? = nil) async {
+        if rows.isEmpty {
+            loaded = false
+            failure = nil
+        }
         await store.perform {
             var query = filter.query
             if let cursor { query.append(.init(name: "cursor", value: cursor)) }
@@ -101,6 +139,7 @@ struct EventsView: View {
             loaded = true
             next = page.next
         }
+        if !loaded && !Task.isCancelled { failure = store.notice }
     }
 }
 struct Thumbnail: View {
@@ -138,6 +177,7 @@ struct EventView: View {
     @Environment(Store.self) var store
     @Environment(\.dismiss) var dismiss
     @State var event: Event
+    @Environment(\.dynamicTypeSize) var type
     @State private var export = false
     @State private var draft: String?
     @FocusState private var editingNote: Bool
@@ -154,20 +194,25 @@ struct EventView: View {
                     } else {
                         Thumbnail(path: "events/\(event.id)/thumbnail")
                     }
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(store.camera(event.cameraId)?.title ?? event.cameraId).font(.title2.bold())
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(store.camera(event.cameraId)?.title ?? event.cameraId).font(.title.bold())
                         Text(event.startedAt, format: .dateTime.day().month().year().hour().minute().second())
-                            .foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(.secondary)
                         if let zones = event.zones { Text(zones.joined(separator: ", ")) }
                         TextField(
                             L.eventNote,
                             text: Binding(
                                 get: { draft ?? event.note ?? "" }, set: { draft = $0 }
-                            ), axis: .vertical
+                            ), prompt: Iris.prompt(L.eventNote), axis: .vertical
                         )
-                        .lineLimit(1...6).textFieldStyle(.roundedBorder)
+                        .lineLimit(1...6).padding(16)
+                        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: Iris.radius))
                         .focused($editingNote).accessibilityIdentifier("event.note")
-                        Group {
+                        let actions =
+                            type.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading))
+                            : AnyLayout(HStackLayout(spacing: 12))
+                        actions {
                             Button(
                                 event.starred == true ? L.unstar : L.star,
                                 systemImage: event.starred == true ? "star.fill" : "star"
@@ -178,9 +223,10 @@ struct EventView: View {
                                 systemImage: event.reviewed == true ? "checkmark.circle.fill" : "checkmark.circle"
                             ) { edit(EventEdit(reviewed: event.reviewed != true)) }.accessibilityIdentifier(
                                 "event.review")
-                        }
+                        }.controlSize(.large).buttonStyle(.bordered)
                         if event.hasRecording != false {
                             Button(L.export, systemImage: "square.and.arrow.up") { export = true }
+                                .buttonStyle(PrimaryAction(forward: false))
                         }
                         if store.controls {
                             Button(L.deleteEvent, role: .destructive) { confirmDelete = true }
@@ -197,11 +243,12 @@ struct EventView: View {
                                     }
                                 }
                         }
-                    }.padding(.horizontal).buttonStyle(.bordered)
+                    }.padding(.horizontal, 20).padding(.vertical, 8)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(L.label(event.label))
+            .background(Iris.canvas)
+            .navigationTitle(L.label(event.label)).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let draft, draft != (event.note ?? "") {
                     Button(L.save) {
