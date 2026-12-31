@@ -45,6 +45,7 @@ PCs that do not have it yet on the release before.
 - **Not** disks, users, the kernel choice, and what only first boot does.
 
 The health check asks only the recorder. A detector that does not start does not undo an update.
+A recorder that was not healthy before the update, such as with a broken disk, only has to answer after it.
 
 The recorder's user owns `/srv/jiris/data`, and somebody who breaks into it can put anything there. So
 **nothing that runs as root may write below it or trust a path in it.** `jiris-update` makes its copy of
