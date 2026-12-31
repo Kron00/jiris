@@ -1,7 +1,7 @@
 [Unit]
 Description=Cloudflare tunnel to the JIris API
-After=jirisd.service network-online.target
-Wants=network-online.target
+After=jirisd.service jiris-cloudflared.service network-online.target
+Wants=jiris-cloudflared.service network-online.target
 # jiris-apply writes the token when the owner turns on access from outside. Without it, nothing
 # of this PC can be reached from the internet.
 ConditionPathExists=/etc/jiris/tunnel-token

@@ -37,6 +37,8 @@ change this repo.
 
 ## Never
 
+- **Never run `bin/publish` without `--dry-run` before the owner says yes.** Every PC installs that release
+  by itself. Never copy a release key anywhere, and never sign anything else with it.
 - **This repo is public.** Never commit camera addresses or passwords, tailnet names, IP addresses,
   Tailscale keys, Wi-Fi passwords, footage, or details about the owner's homes and PCs. Use
   `192.0.2.x`, `example.com` and made-up names in tests and docs. `tests/private-check.sh` finds
@@ -75,7 +77,7 @@ change this repo.
 | Folder | What it is |
 |---|---|
 | `stick/` | Builds the installer. `stick/root/` is copied to `/` on the PC |
-| `bin/` | Release and support tools |
+| `bin/` | Checks and releases. `docs/releases.md` says how to make a release, and what to do when a key is lost |
 | `api/` | `openapi.yaml`, the contract that everything uses. Change it first, then the code |
 | `cmd/`, `internal/` | The recorder, `jirisd`, in Go |
 | `detector/` | `jiris-detect`, which finds objects in pictures on a Coral, a graphics chip or the CPU, in Python |
@@ -89,14 +91,12 @@ you finish a part. Add new top-level folders to the table above.
 ## Check your change
 
 ```sh
-python3 -m unittest discover tests
-go vet ./... && go test -race ./...
-git grep -lIE '^(#!.*(/|[[:space:]])(ba|da)?sh([[:space:]]|$)|# shellcheck shell=)' | xargs shellcheck --severity=warning --exclude=SC2010
-tests/private-check.sh
+bin/check            # all. GitHub runs the same
+bin/check python     # one of: python, vet, go, shell, private, leaks
 ```
 
 `tests/vm-install.sh` installs the whole system in a VM. Run it when you change the installer or
-first boot. It needs about 30 GB of disk and most of the RAM of a 16 GB PC, so check
+first boot. It needs about 30 GB of disk and 6 GB of RAM, so check
 `free -h` first. A passing unit test does not prove that a stick works.
 
 ## Pull requests

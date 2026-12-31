@@ -1,5 +1,5 @@
 [Unit]
-Description=jiris: join the tailnet with the stick's key, retrying until it works
+Description=JIris: join the tailnet with the stick's key, retrying until it works
 Wants=network-online.target
 After=network-online.target tailscaled.service
 ConditionPathExists=/etc/jiris/tailscale-authkey

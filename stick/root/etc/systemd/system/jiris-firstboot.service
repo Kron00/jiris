@@ -1,11 +1,9 @@
 [Unit]
-Description=jiris first boot: name, Tailscale, dev tools
+Description=JIris first boot: disks, name, Tailscale, recorder
 Wants=network-online.target
 # cloud-config sets the installer's password; first boot locks it after that.
 After=network-online.target cloud-config.service
 ConditionPathExists=!/var/lib/jiris/done
-# Builds from before 0.0.1 used this name. An update must not set up their PC again.
-ConditionPathExists=!/var/lib/t3box/done
 StartLimitIntervalSec=0
 
 [Service]

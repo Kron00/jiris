@@ -7,8 +7,8 @@ StartLimitIntervalSec=0
 
 [Service]
 User=jiris
-# Graphics chips and USB accelerators.
-SupplementaryGroups=render video plugdev
+# ffmpeg uses graphics chips, so no PrivateDevices here. Only jiris-detect.service has a Coral.
+SupplementaryGroups=render video
 ExecStart=/opt/jiris/current/bin/jirisd
 Environment=JIRIS_DATA=/srv/jiris/data JIRIS_RECORDINGS=/srv/jiris/recordings
 # cloudflared (jiris-tunnel.service) brings the phones that are not at home to this socket.
@@ -27,6 +27,25 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 ReadWritePaths=/srv/jiris
+# It answers strangers when the tunnel is on. No MemoryDenyWriteExecute: drivers of graphics
+# chips make code while they run.
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+# netlink: the list of network cards, and the news of the graphics drivers.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

@@ -1,9 +1,0 @@
-[Unit]
-Description=Watch the settings that need root
-
-[Path]
-PathChanged=/srv/jiris/data/system.json
-PathChanged=/srv/jiris/data/update-request
-
-[Install]
-WantedBy=multi-user.target

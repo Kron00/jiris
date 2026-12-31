@@ -1,6 +1,7 @@
 #!/usr/sbin/nft -f
 # The jiris firewall. A new connection from the internet reaches only the ports in
 # public_tcp and public_udp. Private networks and the tailnet reach every port.
+# Phones that are not at home come through jiris-tunnel.service, which needs no open port.
 # Replies always pass.
 #
 # To open a port to the internet, add it to a set below, then run:
@@ -10,8 +11,9 @@
 # ufw stays off. It does not cover the ports that Docker publishes.
 destroy table inet jiris
 table inet jiris {
-  set public_tcp { type inet_service; flags interval; elements = { 22 } }     # SSH, keys only
-  set public_udp { type inet_service; flags interval; elements = { 41641 } }  # Tailscale
+  # Empty, so nothing. To open a port, write for example: flags interval; elements = { 22 }
+  set public_tcp { type inet_service; flags interval; }
+  set public_udp { type inet_service; flags interval; elements = { 41641 } }  # Tailscale. It does not answer strangers
   # If devices on your own network have public addresses, add that network here.
   set private4 { type ipv4_addr; flags interval; elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } }
   set private6 { type ipv6_addr; flags interval; elements = { fc00::/7 } }

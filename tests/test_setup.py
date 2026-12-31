@@ -1,5 +1,4 @@
 """Run setup scripts with simulated disks, network and services."""
-import json
 import os
 import re
 import shlex
@@ -334,12 +333,12 @@ class ConfigTests(unittest.TestCase):
         script, stop, _ = (STICK / "build.sh").read_text().partition("\nfetch_iso\n")
         self.assertTrue(stop)
         script += '\nprintf "%s\\n" "$WIFI_SSID" "$user" "$JIRIS_NAME"'
-        name = """Joe's "PC" #1"""
         with tempfile.TemporaryDirectory() as tmp:
+            name = """Joe's "PC" #1"""
             # With `bash -c`, the script takes the current folder for stick/.
-            for name in ("bin", "docs", "README.md", "UPDATING.md"):
-                Path(tmp, name).symlink_to(STICK.parent / name)
-            Path(tmp, "VERSION").write_text(f"version=0.0.1\nstage=alpha\ncommit={'a' * 40}\n")
+            Path(tmp, "VERSION").write_text("version=0.0.1\nstage=alpha\n")
+            for command in (["init", "-q"], ["-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-q", "--allow-empty", "-m", "one"]):
+                subprocess.run(["git", "-C", tmp, *command], check=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull})
             stick = Path(tmp, "stick")
             stick.mkdir()
             Path(stick, "build.env").write_text(
@@ -381,18 +380,19 @@ class ConfigTests(unittest.TestCase):
 
 
 class SecretTests(unittest.TestCase):
-    def test_a_mistyped_account_email_is_not_saved(self):
-        # Whoever owns the address can control the PC.
-        good = "sam@example.com"
-        for typed, saved in ((f"{good}\n{good}\n", good), (f"{good}\nsma@example.com\n", None),
-                             ("sam\nsam\n", None), ("\n\n", None)):
+    def test_a_secret_goes_into_a_private_file_and_nowhere_else(self):
+        for typed, saved in (("a b $c\n", "a b $c"), ("\n", None)):
             with self.subTest(typed=typed), tempfile.TemporaryDirectory() as tmp:
-                result = subprocess.run(["bash", str(STICK / "secret.sh"), "t3-email"], input=typed, text=True,
+                old = Path(tmp, ".config/jiris/secrets/tunnel")
+                old.parent.mkdir(parents=True)
+                old.write_text("old")
+                result = subprocess.run(["bash", str(STICK / "secret.sh"), "tunnel"], input=typed, text=True,
                                         capture_output=True, env={"PATH": "/usr/bin:/bin", "HOME": tmp})
-                file = Path(tmp, ".config/jiris/secrets/t3-email")
-                self.assertEqual(file.read_text() if file.exists() else None, saved)
+                self.assertEqual(old.read_text() if old.exists() else None, saved)
                 self.assertEqual(result.returncode == 0, saved is not None)
-                self.assertNotIn("example.com", result.stdout + result.stderr)
+                self.assertNotIn("$c", result.stdout + result.stderr)
+                if saved:
+                    self.assertEqual(old.stat().st_mode & 0o777, 0o600)
 
 
 class WaitTests(unittest.TestCase):
@@ -440,7 +440,7 @@ sed 1d "answer$n"
     def test_it_says_when_something_is_missing(self):
         for step, code in (("ready: ssh sam@box (no Tailscale key on the stick: local network only)", 0),
                            ("ready: ssh sam@box (Tailscale not joined: invalid key)", 2), ("", 2),
-                           ("dev tools incomplete (see tools.log): ssh sam@box", 2), ("installing Codex", 2)):
+                           ("incomplete, app failed (see app.log): ssh sam@box", 2), ("installing packages", 2)):
             with self.subTest(step=step):
                 answer = f"192.0.2.5\nbuild-1\nbox\n{step}\nrestarted\n"
                 result = self.wait(answer)
@@ -520,260 +520,5 @@ sed 1d "answer$n"
                 self.assertNotIn("192.0.2.5", result.stdout)
 
 
-class DesktopTests(unittest.TestCase):
-    def test_failed_screen_probe_never_permits_restart(self):
-        # Stop at the first file transfer. Only run the remote idle check.
-        mocks = r"""
-ssh() {
-    case "${!#}" in
-        hostname) echo box ;;
-        *jiris-space\ list*) bash -c "${!#}" ;;
-        *) echo "started update"; return 1 ;;
-    esac
-}
-systemctl() { if [[ $screens == fresh ]]; then echo inactive; else echo active; fi; }
-jiris-space() {
-    case "$screens" in
-        live) echo "1 :101" ;;
-        unknown) return 1 ;;
-    esac
-}
-export -f systemctl jiris-space
-tar() { :; }
-"""
-        script = mocks + (STICK / "desktop.sh").read_text()
-        for screens in ("fresh", "idle", "live", "unknown"):
-            with self.subTest(screens=screens):
-                result = subprocess.run(["bash", "-c", script, "desktop", "box"],
-                                        env={"screens": screens}, text=True, capture_output=True)
-                self.assertEqual("started update" in result.stdout, screens in ("fresh", "idle"), result.stderr)
-
-    def test_the_main_screen_does_not_replace_a_forward_of_the_user(self):
-        share = (STICK / "desktop.sh").read_text().split("restart jiris-wm jiris-panel jiris-spaced'\n", 1)[1] \
-            .split("\n# Re-added every run", 1)[0]
-        mocks = """
-r() { bash -c "$1"; }
-tailscale() { if [[ $* == "serve status --json" ]]; then echo "$forwards"; else echo "$*" >&2; fi; }
-export -f tailscale
-"""
-        for forward, command, message in ((None, "serve --bg --tcp 5999 tcp://localhost:5999\n", ""),
-                                          ("localhost:5999", "", ""),
-                                          ("localhost:8080", "", "VNC not shared: this box already forwards port 5999")):
-            other = {"TCPForward": "localhost:5999"}  # the main screen on another port
-            forwards = {"TCP": {"5914": other, "5999": {"TCPForward": forward}, "6000": other}} if forward else {}
-            with self.subTest(forward=forward):
-                result = subprocess.run(["bash", "-c", mocks + share], text=True, capture_output=True, check=True,
-                                        env={"forwards": json.dumps(forwards, indent=2), "PATH": os.environ["PATH"]})
-                self.assertEqual(result.stderr, command)
-                self.assertTrue(result.stdout.startswith(message) and bool(result.stdout) == bool(message), result.stdout)
-
-    @unittest.skipIf(sys.version_info < (3, 11), "needs tomllib, which the PC has")
-    def test_codex_keeps_one_desktop_table(self):
-        import tomllib
-        writer = (STICK / "desktop.sh").read_text().split("r 'python3 -' <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
-        old, new = 'command = "/opt/jiris/desktop-mcp/bin/python"\n', 'command = "/usr/bin/python3"\n'
-        key = 'default_tools_approval_mode = "approve"'
-        for header in ("", "[mcp_servers.desktop]\n", "[mcp_servers.desktop] # desktop\n", "  [mcp_servers.desktop]\n",
-                       '[mcp_servers.desktop] # was command = "/opt/jiris/desktop-mcp/bin/python"\n',
-                       '[mcp_servers."desktop"]\n', "[mcp_servers . desktop]\n", """ [ "mcp_servers"\t.'desktop' ] # desktop\n"""):
-            with self.subTest(header=header), tempfile.TemporaryDirectory() as home:
-                config = Path(home) / ".codex/config.toml"
-                config.parent.mkdir()
-                config.write_text(header and header + "  " + old)
-                for _ in range(2):
-                    subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
-                text = config.read_text()
-                self.assertEqual(text.count("[mcp_servers.desktop]"), 1, text)
-                self.assertEqual(text.count(key), 1, text)
-                self.assertIn(header.partition("#")[2], text)
-                self.assertIn(("\n  " if header else "\n") + new, text)
-                self.assertEqual(tomllib.loads(text)["mcp_servers"]["desktop"]["command"], "/usr/bin/python3")
-                # The setting of another server does not count.
-                config.write_text(f"[mcp_servers.desktop]\n  [mcp_servers.x]\n  {key}\n")
-                subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
-                self.assertEqual(config.read_text().count(key), 2)
-        # Only the desktop server gets the setting, also after a comment with its name, and at the end of the file.
-        for text in (f'[mcp_servers.x]\n{key.replace("approve", "ask")}\n# [mcp_servers.desktop]\n[mcp_servers."desktop"]\ncommand = "y"\n',
-                     '[mcp_servers.x]\n# [mcp_servers.desktop]\n', 'model = "m"\n[mcp_servers.desktop.env]\nA = "1"\n[mcp_servers.desktop]'):
-            with self.subTest(text=text), tempfile.TemporaryDirectory() as home:
-                config = Path(home) / ".codex/config.toml"
-                config.parent.mkdir()
-                config.write_text(text)
-                subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, check=True)
-                before, after = tomllib.loads(text), tomllib.loads(config.read_text())
-                self.assertEqual(after["mcp_servers"].pop("desktop")["default_tools_approval_mode"], "approve")
-                before["mcp_servers"].pop("desktop", None)
-                self.assertEqual(after, before)
-        # Codex could not read these after the change, so they stay as they are.
-        for text in ('[mcp_servers]\ndesktop = { command = "x" }\n', '[mcp_servers.desktop]\n[mcp_servers."desktop"]\n',
-                     'instructions = """\n[mcp_servers.desktop]\n"""\n',
-                     'instructions = """\n[mcp_servers.desktop]\n"""\n[mcp_servers.desktop]\ncommand = "x"\n',
-                     'instructions = """\n[mcp_servers."desktop"]\n"""\n[mcp_servers.desktop]\n' + key + "\n"):
-            with self.subTest(text=text), tempfile.TemporaryDirectory() as home:
-                config = Path(home) / ".codex/config.toml"
-                config.parent.mkdir()
-                config.write_text(text)
-                self.assertNotEqual(subprocess.run([sys.executable, "-c", writer], env={"HOME": home}, capture_output=True).returncode, 0)
-                self.assertEqual(config.read_text(), text)
-
-    def test_desktop_restores_the_main_screen_after_each_viewer_resize(self):
-        setup = re.search(r"r '(systemctl --user daemon-reload[^']+)'", (STICK / "desktop.sh").read_text())[1]
-        # As Xvnc does after a viewer changed the size: the name 1440x900 is in use, but not on VNC-0.
-        # A mode of our own stays, and a second --addmode works.
-        mocks = r"""
-systemctl() { if [[ $2 == restart ]]; then echo restarted; fi; }
-xdpyinfo() { echo "  dimensions:    $size pixels (264x174 millimeters)"; }
-xrandr() {
-    case "$1" in
-        --newmode) [[ $2 != 1440x900 && $2 != "$ours" ]] && ours=$2 ;;
-        --addmode) [[ $2 == VNC-0 && $3 == "$ours" ]] ;;
-        --output) [[ $2 == VNC-0 && $4 == "$ours" ]] && echo restored ;;
-    esac
-}
-"""
-        for size, output in (("1000x660", ["restored", "restarted"] * 2), ("1440x900", ["restarted"] * 2)):
-            with self.subTest(size=size):
-                result = subprocess.run(["bash", "-c", mocks + setup + " &&\n" + setup], env={"size": size},
-                                        text=True, capture_output=True)
-                self.assertEqual((result.returncode, result.stdout.splitlines()), (0, output), result.stderr)
-
-
-class GitHubSetupTests(unittest.TestCase):
-    def test_final_checks_fail_without_a_login_or_the_authentication_message(self):
-        # Run the final remote command with simulated replies from GitHub.
-        mocks = r"""
-gh() { :; }
-ssh() {
-    case "${!#}" in
-        hostname) echo box ;;
-        *known_hosts*) cat >/dev/null ;;
-        *"gh api user"*) bash -c '
-            gh() { [[ $gh_code == 0 ]] && echo octocat || { echo "gh: Bad credentials (HTTP 401)" >&2; return 1; }; }
-            git() { :; }
-            ssh() { echo "$ssh_reply" >&2; return "$ssh_code"; }
-        '"${!#}" ;;
-    esac
-}
-"""
-        script = mocks + (STICK / "github.sh").read_text()
-        greeting = "Hi octocat! You've successfully authenticated, but GitHub does not provide shell access."
-        for gh_code, ssh_code, ssh_reply, error in ((0, 1, greeting, None),
-                                                    (0, 255, "Permission denied (publickey).", "Permission denied (publickey)."),
-                                                    (1, 1, greeting, "gh: Bad credentials (HTTP 401)")):
-            with self.subTest(gh_code=gh_code, ssh_code=ssh_code):
-                env = {"GIT_NAME": "Tester", "GIT_EMAIL": "tester@example.org", "gh_code": str(gh_code),
-                       "ssh_reply": ssh_reply, "ssh_code": str(ssh_code)}
-                result = subprocess.run(["bash", "-c", script, "github", "box"], env=env, text=True, capture_output=True)
-                if error:
-                    self.assertNotEqual(result.returncode, 0, result.stdout)
-                    self.assertIn(error, result.stderr)
-                else:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn("successfully authenticated", result.stdout)
-
-    def test_existing_signing_key_is_not_readded_under_pipefail(self):
-        # When `gh api user/ssh_signing_keys` emits more than a pipe buffer, `grep -qF`
-        # closes the pipe after matching the first line and `gh` exits with SIGPIPE (141).
-        # Under `set -o pipefail`, piping directly to `grep -qF` would treat that as a miss.
-        with tempfile.TemporaryDirectory() as tmp:
-            bin_dir = Path(tmp, "bin")
-            bin_dir.mkdir()
-            added = Path(tmp, "added")
-            key_body = "AAAAC3NzaC1lZDI1NTE5AAAAITestSigningKeyBody"
-            (bin_dir / "ssh").write_text(
-                "#!/usr/bin/env bash\n"
-                'cmd=${!#}\n'
-                'case "$cmd" in\n'
-                '  hostname) echo box ;;\n'
-                '  *known_hosts*) cat >/dev/null ;;\n'  # an early exit gives `gh api meta` a SIGPIPE
-                '  *"cat ~/.ssh/id_ed25519.pub"*) echo "ssh-ed25519 ' + key_body + ' box@test" ;;\n'
-                '  *"git config --global gpg.format"*) echo "gh: octocat"; echo "successfully authenticated"; echo "signing: ssh key, commits true" ;;\n'
-                '  *) exit 0 ;;\n'
-                'esac\n'
-            )
-            (bin_dir / "gh").write_text(
-                "#!/usr/bin/env bash\n"
-                'case "$1 $2" in\n'
-                '  "auth token") echo token ;;\n'
-                '  "api meta") echo "github.com ssh-ed25519 AAAA" ;;\n'
-                '  "api user/ssh_signing_keys")\n'
-                '    printf "ssh-ed25519 ' + key_body + '\\n"\n'
-                '    python3 -c \'import signal; signal.signal(signal.SIGPIPE, signal.SIG_DFL); print(("ssh-ed25519 " + "A"*100 + "\\n") * 2000)\'\n'
-                '    ;;\n'
-                '  "ssh-key add")\n'
-                '    echo "$*" >> "' + str(added) + '"\n'
-                '    exit 1\n'
-                '    ;;\n'
-                'esac\n'
-            )
-            (bin_dir / "ssh").chmod(0o755)
-            (bin_dir / "gh").chmod(0o755)
-            env = {
-                "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                "GIT_NAME": "Octo Cat",
-                "GIT_EMAIL": "octo@example.com",
-                "SIGN": "1",
-            }
-            result = subprocess.run(["bash", str(STICK / "github.sh"), "box"], env=env, text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertFalse(added.exists(), "existing signing key should not be added again")
-
-    def test_missing_signing_key_is_added(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            bin_dir = Path(tmp, "bin")
-            bin_dir.mkdir()
-            added = Path(tmp, "added")
-            key_body = "AAAAC3NzaC1lZDI1NTE5AAAAIMissingSigningKeyBody"
-            (bin_dir / "ssh").write_text(
-                "#!/usr/bin/env bash\n"
-                'cmd=${!#}\n'
-                'case "$cmd" in\n'
-                '  hostname) echo box ;;\n'
-                '  *known_hosts*) cat >/dev/null ;;\n'  # an early exit gives `gh api meta` a SIGPIPE
-                '  *"cat ~/.ssh/id_ed25519.pub"*) echo "ssh-ed25519 ' + key_body + ' box@test" ;;\n'
-                '  *"git config --global gpg.format"*) echo "gh: octocat"; echo "successfully authenticated"; echo "signing: ssh key, commits true" ;;\n'
-                '  *) exit 0 ;;\n'
-                'esac\n'
-            )
-            (bin_dir / "gh").write_text(
-                "#!/usr/bin/env bash\n"
-                'case "$1 $2" in\n'
-                '  "auth token") echo token ;;\n'
-                '  "api meta") echo "github.com ssh-ed25519 AAAA" ;;\n'
-                '  "api user/ssh_signing_keys") echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOtherKey" ;;\n'
-                '  "ssh-key add") echo "$*" >> "' + str(added) + '" ;;\n'
-                'esac\n'
-            )
-            (bin_dir / "ssh").chmod(0o755)
-            (bin_dir / "gh").chmod(0o755)
-            env = {
-                "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                "GIT_NAME": "Octo Cat",
-                "GIT_EMAIL": "octo@example.com",
-                "SIGN": "1",
-            }
-            result = subprocess.run(["bash", str(STICK / "github.sh"), "box"], env=env, text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("--type signing", added.read_text())
-
-    def test_github_checks_ignore_forwarded_keys(self):
-        # Ask ssh for the effective options of both GitHub probes without connecting.
-        mocks = r"""
-gh() { :; }
-ssh() {
-    case "${!#}" in
-        hostname) echo box ;;
-        *known_hosts*) cat >/dev/null ;;
-        *"-T git@github.com"*) command ssh -G -F "$config" "$@" | grep -E '^(forwardagent|controlpath) ' ;;
-    esac
-}
-"""
-        with tempfile.TemporaryDirectory() as tmp:
-            config = Path(tmp, "ssh_config")
-            config.write_text("Host *\n  ForwardAgent yes\n  ControlMaster auto\n  ControlPath /tmp/box-shared\n")
-            env = {"config": str(config), "GIT_NAME": "Tester", "GIT_EMAIL": "tester@example.org"}
-            script = mocks + (STICK / "github.sh").read_text()
-            result = subprocess.run(["bash", "-c", script, "github", "box"], env=env, text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.count("forwardagent no"), 2, result.stdout)
-            self.assertNotIn("/tmp/box-shared", result.stdout)
+if __name__ == "__main__":
+    unittest.main()

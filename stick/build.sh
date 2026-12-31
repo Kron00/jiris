@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
-# Builds the jiris installer ISO from the Ubuntu 26.04 server ISO.
+# Builds the JIris installer ISO from the Ubuntu 26.04 server ISO.
 #
 #   JIRIS_CONFIG=~/.config/jiris/build.env stick/build.sh     build the ISO
-#   stick/build.sh fetch                                    only download what it needs: the
-#                                                           Ubuntu ISO and the package layer
+#   stick/build.sh fetch                                    only download the Ubuntu ISO
 #
 # The settings are environment variables. JIRIS_CONFIG names a file of them
 # (KEY=value lines, quotes and comments allowed). No shell expansion.
 # Environment variables already set win over the file.
 #   GITHUB_USER or SSH_KEYS_FILE  who may SSH in: the keys on github.com/<user>,
 #                                 or an authorized_keys file. One is required.
-#   JIRIS_USER                     login name on the box (default: this user)
-#   JIRIS_NAME                     full name (default: JIRIS_USER)
-#   JIRIS_HOSTNAME                 one fixed name, or
-#   JIRIS_HOSTNAME_PREFIX          <prefix>-<last 4 of the MAC> (default: jiris)
-#   JIRIS_TIMEZONE                 default: this machine's
-#   JIRIS_PASSWORD_HASH            console password, as crypt(3) SHA-512. With
+#   JIRIS_USER                    login name on the box (default: this user)
+#   JIRIS_HOSTNAME                one fixed name, or
+#   JIRIS_HOSTNAME_PREFIX         <prefix>-<last 4 of the MAC> (default: jiris)
+#   JIRIS_PASSWORD_HASH           console password, as crypt(3) SHA-512. With
 #                                 none, the console login is locked; SSH and
 #                                 passwordless sudo still work.
 #   JIRIS_APP                     the recorder to put on the stick, from bin/bundle. Without it,
@@ -25,22 +22,32 @@
 #   TS_AUTHKEY_FILE, TS_TAGS      Tailscale: an auth key (tskey-auth-...) or an
 #                                 OAuth client secret (tskey-client-..., needs
 #                                 TS_TAGS, default tag:box). TS_AUTHKEY works too.
-#   JIRIS_HOME                     where the box SSH host key lives (default
+#   JIRIS_HOME                    where the box SSH host key lives (default
 #                                 ~/.config/jiris). Every box from this machine
 #                                 gets that one key, so `find.sh` can tell a
 #                                 jiris box from other hosts and a reinstall
 #                                 never changes it. Export it: the other scripts
 #                                 use it too, and do not read JIRIS_CONFIG.
-#   JIRIS_LAYER                    The package layer (layer.sh): the packages of jiris,
-#                                 already installed, so first boot downloads much less. A
-#                                 release downloads its own. A file name uses that file instead,
-#                                 and `none` builds without one.
+#   JIRIS_LAYER                   a package layer from layer.sh: the packages of JIris, already
+#                                 installed, so first boot downloads much less
+#   BASE_ISO                      an Ubuntu ISO that you have. build.sh does not check it
+# The recorder reads these once, at its first start. The app can change them later:
+#   JIRIS_NAME                    the name of the recorder in the app
+#   JIRIS_TIMEZONE                default: this machine's
+#   JIRIS_ADDRESS                 the public name for phones that are not at home, such as
+#                                 jiris.example.com, and the token of its Cloudflare tunnel.
+#   JIRIS_TUNNEL_TOKEN_FILE       With both, access from outside is on from the start.
+#   JIRIS_SETUP                   a JSON file with more: the settings of the API (updateSettings), and
+#                                 cameras, profiles, alert_rules and detection, each as the API takes
+#                                 them. It has passwords, so only you may be able to read it. The
+#                                 settings above win over it. internal/api/first.go reads it on the PC
 #
-# Output: stick/.cache/jiris-<version>-<commit>.iso. It holds the Wi-Fi password,
-# the Tailscale key, the console password hash, and the SSH host key, so keep the stick
+# Output: stick/.cache/jiris-<version>-<commit>.iso, and next to it a file with the pairing link,
+# which makes the first phone the owner. The ISO holds that code, the Wi-Fi password, the Tailscale
+# key, the tunnel token, the passwords of the cameras, the console password hash, and the SSH host key, so keep the stick
 # private. .cache/ stays out of git.
 # EXTRA_CMDLINE adds kernel flags, for example console=ttyS0 for a VM test.
-# Needs xorriso, curl, ssh-keygen, and python3. Works on macOS and Linux.
+# Needs Git, Go, zstd, xorriso, curl, ssh-keygen, and python3. Works on macOS and Linux.
 set -euo pipefail
 # The installer reads UTF-8, so Python does too, whatever the settings of this computer say.
 export PYTHONUTF8=1
@@ -49,30 +56,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 cache=$here/.cache
 iso_name=ubuntu-26.04-live-server-amd64.iso
 iso_sha256=dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9
-base=${BASE_ISO:-$cache/$iso_name}
+base=$cache/$iso_name
 stage=$cache/stage
 fail() { echo "build: $*" >&2; exit 1; }
 
-# Which jiris this is. Git puts the commit into VERSION when it makes a tarball.
-# In a clone, ask Git. A box without a commit could never say where it came from,
-# so stop when there is none.
+# Which JIris this is. A box without a commit could never say where it came from.
 root=$(cd "$here/.." && pwd)
 field_of() { sed -n "s/^$1=//p" "$root/VERSION" 2>/dev/null || true; }
-version=$(field_of version) release_stage=$(field_of stage) commit=$(field_of commit)
+version=$(field_of version) release_stage=$(field_of stage)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $release_stage =~ ^[a-z]*$ ]] || fail "no version in $root/VERSION"
-if [[ $commit =~ ^[0-9a-f]{40}$ ]]; then
-  # All files of a tarball have the same date, so an edited file is newer.
-  changes=$(find "$here" "$root"/{bin,docs,README.md} -name .cache -prune -o -type f ! -name .DS_Store -newer "$root/VERSION" -print)
-  # A release before 0.0.9 has no build-files.
-  while IFS= read -r -d '' file; do
-    [[ -e $root/$file || -L $root/$file ]] || changes+=${changes:+$'\n'}"$root/$file (missing)"
-  done < <(cat "$root/build-files" 2>/dev/null)
-elif prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z $prefix ]]; then
-  commit=$(git -C "$root" rev-parse HEAD)
-  changes=$(git -C "$root" status --porcelain -- stick bin docs README.md VERSION)
-else
-  fail "cannot tell which commit $root is. Use a release (https://github.com/Kron00/jiris/releases) or a Git clone"
-fi
+prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z $prefix ]] && commit=$(git -C "$root" rev-parse HEAD) ||
+  fail "cannot find the Git commit for $root. Clone https://github.com/Kron00/jiris and run build.sh from that folder."
+changes=$(git -C "$root" status --porcelain -- VERSION api bin cmd detector go.mod go.sum internal stick)
 modified=$([[ -z $changes ]] && echo false || echo true)
 name=jiris-$version${release_stage:+-$release_stage}-${commit:0:7}
 [[ $modified == false ]] || name+=-modified
@@ -113,12 +108,11 @@ fetch_iso() {
   [[ -n ${BASE_ISO:-} ]] && return
   # Name every missing tool now, not after a 3 GB download.
   local tool missing=
-  for tool in curl python3 ssh-keygen xorriso; do
+  for tool in curl go python3 ssh-keygen xorriso zstd; do
     command -v "$tool" >/dev/null || missing+=" $tool"
   done
   [[ -z $missing ]] || fail "install these first:$missing
-  macOS: brew install xorriso        Debian, Ubuntu, WSL: sudo apt install curl xorriso
-  Fedora: sudo dnf install xorriso   Arch: sudo pacman -S libisoburn"
+  macOS: brew install go xorriso zstd        Ubuntu: sudo apt install curl golang-go xorriso zstd"
   mkdir -p "$cache"
   if [[ -s $base ]] && echo "$iso_sha256  $base" | check_sha 256 2>/dev/null; then return; fi
   local url=https://releases.ubuntu.com/26.04
@@ -127,30 +121,12 @@ fetch_iso() {
   download "$url/$iso_name" "$base" "$iso_sha256" || fail "could not download $iso_name; run again to continue"
 }
 
-# Sets $layer to the package layer, or to nothing. Only a release has layer.sha256. A layer fits
-# one Ubuntu ISO, so it is not for another BASE_ISO. The layer only saves time, so the build
-# goes on when the download fails. A wrong file stops it.
+# Sets $layer to the package layer, or to nothing. A layer fits only the Ubuntu ISO that it was made with.
 layer=
-resolve() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
-fetch_layer() {
-  local hash file=$cache/jiris-packages.squashfs
-  if [[ -n ${JIRIS_LAYER:-} ]]; then
-    [[ $JIRIS_LAYER != none ]] || return 0
-    [[ -f $JIRIS_LAYER && -s $JIRIS_LAYER ]] || fail "JIRIS_LAYER: there is no file $JIRIS_LAYER"
-    layer=$(resolve "$JIRIS_LAYER")
-    return
-  fi
-  [[ -s $here/layer.sha256 && -z ${BASE_ISO:-} ]] || return 0
-  read -r hash _ <"$here/layer.sha256" || true # it fails on a file without a final newline
-  [[ $hash =~ ^[0-9a-f]{64}$ ]] || fail "no SHA-256 in $here/layer.sha256"
-  if [[ ! -s $file ]] || ! echo "$hash  $file" | check_sha 256 >/dev/null 2>&1; then
-    echo "build: downloading the package layer (about 1.2 GB)"
-    download "https://github.com/Kron00/jiris/releases/download/v$version/jiris-packages.squashfs" "$file" "$hash" || {
-      echo "build: WARNING: could not download the package layer. The installer works without it, but the PC then downloads all packages at its first start. Run this again to try again" >&2
-      return 0
-    }
-  fi
-  layer=$(resolve "$file")
+find_layer() {
+  [[ -n ${JIRIS_LAYER:-} ]] || return 0
+  [[ -f $JIRIS_LAYER && -s $JIRIS_LAYER ]] || fail "JIRIS_LAYER: there is no file $JIRIS_LAYER"
+  layer=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$JIRIS_LAYER")
 }
 if [[ -n ${JIRIS_CONFIG:-} ]]; then
   # Parse quotes without running shell commands or expanding $ in SSIDs and hashes.
@@ -160,7 +136,8 @@ allowed = {
     "GITHUB_USER", "SSH_KEYS_FILE", "JIRIS_USER", "JIRIS_NAME", "JIRIS_HOSTNAME",
     "JIRIS_HOSTNAME_PREFIX", "JIRIS_TIMEZONE", "JIRIS_PASSWORD_HASH", "JIRIS_APP",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
-    "TS_TAGS", "JIRIS_HOME", "EXTRA_CMDLINE", "JIRIS_LAYER",
+    "TS_TAGS", "JIRIS_HOME", "EXTRA_CMDLINE", "JIRIS_LAYER", "JIRIS_ADDRESS",
+    "JIRIS_TUNNEL_TOKEN_FILE", "JIRIS_SETUP", "BASE_ISO",
 }
 # Two ways to give the same setting: one in the environment also wins over the other in the file.
 pairs = [("SSH_KEYS_FILE", "GITHUB_USER"), ("JIRIS_HOSTNAME", "JIRIS_HOSTNAME_PREFIX"),
@@ -179,7 +156,7 @@ with open(sys.argv[1]) as f:
             sys.exit(f"build: expected a supported KEY=value on config line {line_no}")
         if key in os.environ or os.environ.get(other.get(key, "")):
             continue
-        if value and (key.endswith("_FILE") or key in ("JIRIS_HOME", "JIRIS_APP") or key == "JIRIS_LAYER" and value != "none"):
+        if value and (key.endswith("_FILE") or key in ("JIRIS_HOME", "JIRIS_APP", "JIRIS_LAYER", "JIRIS_SETUP", "BASE_ISO")):
             if value.startswith(("~/", "$HOME/", "${HOME}/")):
                 value = os.environ["HOME"] + "/" + value.split("/", 1)[1]
             if not os.path.isabs(value):
@@ -191,12 +168,10 @@ PY
     [[ -z $setting ]] || declare "$setting"
   done <<<"$config"
 fi
-# After the settings, because JIRIS_LAYER can be one of them.
+base=${BASE_ISO:-$base} # after the settings, because it can be one of them
 if [[ ${1:-} == fetch ]]; then
   fetch_iso
-  fetch_layer
   echo "build: $base is ready"
-  [[ -z $layer ]] || echo "build: $layer is ready"
   exit 0
 fi
 
@@ -208,21 +183,42 @@ hash_pattern='^\$6\$(rounds=[0-9]+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$'
   fail 'use a SHA-512 crypt hash for JIRIS_PASSWORD_HASH with literal $ signs'
 user=${JIRIS_USER:-$(id -un)}
 (LC_ALL=C; [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]) || fail "JIRIS_USER '$user' is not a valid Linux user name: use a-z, 0-9, _ and -"
+# The recorder runs as jiris, and the login user can use sudo.
+[[ $user != jiris ]] || fail "the user name jiris is reserved for the recorder. Set JIRIS_USER to another name."
 # The installer stops on these names (its reserved-usernames file).
 case $user in root | admin | backup | games | news | mail | man | list | staff | users | operator | sync | sys | bin | daemon | \
   audio | video | voice | input | proxy | ftp | ssh | sudo | adm | kvm | maas | render | scanner | fuse | bind | nobody)
   fail "Ubuntu reserves the user name '$user'; set JIRIS_USER to another name" ;;
 esac
-# useradd refuses these, and the installer runs useradd after it has erased the disk.
-# In the C locale, because useradd accepts U+0080 to U+009F.
-if (LC_ALL=C; [[ ${JIRIS_NAME:-} == *[:[:cntrl:]]* ]]); then
-  fail "JIRIS_NAME '$JIRIS_NAME' cannot have a colon or a control character, such as a tab or line break"
+# The recorder refuses other names, and then it would start with none of the settings.
+name_length=$(printf %s "${JIRIS_NAME:-x}" | python3 -c 'import sys; print(len(sys.stdin.read().strip()))')
+if ((name_length < 1 || name_length > 60)) || (LC_ALL=C; [[ ${JIRIS_NAME:-} == *[[:cntrl:]]* ]]); then
+  fail "JIRIS_NAME must be 1 to 60 characters with no tabs or line breaks. Set another JIRIS_NAME."
 fi
 prefix=${JIRIS_HOSTNAME_PREFIX:-jiris}
 for n in "$prefix" "${JIRIS_HOSTNAME:-ok}"; do
   (LC_ALL=C; [[ $n =~ ^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$ ]]) || fail "'$n' is not a valid host name: use a-z, 0-9 and -"
 done
-zone=${JIRIS_TIMEZONE:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*zoneinfo/||p' || true)}
+# The file with more settings for the recorder. The time zone in it is for the PC too.
+setup_zone=
+if [[ -n ${JIRIS_SETUP:-} ]]; then
+  setup_zone=$(python3 - "$JIRIS_SETUP" <<'PY'
+import json, os, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as file:
+        if os.fstat(file.fileno()).st_mode & 0o077:
+            sys.exit(f"build: {sys.argv[1]} is readable by other users. Run: chmod 600 {sys.argv[1]}")
+        setup = json.load(file)
+except (OSError, ValueError) as reason:
+    sys.exit(f"build: JIRIS_SETUP: {reason}")
+if not isinstance(setup, dict) or not isinstance(setup.get("remote", {}), dict):
+    sys.exit("build: JIRIS_SETUP must be a JSON object matching the API format. Fix the file and run build.sh again.")
+print(setup.get("timezone", ""))
+PY
+  )
+fi
+zone=${JIRIS_TIMEZONE:-$setup_zone}
+zone=${zone:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*zoneinfo/||p' || true)}
 zone=${zone:-UTC}
 (LC_ALL=C; [[ $zone =~ ^[A-Za-z0-9_+/-]+$ ]]) || fail "JIRIS_TIMEZONE '$zone' is not a time zone name"
 # Ubuntu's installer stops at a zone that it does not know. That includes old names, and a Mac
@@ -243,24 +239,36 @@ if [[ -n ${WIFI_SSID:-} && -n ${WIFI_PASS:-} && ! $WIFI_PASS =~ ^[0-9A-Fa-f]{64}
   ((bytes >= 8 && bytes <= 63)) || fail "the Wi-Fi password must have 8 to 63 characters"
 fi
 [[ -z ${TS_AUTHKEY_FILE:-} ]] || TS_AUTHKEY=$(tr -d '[:space:]' <"$TS_AUTHKEY_FILE")
+# The rules of the recorder for these two (internal/model/settings.go).
+[[ -z ${JIRIS_TUNNEL_TOKEN:-} ]] || fail "JIRIS_TUNNEL_TOKEN is not accepted directly. Save the token to a file and set JIRIS_TUNNEL_TOKEN_FILE to its path."
+tunnel_token=
+[[ -z ${JIRIS_TUNNEL_TOKEN_FILE:-} ]] || tunnel_token=$(tr -d '[:space:]' <"$JIRIS_TUNNEL_TOKEN_FILE")
+if [[ -n ${JIRIS_ADDRESS:-}${JIRIS_TUNNEL_TOKEN_FILE:-} ]]; then
+  (LC_ALL=C; [[ ${JIRIS_ADDRESS:-} =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]) ||
+    fail "JIRIS_ADDRESS must be a domain name such as jiris.example.com, without https://."
+  (LC_ALL=C; [[ ${#tunnel_token} -le 1000 && $tunnel_token =~ ^[A-Za-z0-9+/=_-]{40,}$ ]]) ||
+    fail "JIRIS_ADDRESS requires JIRIS_TUNNEL_TOKEN_FILE, pointing to a file that contains only the Cloudflare Tunnel token."
+fi
 
 fetch_iso
-fetch_layer
+find_layer
 # The staging area contains the same credentials as the finished stick.
 mkdir -p "$cache"
 chmod 700 "$cache"
 rm -rf "$stage"
 mkdir -p "$stage/jiris/root/usr/local/share/jiris"
 cp -R "$here/root/." "$stage/jiris/root/"
-find "$stage/jiris/root" -name .DS_Store -exec rm -f {} +
+find "$stage/jiris/root" \( -name .DS_Store -o -name __pycache__ \) -prune -exec rm -rf {} +
 cp "$here/early.sh" "$here/late.sh" "$here/screen.sh" "$stage/jiris/"
 # The recorder. First boot installs it from here, so a new PC records also without GitHub.
 app=${JIRIS_APP:-}
 if [[ -z $app ]]; then
   app=$cache/app.tar.zst
-  "$root/bin/bundle" "$app"
+  "$root/bin/bundle" "$version" "$app"
 fi
 [[ -s $app ]] || fail "there is no recorder at $app. Make it with bin/bundle"
+# First boot refuses a file that is not a bundle, and that is too late.
+[[ $(zstd -dcq "$app" | tar -xO -f - manifest.json) == *'"version"'* ]] || fail "$app is not a valid JIris bundle. Build one with bin/bundle or unset JIRIS_APP."
 cp "$app" "$stage/jiris/root/usr/local/share/jiris/app.tar.zst"
 # These are public system files. cp obeys the umask, and a private mode here
 # hides user units and tools from the login user on the installed box.
@@ -269,11 +277,11 @@ chmod -R u=rwX,go=rX "$stage/jiris/root"
 # The setup machine checks this ID over SSH before it sends credentials.
 build_id=$(date -u +%Y%m%d-%H%M%S)
 echo "$build_id" >"$stage/jiris/build-id"
-# The first line of the box's history, see README.md. First boot corrects the time.
+# The first line of the box's history. First boot corrects the time.
 printf '{"time":"%s","kind":"install","version":"%s","stage":"%s","commit":"%s","modified":%s,"build":"%s","by":"installer"}\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$version" "$release_stage" "$commit" "$modified" "$build_id" >"$stage/jiris/history.jsonl"
 release=$(python3 "$here/root/usr/local/lib/jiris/release" "$stage/jiris/history.jsonl")
-echo "build: jiris $release"
+echo "build: JIris $release"
 [[ -z $changes ]] || sed 's/^/build: changed: /' <<<"$changes"
 
 # Who may log in over SSH.
@@ -306,19 +314,36 @@ cp "$keys/ssh_host_ed25519_key" "$keys/ssh_host_ed25519_key.pub" "$stage/jiris/"
 } >"$stage/jiris/settings"
 # Any valid hash when there is none: late.sh locks the password then.
 hash=${JIRIS_PASSWORD_HASH:-'$6$jirislocked$U93gyTsCzTbERqNO60rU5PnMWUpYILx2cUWJBeZ0wnRII1qW6Hu/beGK8UmDz0ox0xBFgf8hijKHsNDRkk5y9/'}
-python3 - "$here/autoinstall.yaml" "$user" "${JIRIS_NAME:-$user}" "$zone" "$hash" \
+python3 - "$here/autoinstall.yaml" "$user" "$zone" "$hash" \
   >"$stage/autoinstall.yaml" <<'PY'
 import json, sys
-path, user, name, zone, hash = sys.argv[1:]
+path, user, zone, hash = sys.argv[1:]
 text = open(path).read()
-# The installer's YAML parser breaks an emoji that is written as two JSON escapes, so
-# escape only what YAML rejects or reads as a space, as for the Wi-Fi names below.
-escapes = {n: f"\\u{n:04x}" for n in (*range(0x7f, 0xa0), 0xfffe, 0xffff)}
-realname = json.dumps(name, ensure_ascii=False).translate(escapes)
-for k, v in {"@USER@": json.dumps(user), "@NAME@": realname, "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
+for k, v in {"@USER@": json.dumps(user), "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
     text = text.replace(k, v)
 print(text, end="")
 PY
+
+# For the recorder, which reads both once. The code makes the first phone the owner, so it is new
+# for each build. It has 80 random bits. Everything secret goes through pipes: other users of this
+# computer can see the arguments of a program.
+(
+  umask 077
+  python3 -c 'import base64, secrets
+code = base64.b32encode(secrets.token_bytes(10)).decode()
+print("-".join(code[i:i + 4] for i in range(0, 16, 4)))' >"$stage/jiris/pairing-code"
+  python3 -c 'import json, sys
+name, zone, address, token = sys.stdin.read().split("\n")
+settings = json.load(open(sys.argv[1], encoding="utf-8")) if sys.argv[1] else {}
+settings["timezone"] = zone
+if name: settings["name"] = name.strip()
+if address: settings["remote"] = {**settings.get("remote", {}), "enabled": True, "address": address, "tunnel_token": token}
+print(json.dumps(settings, ensure_ascii=False))' "${JIRIS_SETUP:-}" \
+    < <(printf '%s\n%s\n%s\n%s' "${JIRIS_NAME:-}" "$zone" "${JIRIS_ADDRESS:-}" "$tunnel_token") >"$stage/jiris/initial-settings.json"
+)
+# The recorder itself checks the file, now and not on the PC.
+[[ -z ${JIRIS_SETUP:-} ]] || (cd "$root" && go run ./stick/checksetup "$stage/jiris/initial-settings.json") ||
+  fail "JIRIS_SETUP was rejected. Fix the error above and run build.sh again."
 
 if [[ -n ${WIFI_SSID:-} ]]; then
   # Apple devices type ’ for ', and routers keep it, so list both spellings.
@@ -332,7 +357,7 @@ names = dict.fromkeys([ssid, ssid.replace("'", "’"), ssid.replace("’", "'")]
 names = [name for name in names if len(name.encode()) <= 32] or sys.exit("build: WIFI_SSID is longer than 32 bytes")
 
 # Netplan rejects JSON surrogate pairs. Keep UTF-8 except where YAML rejects a
-# character or reads it as a space. jiris feedback also reads these strings as JSON.
+# character or reads it as a space.
 escapes = {n: f"\\u{n:04x}" for n in (*range(0x7f, 0xa0), 0xfffe, 0xffff)}
 
 def quote(value):
@@ -360,7 +385,7 @@ fi
 # The newest kernel from Ubuntu 26.10 (Linux 7.3), for new drivers such as the
 # MT7902 Wi-Fi. Canonical signs it, so Secure Boot works. late.sh installs it,
 # so a box whose only network is such a card still gets online at first boot.
-# The package layer has this kernel too, so then the stick needs no copy.
+# A package layer has this kernel too, so then the stick needs no copy.
 # Keep this until 26.04's HWE-edge kernel reaches 7.3.
 archive=https://archive.ubuntu.com/ubuntu
 # Package index for one suite and component, cached as $cache/<suite>-<component>-Packages.
@@ -421,26 +446,39 @@ else
 fi
 
 # Keep one ISO, so flash.sh cannot write an old one. Each is 3 to 4 GB and has secrets.
-[[ -n ${OUT_ISO:-} ]] || rm -f "$cache"/jiris*.iso "$cache"/jiris*.iso.part
-rm -f "$out" "$out.part"
+pairing=${out%.iso}.pairing-link
+[[ -n ${OUT_ISO:-} ]] || rm -f "$cache"/jiris*.iso "$cache"/jiris*.iso.part "$cache"/jiris*.pairing-link
+rm -f "$out" "$out.part" "$pairing"
 umask 077
 # It gets its name when it is complete, so flash.sh never writes half an ISO.
 xorriso -indev "$base" -outdev "$out.part" \
   "${maps[@]}" \
   -boot_image any replay || { rm -f "$out.part"; fail "could not write the ISO. See the error above"; }
 mv "$out.part" "$out"
+# Without a public address, the app has to find the box on the network at home.
+address=$(python3 -c 'import json, sys
+remote = json.load(open(sys.argv[1], encoding="utf-8")).get("remote", {})
+print(remote.get("address", "") if remote.get("enabled") else "")' "$stage/jiris/initial-settings.json")
+link="jiris://pair?${address:+host=$address&}code=$(<"$stage/jiris/pairing-code")"
+printf '%s\n' "$link" >"$pairing"
 
 # What leaves this computer.
 row() { case $2 in "$HOME"/*) set -- "$1" "~${2#"$HOME"}" ;; esac; printf '  %-16s %s\n' "$1" "$2"; }
 echo
-echo "Copied from this computer to the USB drive, and from there to the PC:"
-row WHAT FROM
+echo "Included in this installer image (copied to the PC during setup):"
+row ITEM SOURCE
 row "Login name" "$user"
 row "SSH public keys" "${SSH_KEYS_FILE:-https://github.com/${GITHUB_USER:-}.keys}"
-echo "  SSH keys that can log in: $(grep -c . "$stage/jiris/authorized_keys")"
+echo "  Authorized SSH keys: $(grep -c . "$stage/jiris/authorized_keys")"
 row "SSH host key" "$keys/ssh_host_ed25519_key"
 if [[ -n ${WIFI_SSID:-} ]]; then row "Wi-Fi password" "${WIFI_PASS_FILE:-WIFI_PASS}"; fi
 if [[ -n ${TS_AUTHKEY:-} ]]; then row "Tailscale key" "${TS_AUTHKEY_FILE:-TS_AUTHKEY}"; fi
 if [[ -n ${JIRIS_PASSWORD_HASH:-} ]]; then row "Password hash" JIRIS_PASSWORD_HASH; fi
+if [[ -n ${JIRIS_SETUP:-} ]]; then row "Setup file" "$JIRIS_SETUP"; fi
+if [[ -n $tunnel_token ]]; then row "Tunnel token" "$JIRIS_TUNNEL_TOKEN_FILE"; fi
 echo
-echo "built $out: jiris $release (build $build_id)"
+echo "Pairing link (keep private; works once within 1 year, first phone becomes the owner):"
+echo "  $link"
+row "Saved to" "$pairing"
+echo
+echo "Built $out: JIris $release (build $build_id)"

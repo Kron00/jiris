@@ -1,39 +1,157 @@
-#!/usr/bin/env bash
-# Builds the files of a release from the committed HEAD, so uncommitted changes
-# never ship: a tarball with stick/, setup/, docs/, bin/jiris-doctor, the README,
-# license, changelog, the other guides and VERSION, all under jiris/.
-#
-#   bin/publish
-#
-# Each release needs a new number in VERSION. Git writes the commit into that file
-# in the tarball, and each stick and box gets it from there. So the commit must be
-# on origin/main, where people can look it up.
-#
-# It needs the package layer in stick/.cache/, from stick/layer.sh, and stops without
-# it. A release without the layer would still install, but slowly, and nobody would
-# notice. The tarball gets the layer's hash in stick/layer.sha256, so build.sh accepts
-# only the layer that was tested and released with it.
-#
-# Output in stick/.cache/: jiris.tar.gz, jiris.tar.gz.sha256, and VERSION, which the
-# doctor and agents read to learn what the newest release is. The Release workflow
-# runs this, and publishes them with the layer.
-set -euo pipefail
-cd "$(dirname "$0")/.."
-fail() { echo "publish: $*" >&2; exit 1; }
-out=stick/.cache/jiris.tar.gz
-layer=jiris-packages.squashfs
-git merge-base --is-ancestor HEAD origin/main || fail "HEAD is not on origin/main. Push it first"
-[[ -z $(git status --porcelain -uno) ]] || echo "publish: uncommitted changes are not in the tarball" >&2
-[[ -s stick/.cache/$layer ]] || fail "no stick/.cache/$layer. Build it with stick/layer.sh first"
-hash=$(cd stick/.cache && shasum -a 256 "$layer")
-# Git gives the added files the date of the commit, like all others. A newer file would
-# look like an edit to build.sh.
-printf '%s\n' "$hash" >stick/.cache/layer.sha256
-# The names of the files that build.sh uses. A file that is gone has no date to check.
-git ls-tree -rz --name-only HEAD README.md UPDATING.md docs stick bin/jiris-doctor >stick/.cache/build-files
-printf 'stick/layer.sha256\0' >>stick/.cache/build-files
-git archive --format=tar --prefix=jiris/stick/ --add-file=stick/.cache/layer.sha256 --prefix=jiris/ --add-file=stick/.cache/build-files HEAD \
-  LICENSE README.md CHANGELOG.md UPDATING.md SECURITY.md CONTRIBUTING.md VERSION docs stick setup bin/jiris-doctor | gzip -9n >"$out"
-tar -xzOf "$out" jiris/VERSION | tee stick/.cache/VERSION
-grep -qx "commit=$(git rev-parse HEAD)" stick/.cache/VERSION || fail "the commit is not in VERSION. Check .gitattributes"
-(cd stick/.cache && shasum -a 256 jiris.tar.gz | tee jiris.tar.gz.sha256)
+#!/usr/bin/env python3
+"""Makes a release of JIris that all installed PCs then take by themselves.
+
+  bin/publish VERSION --dry-run      everything except the upload
+  bin/publish VERSION                the real one
+
+  --key FILE     the key that signs, default ~/.config/jiris/release-key
+
+The signature is made here, on the owner's computer, and not in GitHub Actions. So somebody who gets
+into the GitHub account cannot send code to the cameras. docs/releases.md has the steps before this
+one, and what to do when a key is lost or stolen.
+"""
+import argparse
+import hashlib
+import http.server
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from functools import partial
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "Kron00/jiris"
+SIGNERS = "stick/root/etc/jiris/release-signers"
+UPDATER = ROOT / "stick/root/usr/local/sbin/jiris-update"
+
+
+def fail(text):
+    sys.exit(f"publish: {text}")
+
+
+def say(text):
+    print(f"publish: {text}", flush=True)
+
+
+def output(*command):
+    done = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def number(version):
+    return tuple(map(int, version.split(".")))
+
+
+def check_commit(version):
+    """Only a commit that everybody can read becomes a release."""
+    if f"version={version}" not in (ROOT / "VERSION").read_text().splitlines():
+        fail(f"VERSION has another number. Set it to {version}, and merge that first")
+    if output("git", "status", "--porcelain") != "":
+        fail("there are changes that are not committed")
+    if output("git", "fetch", "-q", "--tags", "origin", "main") is None:
+        fail("cannot get origin/main")
+    if output("git", "merge-base", "--is-ancestor", "HEAD", "origin/main") is None:
+        fail("this commit is not on origin/main. Merge it first")
+    released = [tag[1:] for tag in output("git", "tag", "--list", "v*").split() if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
+    for old in released:
+        if number(old) >= number(version):
+            fail(f"{old} is out already. Use a higher number")
+    return output("git", "rev-parse", "HEAD"), sorted(released, key=number)
+
+
+def read_notes(version, dry_run):
+    file = ROOT / f"docs/notes/{version}.md"
+    text = file.read_text() if file.is_file() else fail(f"write the notes first: {file.relative_to(ROOT)}")
+    if "copy: placeholder" in text:
+        if not dry_run:
+            fail(f"{file.relative_to(ROOT)} is a placeholder. The notes come from the writer that AGENTS.md names")
+        say(f"{file.relative_to(ROOT)} is a placeholder. A real release stops here")
+    return re.sub(r"<!--.*?-->\n?", "", text, flags=re.S).strip()
+
+
+def as_a_box(url, signers, version):
+    """Downloads, checks and unpacks the release with the updater of the PCs, in an empty folder."""
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp, "etc/jiris/release-signers")
+        target.parent.mkdir(parents=True)
+        target.write_text(signers)
+        env = {**os.environ, "JIRIS_ROOT": tmp, "JIRIS_RELEASES_URL": url}
+        done = subprocess.run([sys.executable, UPDATER, "now"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if done.returncode:
+            return done.stdout.strip()
+        state = json.loads(subprocess.run([sys.executable, UPDATER, "status"], env=env, stdout=subprocess.PIPE, check=True).stdout)
+        return "" if state["version"] == version else f"it installed {state['version']}"
+
+
+def serve(folder):
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=folder))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("version")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--key", type=Path, default=Path.home() / ".config/jiris/release-key")
+    options = parser.parse_args()
+    version = options.version
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        fail(f"{version} is not a version such as 0.1.0")
+    if not options.key.is_file():
+        fail(f"there is no key {options.key}. bin/release-key makes one")
+
+    commit, released = check_commit(version)
+    notes = read_notes(version, options.dry_run)
+    say(f"checking {commit[:7]}")
+    if subprocess.run([ROOT / "bin/check"]).returncode:
+        fail("a check failed")
+    if output("git", "status", "--porcelain") != "" or output("git", "rev-parse", "HEAD") != commit:
+        fail("the files changed during the checks")
+
+    out = ROOT / ".cache/release" / version
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    bundle, signature = out / "app.tar.zst", out / "app.tar.zst.sig"
+    subprocess.run([ROOT / "bin/bundle", version, bundle], check=True)
+    subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", options.key, "-n", "jiris-release", bundle], check=True)
+    release = {"version": version, "sha256": hashlib.sha256(bundle.read_bytes()).hexdigest(), "notes": notes}
+    (out / "release.json").write_text(json.dumps(release, indent=1, ensure_ascii=False) + "\n")
+
+    url = serve(out)
+    problem = as_a_box(url, (ROOT / SIGNERS).read_text(), version)
+    if problem:
+        fail(f"a PC would refuse this release:\n{problem}")
+    say("the updater of the PCs takes this release")
+    # A PC that was off for a year has only the keys of its old release.
+    for old in released:
+        signers = output("git", "show", f"v{old}:{SIGNERS}")
+        if signers is None or as_a_box(url, signers + "\n", version):
+            say(f"WARNING: a PC that still has {old} does not know this key. It cannot update by itself")
+
+    files = [out / "release.json", bundle, signature]
+    if options.dry_run:
+        return say(f"dry run: nothing was uploaded. The files are in {out}")
+    # gh uploads to a draft and then publishes all at once, so no PC sees half a release.
+    subprocess.run(["gh", "release", "create", f"v{version}", *files, "--repo", REPO, "--target", commit,
+                    "--title", f"JIris {version}", "--notes", notes], cwd=ROOT, check=True)
+    problem = as_a_box(f"https://github.com/{REPO}/releases/download/v{version}", (ROOT / SIGNERS).read_text(), version)
+    if problem:
+        fail(f"v{version} is out, but a PC cannot install it from GitHub:\n{problem}")
+    say(f"v{version} is out, and a PC can install it")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (subprocess.CalledProcessError, FileNotFoundError) as reason:
+        fail(reason)

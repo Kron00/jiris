@@ -1,11 +1,9 @@
 """Exercise installer disk checks and allocation with simulated devices."""
 
-import json
 import os
 import re
 import shutil
 import subprocess
-import tarfile
 import tempfile
 import time
 import unittest
@@ -109,7 +107,7 @@ class DiskGuardTests(unittest.TestCase):
 
     def test_a_stop_says_what_to_do(self):
         message = self.install(NVME, full="nvme0n1")
-        self.assertIn("DISK-NOT-EMPTY: /dev/nvme0n1 (1T Disk) is not empty. Nothing was erased.", message)
+        self.assertIn("DISK-NOT-EMPTY: /dev/nvme0n1 (1T Disk) is not empty. The automatic install will not overwrite existing data. Nothing was erased.", message)
         self.assertIn("remove the USB drive", message)
         self.assertIn("pick ERASE", message)
 
@@ -118,7 +116,7 @@ class DiskGuardTests(unittest.TestCase):
             message = self.install(NVME, HARD_DISK, USB_SSD, full="sdc", flag=flag)
             self.assertIn({"jiris.auto": "DISKS-NOT-EMPTY: ", "jiris.erase": "SEVERAL-DISKS: "}[flag], message)
             self.assertIn("/dev/nvme0n1 (1T Disk)\n/dev/sdc (1T Disk)", message)
-            self.assertIn("disconnect each disk that you want to keep", message)
+            self.assertIn("disconnect every internal disk you want to keep", message)
             self.assertNotIn("sdd", message)  # a USB drive is not in the way
         self.assertEqual(self.install(NVME, USB_SSD, full="nvme0n1", flag="jiris.erase"), "nvme0n1")
 
@@ -247,88 +245,65 @@ esac
         self.assertIn("1TB with He...\n", self.draw(("step", "2"), disk="/dev/nvme0n1 (931.5G Example NVMe SSD 1TB with Heat Sink)"))
 
 
-class StageTests(unittest.TestCase):
-    def test_private_umask_keeps_system_files_public_and_credentials_private(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            stick, bin_dir = tmp / "stick", tmp / "path"
-            shutil.copytree(STICK, stick, ignore=shutil.ignore_patterns(".cache"))
-            (tmp / "VERSION").write_text(f"version=0.0.1\nstage=alpha\ncommit={'a' * 40}\n")
-            for name in ("bin", "docs", "README.md", "UPDATING.md"):
-                (tmp / name).symlink_to(STICK.parent / name)
-            (tmp / "id.pub").write_text("ssh-ed25519 AAAA test\n")
-            # The first download comes after staging. Stop the build there.
-            bin_dir.mkdir()
-            (bin_dir / "curl").write_text("#!/bin/sh\nexit 1\n")
-            (bin_dir / "curl").chmod(0o755)
-            env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": str(tmp), "BASE_ISO": "unused",
-                   "JIRIS_USER": "tester", "JIRIS_HOME": str(tmp / "keys"), "SSH_KEYS_FILE": str(tmp / "id.pub")}
-            subprocess.run(["bash", "-c", 'umask 077; chmod -R go= "$1/root"; exec "$1/build.sh"', "stage", stick],
-                           env=env, capture_output=True)
-            stage = stick / ".cache/stage/jiris"
-            self.assertTrue((stage / "debs").is_dir(), "the build stopped before the downloads")
-            mode = lambda path: path.stat().st_mode & 0o777
-            guide = stage / "root/usr/local/share/jiris/guide"
-            for path in [stage / "root", *(stage / "root").rglob("*")]:
-                source = stick / "root" / path.relative_to(stage / "root")
-                if not source.exists():  # build.sh adds these from outside root/
-                    source = next(s for s in (STICK / path.name, STICK.parent / "bin" / path.name,
-                                              STICK.parent / path.relative_to(guide) if guide in path.parents else path)
-                                  if s.exists())
-                runs = path.is_dir() or mode(source) & 0o100
-                self.assertEqual(mode(path), 0o755 if runs else 0o644, path)
-            self.assertTrue(mode(stage / "root/usr/local/bin/jiris-doctor") & 0o100)
-            self.assertTrue((guide / "README.md").is_file())
-            self.assertIn("a" * 40, (guide / "VERSION").read_text())
-            self.assertEqual(mode(stage / "ssh_host_ed25519_key"), 0o600)
-            self.assertEqual(mode(stick / ".cache"), 0o700)
-
-
 class StorageTests(unittest.TestCase):
     """Exercise first-boot allocation with a simulated volume group after swap."""
 
-    def allocate(self, free, existing="", in_root=0):
+    def allocate(self, free, existing=""):
         script = r"""
 set -euo pipefail
 . "$1"
 PATH=/nonexistent  # Never run a real disk tool, even if the installer changes.
 vg=ubuntu-vg-1  # storage() looks it up
 vg_gib() { echo "$remaining"; }
-lvs() { [[ $1 == "$vg/$existing" ]]; }
+lvs() { [[ " $existing " == *" ${1#"$vg/"} "* ]]; }
 lvcreate() {
     echo "$@"
-    if [[ $3 == t3 ]]; then
-        remaining=$((remaining - ${5%g}))
-        existing=t3
-    fi
+    if [[ $3 == data ]]; then remaining=$((remaining - ${5%g})); fi
 }
 make_data_volumes
 """
         result = subprocess.run(
             ["bash", "-c", script, "storage", STICK / "root/usr/local/lib/jiris/storage.sh"],
-            env={"remaining": str(free), "existing": existing, "in_root": str(in_root)}, text=True, capture_output=True,
+            env={"remaining": str(free), "existing": existing}, text=True, capture_output=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.splitlines()
 
-    HOME = "-y -n home -l 100%FREE ubuntu-vg-1"
+    RECORDINGS = "-y -n recordings -l 100%FREE ubuntu-vg-1"
 
-    def test_t3_gets_a_quarter_of_the_space_within_limits(self):
-        for free, size in ((64, 32), (256, 64), (1700, 128)):
-            self.assertEqual(self.allocate(free), [f"-y -n t3 -L {size}g ubuntu-vg-1", self.HOME])
+    def test_the_settings_get_a_small_volume_and_recordings_the_rest(self):
+        for free, size in ((20, 4), (64, 4), (400, 25), (4000, 64)):
+            self.assertEqual(self.allocate(free), [f"-y -n data -L {size}g ubuntu-vg-1", self.RECORDINGS])
 
-    def test_retry_after_reserving_t3_only_adds_home(self):
-        self.assertEqual(self.allocate(192, existing="t3"), [self.HOME])
-        self.assertEqual(self.allocate(0, existing="home"), [])
+    def test_a_retry_adds_only_what_is_missing(self):
+        self.assertEqual(self.allocate(192, existing="data"), [self.RECORDINGS])
+        self.assertEqual(self.allocate(0, existing="data recordings"), [])
 
-    def test_small_disk_has_one_volume(self):
-        self.assertEqual(self.allocate(63), [self.HOME])
+    def test_the_names_of_the_volumes_fit_into_an_xfs_label(self):
+        text = (STICK / "root/usr/local/lib/jiris/storage.sh").read_text()
+        names = re.search(r"for name in ([a-z ]+); do", text)[1].split()
+        self.assertIn('mkfs.xfs -L "$name" ', text)
+        self.assertLessEqual(max(map(len, names)), 12)
 
-    def test_a_swap_file_does_not_change_which_disks_get_a_volume_for_t3(self):
-        self.assertEqual(self.allocate(84, in_root=20), ["-y -n t3 -L 32g ubuntu-vg-1", self.HOME])
-        self.assertEqual(self.allocate(83, in_root=20), [self.HOME])
+    def test_the_recorder_never_gets_the_rights_of_a_login_user(self):
+        script = r"""
+set -euo pipefail
+. "$1"
+PATH=/nonexistent
+id() { [[ -n $entry ]] || return 1; [[ $1 != -u ]] || echo "$uid"; }
+getent() { echo "$entry"; }
+useradd() { entry=jiris:x:999:999::/srv/jiris:/usr/sbin/nologin uid=999; echo "$@"; }
+make_user
+"""
+        for uid, shell, good in (("", "", True), ("999", "/usr/sbin/nologin", True), ("1000", "/bin/bash", False),
+                                 ("999", "/bin/bash", False), ("1001", "/usr/sbin/nologin", False)):
+            entry = uid and f"jiris:x:{uid}:{uid}::/x:{shell}"
+            done = subprocess.run(["bash", "-c", script, "storage", STICK / "root/usr/local/lib/jiris/storage.sh"],
+                                  env={"entry": entry, "uid": uid}, text=True, capture_output=True)
+            self.assertEqual(done.returncode == 0, good, (uid, shell, done.stderr))
+            self.assertEqual("--system" in done.stdout, not uid)
 
-    def test_swap_is_at_most_an_eighth_of_the_disk_and_on_a_small_one_a_file(self):
+    def test_swap_is_at_most_an_eighth_of_the_disk_and_a_file_where_the_system_has_room(self):
         script = r"""
 . "$1"
 PATH=/nonexistent
@@ -345,8 +320,7 @@ mkswap() { :; }
 make_swap
 echo "$swap"
 """
-        for disk, ram, size, file in ((61, 8, 7, False), (126, 8, 15, True), (235, 64, 29, True), (500, 16, 32, False),
-                                      (500, 64, 62, False), (1800, 64, 64, False)):
+        for disk, ram, size, file in ((30, 8, 3, False), (61, 8, 7, False), (126, 8, 8, True), (235, 64, 16, True), (1800, 4, 4, True)):
             with self.subTest(disk=disk, ram=ram):
                 result = subprocess.run(
                     ["bash", "-c", script, "storage", STICK / "root/usr/local/lib/jiris/storage.sh"],
@@ -376,7 +350,7 @@ class FirstBootTests(unittest.TestCase):
 
     def test_a_blocked_website_stops_only_its_own_step(self):
         text = (STICK / "root/usr/local/sbin/jiris-firstboot").read_text()
-        steps = text.split("\nfinished=()", 1)[1].split("\n# Use the same tools", 1)[0]
+        steps = text.split("\nfinished=()", 1)[1].split("\n# JIRIS_HOSTNAME, else", 1)[0]
         script = "set -Eeuo pipefail\nstate=$PWD\nagetty() { :; }\nfinished=()" + \
             steps.replace("/usr/local/lib/jiris/console", ":") + r"""
 good() { echo fine; }
@@ -401,99 +375,12 @@ echo "after the error"
         self.assertIn(f"finished: start installing b\nfailed: blocked: {reason}\n", result.stdout, result.stderr)
         self.assertTrue(result.stdout.endswith(f"jiris: blocked failed, retrying in 20 s: {reason}\n"), result.stdout)
 
-    def test_the_dev_tools_install_next_to_the_other_steps(self):
-        text = (STICK / "root/usr/local/sbin/jiris-firstboot").read_text()
-        steps = text.split("\nfinished=()", 1)[1].split("\n# Use the same tools", 1)[0]
-        lanes = "\n(\n  status()" + text.split("\n(\n  status()", 1)[1].split("\n# Try the failed steps", 1)[0]
-        script = "set -Eeuo pipefail\nstate=$PWD\nagetty() { :; }\nfinished=()" + \
-            steps.replace("/usr/local/lib/jiris/console", "show") + r"""
-sync() { :; }
-show() { [[ $1 != *"dev tools"* ]] || touch tools.shown; }
-wait_for() { until [[ -e $1 ]]; do sleep 0.01; done; }
-tools() {
-  echo ran >>tools.runs; touch tools.up; wait_for desktop.up
-  [[ ! -e online ]] || return 0
-  wait_for tools.shown  # after all the others
-  echo blocked; false; echo "after the error"
-}
-desktop() { echo ran >>desktop.runs; touch desktop.up; wait_for tools.up; }
-claude() { [[ -e online ]] || { echo no claude; false; }; }
-codex() { :; }
-t3code() { :; }
-finished=(start)  # the Bash of macOS cannot expand an empty array
-""" + lanes + r"""
-echo "finished: ${finished[*]}"
-echo "failed: ${failed[*]-}"
-"""
-        with tempfile.TemporaryDirectory() as tmp:
-            def boot():
-                result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True, timeout=30)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                lines = result.stdout.splitlines()
-                return [line for line in lines if line.startswith("jiris: ")], lines[-2:]
-            screen, end = boot()
-            self.assertEqual(screen, [f"jiris: installing {what}" for what in (
-                "the agent screen", "Claude Code", "Codex", "T3 Code", "dev tools (slow)")])
-            self.assertEqual(end, ["finished: start installing the agent screen installing Codex installing T3 Code",
-                                   "failed: claude tools"])
-            self.assertEqual(Path(tmp, "tools.log").read_text(), "blocked\n")
-            self.assertFalse(Path(tmp, "tools.done").exists())
-            # The next try runs only the two steps that failed.
-            Path(tmp, "online").touch()
-            screen, end = boot()
-            self.assertEqual(screen[0], "jiris: installing Claude Code")
-            self.assertEqual(end, ["finished: start installing the agent screen installing Claude Code installing Codex "
-                                   "installing T3 Code installing dev tools", "failed: "])
-            self.assertEqual(Path(tmp, "tools.runs").read_text(), "ran\nran\n")
-            self.assertEqual(Path(tmp, "desktop.runs").read_text(), "ran\n")
-
-    def test_the_installers_stay_in_the_service(self):
-        text = (STICK / "root/usr/local/sbin/jiris-firstboot").read_text()
-        code = re.sub(r"^\s*#.*$", "", text, flags=re.M)
-        self.assertIn("runuser -u", code)
-        self.assertNotRegex(code, r"runuser (-l|--login|-) ")
-
-    def test_go_install_and_cargo_install_are_on_path(self):
-        text = (STICK / "root/usr/local/sbin/jiris-firstboot").read_text()
-        line = re.search(r"^tool_path='([^']+)'$", text, re.M).group(1)
-        with tempfile.TemporaryDirectory() as tmp:
-            for folder, name in (("go/bin", "gohi"), (".cargo/bin", "rshi")):
-                f = Path(tmp, folder, name)
-                f.parent.mkdir(parents=True)
-                f.write_text("#!/bin/sh\n")
-                f.chmod(0o755)
-            r = subprocess.run(["bash", "-c", f'HOME={tmp}; {line}; command -v gohi; command -v rshi'],
-                               capture_output=True, text=True, env={"HOME": tmp, "PATH": "/usr/bin:/bin"})
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual([Path(p).name for p in r.stdout.split()], ["gohi", "rshi"])
-
-    @unittest.skipUnless(shutil.which("flock"), "needs flock")
-    def test_two_steps_never_use_apt_at_the_same_time(self):
-        text = (STICK / "root/usr/local/sbin/jiris-firstboot").read_text()
-        steps = "one_apt() {" + text.split("\none_apt() {", 1)[1].split("\n# A power cut during", 1)[0]
-        script = "set -Eeuo pipefail\n" + steps.replace("/run/jiris-firstboot", "$PWD") \
-            .replace("/usr/local/sbin/jiris-desktop-setup", "setup") + r"""
-use_apt() { echo "$1 starts" >>apt; sleep 0.3; echo "$1 ends" >>apt; }
-setup() { use_apt desktop; false; echo "after the error"; }
-as_user() { case $1 in *install-deps*) use_apt playwright ;; esac; }
-desktop & one=$!
-tools & two=$!
-wait $two
-! wait $one
-"""
-        with tempfile.TemporaryDirectory() as tmp:
-            result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True, timeout=30)
-            self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
-            turns = Path(tmp, "apt").read_text().splitlines()
-        self.assertCountEqual(turns, ["desktop starts", "desktop ends", "playwright starts", "playwright ends"])
-        self.assertEqual(turns[0].split()[0], turns[1].split()[0])
-
     def test_failed_steps_are_tried_again_for_10_minutes(self):
         text = (STICK / "root/usr/local/sbin/jiris-firstboot").read_text()
         start = "\n[[ -e $state/retry ]]"
         block = start + text.split(start, 1)[1].split("\nfinished=()", 1)[0]
         script = "set -euo pipefail\nstate=$PWD\nstatus() { echo $1; }\nlast_line() { :; }\nfailed=($names)\n" + block
-        for names, minutes, done in (("claude", 0, False), ("claude", 9, False), ("claude", 11, True), ("", 0, True)):
+        for names, minutes, done in (("app", 0, False), ("app", 9, False), ("app", 11, True), ("", 0, True)):
             with self.subTest(names=names, minutes=minutes), tempfile.TemporaryDirectory() as tmp:
                 if minutes:
                     Path(tmp, "retry").touch()
@@ -510,196 +397,65 @@ wait $two
         for status, title in (
                 (f"ready: {rest}", "42m  READY "),
                 ("ready: ssh sam@box (Tailscale not joined: invalid key)", "43m  READY, BUT SOMETHING IS MISSING "),
-                (f"incomplete, desktop failed (see /var/lib/jiris/desktop.log): {rest}", "43m  READY, BUT SOMETHING IS MISSING "),
-                (f"dev tools incomplete (see /var/lib/jiris/tools.log): {rest}", "43m  READY, BUT SOMETHING IS MISSING ")):
+                (f"incomplete, app failed (see /var/lib/jiris/app.log): {rest}", "43m  READY, BUT SOMETHING IS MISSING ")):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
                 subprocess.run(["bash", "-c", console, "console", status], cwd=tmp, check=True)
                 self.assertIn(title, Path(tmp, "issue.d/jiris.issue").read_text())
 
-    def test_the_ping_says_only_that_an_install_finished(self):
+    def test_the_login_screen_counts_all_steps(self):
         text = (STICK / "root/usr/local/sbin/jiris-firstboot").read_text()
-        ping = "count_install() {" + text.split("\ncount_install() {", 1)[1].split("\nEOF\n}\n", 1)[0] + "\nEOF\n}\n"
-        script = "set -Eeuo pipefail\nstate=$PWD\ntrap 'echo trapped' ERR\n" \
-            'curl() { echo "${@: -1}" >>urls; cat >body; return 6; }\n' + ping + "count_install\ncount_install\necho rebooting"
-        for on in ("1", "0", None):  # None: settings from before the ping
-            with self.subTest(on=on), tempfile.TemporaryDirectory() as tmp:
-                result = subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True,
-                                        env={"PATH": os.environ["PATH"]} | ({"JIRIS_INSTALL_PING": on} if on else {}))
-                # A failed ping does not stop first boot.
-                self.assertEqual((result.returncode, result.stdout), (0, "rebooting\n"), result.stderr)
-                self.assertEqual(Path(tmp, "body").exists(), on == "1")
-                if on != "1":
-                    continue
-                # Running first boot again does not send it again.
-                self.assertEqual(Path(tmp, "urls").read_text(), "https://ingest.t3.codes/v2/events\n")
-                body = json.loads(Path(tmp, "body").read_text())
-                (event,) = body.pop("events")
-                self.assertEqual(body, {"schemaVersion": 2, "tier": "minimal", "installId": None})
-                self.assertRegex(event.pop("uuid"), r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$")
-                self.assertRegex(event.pop("timestamp"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
-                self.assertEqual(event, {"event": "jiris.install_completed", "properties": {}})
+        console = (STICK / "root/usr/local/lib/jiris/console").read_text()
+        steps = re.findall(r'^(?:try_)?step \w+ "', text, re.M)
+        self.assertEqual(int(re.search(r"^steps=(\d+)", console, re.M)[1]), len(steps))
 
-
-class DevToolsTests(unittest.TestCase):
-    def test_a_tool_from_github_needs_a_release_tag(self):
-        tools = {  # its newest tag, the file of that release, and where the program is in it
-            "delta": ("0.1", "delta-0.1-x86_64-unknown-linux-musl.tar.gz", "delta-0.1-x86_64-unknown-linux-musl/delta"),
-            "lazygit": ("v0.2", "lazygit_0.2_Linux_x86_64.tar.gz", "lazygit"),
-            "fd": ("v0.3", "fd-v0.3-x86_64-unknown-linux-musl.tar.gz", "fd-v0.3-x86_64-unknown-linux-musl/fd"),
-            "rg": ("0.4", "ripgrep-0.4-x86_64-unknown-linux-musl.tar.gz", "ripgrep-0.4-x86_64-unknown-linux-musl/rg"),
-            "just": ("0.5", "just-0.5-x86_64-unknown-linux-musl.tar.gz", "just"),
-            "cloc": ("v0.6", "cloc-0.6.pl", None),
-            "hyperfine": ("v0.7", "hyperfine-v0.7-x86_64-unknown-linux-musl.tar.gz", "hyperfine-v0.7-x86_64-unknown-linux-musl/hyperfine")}
-        stubs = dict.fromkeys("git gh tig jq btop tmux fnm ffmpeg yt-dlp tokei go bun vp pnpm opencode ccusage npx".split(), "") | {
-            "uname": '[ "$1" = -s ] && echo Linux || echo x86_64',
-            # A lookup answers $ANSWER with the project and its tag. A download is a real file.
-            "curl": """for url; do :; done
-                case $url in
-                */releases/latest) p=${url#https://github.com/} p=${p%/releases/latest}
-                    printf "$ANSWER" "$p" "$(cat "$HOME/tags/${p#*/}")"; exit $STATUS ;;
-                esac
-                echo "$url" >>"$HOME/downloads"; cp "$HOME/files/${url##*/}" $3"""}
-        for status, answer, works in (("0", "https://github.com/%s/releases/tag/%s", True), ("0", "https://github.com/%s/releases", False),
-                                      ("35", "", False), ("56", "https://github.com/%s/releases/tag/%s", False)):
-            with self.subTest(curl=status, answer=answer), tempfile.TemporaryDirectory() as tmp:
-                for name, text in stubs.items():
-                    Path(tmp, name).write_text(f"#!/bin/bash\n{text}\n")
-                    Path(tmp, name).chmod(0o755)
-                for name in ("bash", "cat", "chmod", "cp", "install", "mkdir", "mktemp", "rm", "tar"):
-                    Path(tmp, name).symlink_to(shutil.which(name))
-                Path(tmp, "tags").mkdir()
-                Path(tmp, "files").mkdir()
-                Path(tmp, "downloads").touch()
-                for tool, (tag, file, inner) in tools.items():
-                    Path(tmp, "tags", {"rg": "ripgrep"}.get(tool, tool)).write_text(tag)
-                    Path(tmp, "program").write_text(f"This is {tool}")
-                    if inner:
-                        with tarfile.open(Path(tmp, "files", file), "w") as archive:
-                            archive.add(Path(tmp, "program"), inner)
-                    else:
-                        shutil.copy(Path(tmp, "program"), Path(tmp, "files", file))
-                result = subprocess.run(["bash", str(STICK / "install-linux-user.sh")], text=True, capture_output=True,
-                                        env={"HOME": tmp, "PATH": tmp, "STATUS": status, "ANSWER": answer})
-                installed = {path.name: path.read_text() for path in Path(tmp, ".local/bin").iterdir()}
-                self.assertEqual(installed, {tool: f"This is {tool}" for tool in tools} if works else {}, result.stderr)
-                self.assertEqual(len(Path(tmp, "downloads").read_text().split()), len(tools) if works else 0)
-
-    def test_a_blocked_website_costs_only_its_own_tool(self):
-        stubs = dict.fromkeys("git gh delta lazygit tig rg fd jq btop tmux ffmpeg cloc tokei just hyperfine go vp pnpm npx".split(), "") | {
-            "uname": '[ "$1" = -s ] && echo Linux || echo x86_64',
-            "bun": "mkdir -p ~/.bun/bin; cp $0 ~/.bun/bin/ccusage",
-            "curl": """case "$*" in
-                *fnm*) exit 6 ;;
-                *yt-dlp*) echo half >"$3"; exit 18 ;;
-                *opencode*) echo 'mkdir -p ~/.opencode/bin; echo >~/.opencode/bin/opencode; chmod +x ~/.opencode/bin/opencode' ;;
-            esac"""}
+    def test_an_installed_pc_gets_the_new_packages_once(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name, text in stubs.items():
-                Path(tmp, name).write_text(f"#!/bin/sh\n{text}\n")
-                Path(tmp, name).chmod(0o755)
-            for name in ("bash", "cat", "chmod", "cp", "install", "mkdir", "mktemp", "rm"):
-                Path(tmp, name).symlink_to(shutil.which(name))
-            result = subprocess.run(["bash", str(STICK / "install-linux-user.sh")], text=True, capture_output=True,
-                                    env={"HOME": tmp, "PATH": tmp})
-        self.assertEqual(result.returncode, 1)
-        missing = [line.split()[1] for line in result.stdout.splitlines() if line.startswith("  MISS")]
-        self.assertEqual(missing, ["fnm", "yt-dlp"], result.stdout + result.stderr)
+            path = Path(tmp, "path")
+            path.mkdir()
+            for name, text in {"dpkg-query": '[ "$4" = new ] && ! [ -e new ] || echo installed',
+                               "apt-get": 'echo "$@" >>log; [ -z "$FAIL" ] || exit 1; case "$*" in *install*) touch new ;; esac',
+                               "systemctl": 'echo systemctl "$@" >>log'}.items():
+                (path / name).write_text(f"#!/bin/sh\n{text}\n")
+                (path / name).chmod(0o755)
+            Path(tmp, "list").write_text("base_packages=(old new)\n")
+            script = (STICK / "root/usr/local/sbin/jiris-packages").read_text()
+            script = script.replace("/usr/local/lib/jiris/packages.sh", f"{tmp}/list").replace("/var/lib/jiris/packages.installed", f"{tmp}/stamp")
 
-    def test_half_of_an_installer_does_not_run(self):
-        stubs = dict.fromkeys("git gh delta lazygit tig rg fd jq btop tmux ffmpeg yt-dlp cloc tokei just hyperfine go npx ccusage".split(), "") | {
-            "uname": '[ "$1" = -s ] && echo Linux || echo x86_64',
-            # The first half of each installer already puts the program in its place.
-            "curl": """case "$*" in *fnm*) t=fnm ;; *bun*) t=bun ;; *vite*) t=vp ;; *pnpm*) t=pnpm ;; *) t=opencode ;; esac
-                echo "echo $t \\$* >>~/ran; echo >~/.local/bin/$t; chmod +x ~/.local/bin/$t"
-                exit $STATUS"""}
-        for status, code, ran in (("18", 1, ""), ("0", 0, "fnm --install-dir {}/.local/bin --skip-shell\nbun\nvp\npnpm\nopencode\n")):
-            with self.subTest(curl=status), tempfile.TemporaryDirectory() as tmp:
-                for name, text in stubs.items():
-                    Path(tmp, name).write_text(f"#!/bin/sh\n{text}\n")
-                    Path(tmp, name).chmod(0o755)
-                for name in ("bash", "cat", "chmod", "env", "mkdir", "mktemp", "rm", "sh"):
-                    Path(tmp, name).symlink_to(shutil.which(name))
-                Path(tmp, "ran").touch()
-                result = subprocess.run(["bash", str(STICK / "install-linux-user.sh")], text=True, capture_output=True,
-                                        env={"HOME": tmp, "PATH": tmp, "STATUS": status})
-                self.assertEqual(Path(tmp, "ran").read_text(), ran.format(tmp), result.stdout + result.stderr)
-                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+            def run(**env):
+                Path(tmp, "log").write_text("")
+                done = subprocess.run(["bash", "-c", script], cwd=tmp, env={"PATH": f"{path}:{os.environ['PATH']}", "FAIL": "", **env}, capture_output=True)
+                return done.returncode, Path(tmp, "log").read_text().splitlines()
+            self.assertEqual(run(FAIL="1"), (1, ["update"]))  # no internet: again in an hour
+            self.assertEqual(run(), (0, ["update", "-y --no-remove install new", "systemctl try-restart --no-block jiris-detect.service"]))
+            Path(tmp, "new").unlink()  # the owner removed it
+            self.assertEqual(run(), (0, []))
 
-    def test_half_of_an_installer_does_not_run_in_first_boot(self):
+    def test_the_recorder_gets_the_secrets_of_the_stick_and_nobody_else(self):
         text = (STICK / "root/usr/local/sbin/jiris-firstboot").read_text()
-        tools = "try_tool_install() {" + text.split("\ntry_tool_install() {", 1)[1].split("\n# The agent screen:", 1)[0]
-        # as_user runs its commands in the same way, but as the user.
-        script = """as_user() { bash -c "set -o pipefail; $1"; }\none_apt() { :; }\nsleep() { :; }\n""" + tools + "\ntools"
-        for status, ran in (("18", ""), ("0", "https://vite.plus\nhttps://astral.sh/uv/install.sh\n")):
-            with self.subTest(curl=status), tempfile.TemporaryDirectory() as tmp:
-                Path(tmp, "curl").write_text('#!/bin/sh\necho "echo $2 >>ran"\nexit $STATUS\n')
-                Path(tmp, "curl").chmod(0o755)
-                for name in ("bash", "sh"):
-                    Path(tmp, name).symlink_to(shutil.which(name))
-                Path(tmp, "ran").touch()
-                subprocess.run(["bash", "-c", script], cwd=tmp, env={"PATH": tmp, "STATUS": status}, capture_output=True)
-                self.assertEqual(Path(tmp, "ran").read_text(), ran)
-
-    def test_a_failed_playwright_chromium_download_fails_verification(self):
-        stubs = dict.fromkeys("git gh delta lazygit tig rg fd jq btop tmux fnm ffmpeg yt-dlp cloc tokei just curl hyperfine go vp pnpm opencode".split(), "") | {
-            "uname": '[ "$1" = -s ] && echo Linux || echo x86_64',
-            "bun": "mkdir -p ~/.bun/bin; cp $0 ~/.bun/bin/ccusage",
-            "npx": "exit 1",
-        }
+        hand_over = "hand_over() {" + text.split("\nhand_over() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        script = """set -Eeuo pipefail
+mountpoint() { [[ -e mounted ]]; }
+sync() { :; }
+install() { [[ "$1 $2 $3 $4" == "-o jiris -g jiris" ]] && command install "${@:5}"; }
+""" + hand_over.replace("/etc/jiris", "$PWD/etc").replace("/srv/jiris/data", "$PWD/data") + "hand_over\necho done\n"
         with tempfile.TemporaryDirectory() as tmp:
-            for name, text in stubs.items():
-                Path(tmp, name).write_text(f"#!/bin/sh\n{text}\n")
-                Path(tmp, name).chmod(0o755)
-            for name in ("bash", "cat", "chmod", "cp", "install", "mkdir", "mktemp", "rm"):
-                Path(tmp, name).symlink_to(shutil.which(name))
-            result = subprocess.run(["bash", str(STICK / "install-linux-user.sh")], text=True, capture_output=True,
-                                    env={"HOME": tmp, "PATH": tmp})
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        missing = [line.split()[1] for line in result.stdout.splitlines() if line.startswith("  MISS")]
-        self.assertEqual(missing, ["playwright-chromium"], result.stdout + result.stderr)
-        self.assertNotIn("All common tools present.", result.stdout)
+            for folder in ("etc", "data"):
+                Path(tmp, folder).mkdir()
+            for name in ("pairing-code", "initial-settings.json"):
+                Path(tmp, "etc", name).write_text(name)
+
+            def run():
+                return subprocess.run(["bash", "-c", script], cwd=tmp, text=True, capture_output=True).stdout
+            self.assertEqual(run(), "")  # the disk is not there yet, so nothing moves
+            self.assertEqual(len(list(Path(tmp, "etc").iterdir())), 2)
+            Path(tmp, "mounted").touch()
+            for _ in range(2):  # and again after a power cut
+                self.assertEqual(run(), "done\n")
+                self.assertEqual(list(Path(tmp, "etc").iterdir()), [])
+                for name in ("pairing-code", "initial-settings.json"):
+                    self.assertEqual(Path(tmp, "data", name).read_text(), name)
+                    self.assertEqual(Path(tmp, "data", name).stat().st_mode & 0o777, 0o600)
 
 
-class AgentUpdateTests(unittest.TestCase):
-    def update(self, *tools, codex=".codex/packages/standalone/releases/1/bin/codex",
-               removed=False):
-        """Runs the hourly job with stand-ins for these tools. Returns its result and their calls."""
-        with tempfile.TemporaryDirectory() as tmp:
-            bin_dir, log = Path(tmp, ".local/bin"), Path(tmp, "log")
-            bin_dir.mkdir(parents=True)
-            for name in (*tools, "curl"):
-                script = f'#!/bin/sh\necho "{name} $*" >>{log}\n'
-                if name == "curl":
-                    script += f"echo 'echo installer $CODEX_NON_INTERACTIVE >>{log}'\n"
-                file = Path(tmp, codex) if name == "codex" else Path(bin_dir, name)
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text(script)
-                file.chmod(0o755)
-                if name == "codex":
-                    Path(bin_dir, name).symlink_to(file)
-                    if removed:
-                        file.unlink()
-            result = subprocess.run(["bash", str(STICK / "root/usr/local/bin/jiris-update-agents")],
-                                    env={"HOME": tmp}, text=True, capture_output=True)
-            return result, log.read_text().splitlines()
-
-    def test_the_hourly_update_leaves_the_codex_server_alone(self):
-        result, calls = self.update("codex", "claude")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, ["curl -fsSL https://chatgpt.com/codex/install.sh", "installer 1",
-                                 "claude install latest", "codex --version", "claude --version"])
-
-    def test_a_codex_from_npm_updates_itself(self):
-        result, calls = self.update("codex", "claude", codex=".local/lib/node_modules/@openai/codex/bin/codex.js")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, ["codex update", "claude install latest", "codex --version", "claude --version"])
-
-    def test_the_hourly_update_does_not_bring_back_a_removed_codex(self):
-        result, calls = self.update("claude")
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(calls, ["claude install latest", "claude --version"])
-
-    def test_the_hourly_update_does_not_bring_back_a_codex_whose_link_is_left(self):
-        result, calls = self.update("codex", "claude", removed=True)
-        self.assertEqual(result.returncode, 1)
-        self.assertEqual(calls, ["claude install latest", "claude --version"])
+if __name__ == "__main__":
+    unittest.main()

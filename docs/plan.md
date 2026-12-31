@@ -5,7 +5,10 @@ For agents. Update it when you finish a part.
 ## Done
 
 - Installer from t3os 0.0.9, without its agent desktop: disk layout for recordings, first boot,
-  Tailscale, firewall, watchdogs (`stick/`).
+  Tailscale, firewall, watchdogs (`stick/`). The stick brings the first pairing code and the first
+  settings. `tests/vm-install.sh` installs it in a VM, cuts the power, and updates it.
+- Releases: `bin/bundle` builds the same bytes from the same commit, `bin/publish` signs on the
+  owner's computer, and GitHub Actions only runs `bin/check` (`docs/releases.md`).
 - Updater with signed releases, health check, rollback and repair after a power cut
   (`jiris-update`, `tests/test_update.py`).
 - API contract (`api/openapi.yaml`). A test checks that every operation in it exists.
@@ -27,14 +30,23 @@ For agents. Update it when you finish a part.
 
 ## Next
 
-1. A stick that installs in a VM, then on a real PC.
+1. Install on a real PC, with a real Tailscale key and a Coral. Then the first release
+   (`docs/releases.md`).
 2. The iOS app on TestFlight.
 3. A Coral and a graphics chip in a real PC. So far only tests with the CPU.
 4. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
    only when somebody needs them.
+5. Drivers for a PCIe Coral and for NVIDIA are not in 0.1 (`docs/detection.md`).
 
 ## Choices
 
+- **`jiris-apply` looks at its files each second.** A `systemd.path` unit missed changes: a file that is
+  renamed right after it was made, and a change that comes when the service ends.
+- **Releases are signed on the owner's computer, not in GitHub Actions.** Whoever gets into the
+  GitHub account can then not send code to the cameras. The PCs know a second key that is offline.
+- **cloudflared comes from Cloudflare's apt repository** with its key in this repo, and a pin allows
+  only this one package. `unattended-upgrades` updates it. It runs only when the owner turned access
+  from outside on.
 - **Recordings are one-minute fragmented MP4 files** with a part each second, and phones play them
   without converting. An open file goes to the disk every two seconds, so a power cut loses about
   three. A file comes into the index only when it is on the disk (`internal/record`). Other files

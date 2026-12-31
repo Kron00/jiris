@@ -4,9 +4,9 @@
 #   tests/private-check.sh                           keys, home folders, tailnets, private addresses
 #   PRIVATE_TERMS=$'word\nother' tests/private-check.sh    these words too, one regex per line
 #
-# In CI, PRIVATE_TERMS is an Actions secret. A list of private names in the
-# repo would publish them. The output is only file:line, because CI logs are
-# public too.
+# On the owner's computer, ~/.config/jiris/private-terms has such words too: names, places and PCs.
+# A list of them in the repo would publish them. GitHub Actions has no secrets, so it checks only
+# the patterns. The output is only file:line, because its logs are public.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 self=tests/private-check.sh
@@ -28,7 +28,7 @@ check 'tailnet name' -P -e '(?<![\w-])(?!(login|your-tailnet|example)\.)[a-z0-9-
 check 'private address' -P -e '(?<!nvidia[_-]curand[- ])\b(?!(100\.64\.0\.0/10|10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16)\b)(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b'
 while IFS= read -r term; do
   [[ -z $term ]] || check 'private term' -iP -e "(?<![a-z0-9])($term)(?![a-z0-9])"
-done <<<"${PRIVATE_TERMS:-}"
+done < <(printf '%s\n' "${PRIVATE_TERMS:-}"; cat "${JIRIS_HOME:-$HOME/.config/jiris}/private-terms" 2>/dev/null)
 if ((found)); then
   echo "private-check: remove these before the repo is public" >&2
   exit 1

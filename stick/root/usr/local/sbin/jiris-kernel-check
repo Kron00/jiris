@@ -2,7 +2,7 @@
 # Says so when the running kernel is broken on this machine: it crashed before,
 # or it has no working driver for a network card. jiris-kernel-check.service
 # runs it at boot. The error shows on the console, which needs no network, at
-# SSH login, and in jiris-doctor. It never changes the kernel. A crash error goes
+# SSH login. It never changes the kernel. A crash error goes
 # away when the box runs another kernel.
 # $1 is a fake root for tests.
 set -uo pipefail
@@ -33,8 +33,7 @@ if ((${#errors[@]})); then
   {
     echo "ERROR: kernel $kernel has a problem on this machine."
     printf '  %s\n' "${errors[@]}"
-    echo "  What to do: run jiris guide catches on this PC, also over SSH, or give an agent this link:"
-    echo "  https://github.com/Kron00/jiris#known-catches"
+    echo "  To use the older kernel: restart, press Esc, pick it in Advanced options."
   } >"$out"
   chmod 644 "$out"
   # agetty reads backslashes as escapes.

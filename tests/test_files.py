@@ -1,15 +1,12 @@
 """Syntax checks for the files that only a real install would load.
 Run: python3 -m unittest discover tests"""
 
-import json
 import os
-import pwd
 import re
 import shutil
 import subprocess
 import tempfile
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 STICK = Path(__file__).resolve().parents[1] / "stick"
@@ -22,10 +19,6 @@ except ImportError:
 
 
 class FileTests(unittest.TestCase):
-    def test_json_and_xml_parse(self):
-        json.loads((ROOT / "etc/claude-code/managed-settings.json").read_text())
-        ET.parse(ROOT / "etc/xdg/jiris/openbox-menu.xml")
-
     @unittest.skipUnless(yaml, "needs PyYAML")
     def test_yaml_parses_and_every_placeholder_is_filled_in(self):
         text = (STICK / "autoinstall.yaml").read_text()
@@ -44,7 +37,7 @@ class FileTests(unittest.TestCase):
                 for unit in (ROOT / "etc/systemd" / scope).glob("*.*"):
                     if unit.is_file():
                         Path(tmp, unit.name).write_text(re.sub(
-                            r"^(Exec\w+=-?)/usr/(local/s?bin|local/lib/jiris|s?bin)/\S+", r"\1/bin/true", unit.read_text(), flags=re.M))
+                            r"^(Exec\w+=-?)/(opt/jiris/current/bin|opt/jiris/current/detector/bin|usr/(local/s?bin|local/lib/jiris|s?bin))/\S+", r"\1/bin/true", unit.read_text(), flags=re.M))
                 units = sorted(map(str, Path(tmp).iterdir()))
                 result = subprocess.run(["systemd-analyze", f"--{scope}", "verify", "--man=no", *units],
                                         capture_output=True, text=True)
@@ -80,36 +73,11 @@ class FileTests(unittest.TestCase):
                 re.search(r"[>|] */etc/issue(?!\.d/)|sed -i.* /etc/issue(?!\.d/)", path.read_text(errors="ignore"))]
         self.assertEqual(ours, [])
 
-    def test_the_screen_services_run_only_in_the_account_of_jiris(self):
-        me = pwd.getpwuid(os.getuid()).pw_name
-        other = next(user.pw_name for user in pwd.getpwall() if user.pw_name != me)
-        for unit in ("display", "wm", "panel", "spaced"):
-            text = (ROOT / f"etc/systemd/user/jiris-{unit}.service").read_text()
-            [script] = re.findall(r"^ExecCondition=/bin/sh -c '(.*)'$", text, re.M)
-            for owner, runs in ((f"JIRIS_USER={me}\n", True), (f"JIRIS_USER={other}\n", False),
-                                ("JIRIS_USER=no-such-user\n", True), (None, True)):  # a renamed account, an old server
-                with self.subTest(unit=unit, owner=owner), tempfile.TemporaryDirectory() as tmp:
-                    if owner:
-                        Path(tmp, "settings").write_text(owner)
-                    command = script.replace("$$", "$").replace("%u", me).replace("/etc/jiris", tmp)
-                    done = subprocess.run(["sh", "-c", command], capture_output=True)
-                    self.assertEqual(done.returncode == 0, runs)
-
     def test_programs_are_executable_in_git(self):
-        """late.sh sets the modes at the install, but an update takes them from Git (UPDATING.md)."""
-        for folder in ("usr/local/bin", "usr/local/sbin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):
+        """late.sh sets the modes at the install, but an update takes them from Git."""
+        for folder in ("usr/local/sbin", "etc/networkd-dispatcher/routable.d", "etc/update-motd.d"):
             for path in (ROOT / folder).iterdir():
                 self.assertTrue(path.stat().st_mode & 0o100, path)
-
-    @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
-    def test_the_folder_of_the_screens_goes_only_at_a_restart(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp, "tmp/jiris-spaces")
-            Path(folder, "by-key").mkdir(parents=True)
-            for boot, stays in (([], True), (["--boot"], False)):
-                subprocess.run(["systemd-tmpfiles", f"--root={tmp}", "--create", "--remove", *boot,
-                                ROOT / "etc/tmpfiles.d/jiris-spaces.conf"], check=True)
-                self.assertEqual(folder.exists(), stays)
 
     @unittest.skipUnless(shutil.which("systemd-tmpfiles"), "needs systemd")
     def test_ssh_from_ghostty_and_kitty_finds_the_terminal(self):
@@ -118,39 +86,8 @@ class FileTests(unittest.TestCase):
             links = {path.name: str(path.readlink()) for path in Path(tmp, "usr/share/terminfo/x").iterdir()}
         self.assertEqual(links, {"xterm-ghostty": "/usr/share/terminfo/g/ghostty", "xterm-kitty": "/usr/share/terminfo/k/kitty"})
 
-    @unittest.skipUnless(shutil.which("tmux"), "needs tmux")
-    def test_a_job_in_tmux_does_not_get_the_agent_that_started_the_server(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            person = {"PATH": os.environ["PATH"], "HOME": tmp, "TMUX_TMPDIR": tmp, "SHELL": "/bin/sh"}
-            agent = dict.fromkeys(("JIRIS_AGENT", "JIRIS_SCREEN", "JIRIS_DISPLAY",
-                                   "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"), "/dev/null")
-            agent["BASH_ENV"] = "/usr/local/lib/jiris/agent-shell.sh"
-            tmux = ["tmux", "-f", str(ROOT / "etc/tmux.conf")]
-            # The last one has a server of its own, and a BASH_ENV that is not from jiris.
-            try:
-                for name, server, env, kept in (("agent", "shared", person | agent, {"JIRIS_SCREEN"}),
-                                                ("person", "shared", person, set()),
-                                                ("own", "own", person | {"BASH_ENV": "/dev/null"}, {"BASH_ENV"})):
-                    call = [*tmux, "-L", server]
-                    subprocess.run([*call, "new-session", "-d", "-s", name, f"env >'{tmp}/{name}'; tmux wait-for -S {name}; sleep 60"],
-                                   env=env, check=True, timeout=10)
-                    subprocess.run([*call, "wait-for", name], env=person, check=True, timeout=10)
-                    found = {line.split("=", 1)[0] for line in Path(tmp, name).read_text().splitlines()}
-                    self.assertIn("HOME", found)
-                    self.assertEqual(found & set(agent), kept)
-            finally:
-                for server in ("shared", "own"):
-                    subprocess.run([*tmux, "-L", server, "kill-server"], env=person, capture_output=True)
-
-    def test_background_job_command_keeps_shell_variables(self):
-        # Without the option, systemd empties ${VAR} before the shell of the job sees it.
-        commands = re.findall(r"`(systemd-run [^`]*)`", (ROOT / "etc/jiris/AGENTS.md").read_text())
-        self.assertTrue(commands)
-        for command in commands:
-            self.assertIn("--expand-environment=no", command.split())
-
     @unittest.skipUnless(shutil.which("apt-get"), "needs apt")
-    def test_apt_get_waits_for_another_agent_to_finish_installing(self):
+    def test_apt_get_waits_for_another_install(self):
         import fcntl
         import os
         import select
@@ -186,36 +123,59 @@ class FileTests(unittest.TestCase):
                 self.assertIn(b"Waiting for cache lock:", progress)
             _, error = proc.communicate(timeout=10)
             self.assertEqual(proc.returncode, 0, error)
+    @unittest.skipUnless(shutil.which("udevadm"), "needs udev")
+    def test_udev_accepts_the_rules(self):
+        done = subprocess.run(["udevadm", "verify", "--no-style", *(STICK.parent / "detector/udev").iterdir()], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
-    def test_every_link_to_this_repo_is_the_right_one(self):
-        """With a wrong address, `jiris` and the doctor never see a new release."""
-        repo, owners = STICK.parent, {}
-        for path in repo.rglob("*"):
-            name = path.relative_to(repo)
-            if path.is_file() and not {".git", ".cache", "__pycache__"} & set(name.parts):
-                found = re.findall(r"github(?:usercontent)?\.com[/:](?:repos/)?([\w-]+)/jiris\b", path.read_text(errors="ignore"))
-                if found:
-                    owners[str(name)] = set(found)
-        self.assertEqual({name: who for name, who in owners.items() if who != {"pingdotgg"}}, {})
-        for name in ("README.md", "bin/jiris-doctor", "stick/root/usr/local/bin/jiris"):
-            self.assertIn(name, owners)
+    def test_the_detector_may_use_a_coral(self):
+        rules = (STICK.parent / "detector/udev/60-jiris-detect.rules").read_text()
+        for device in ('ATTR{idVendor}=="1a6e", ATTR{idProduct}=="089a"', 'ATTR{idVendor}=="18d1", ATTR{idProduct}=="9302"', 'SUBSYSTEM=="apex"'):
+            self.assertRegex(rules, rf'(?m)^[^#]*{re.escape(device)}, MODE="0660", GROUP="plugdev"$')
+        unit = (ROOT / "etc/systemd/system/jiris-detect.service").read_text()
+        self.assertRegex(unit, r"(?m)^SupplementaryGroups=.*\bplugdev\b")
+        self.assertNotRegex(unit, r"(?m)^(PrivateDevices|PrivateUsers)=")
 
-    def test_every_release_says_what_an_installed_box_needs(self):
-        """An agent updates a box from these notes (UPDATING.md)."""
-        text = (STICK.parent / "CHANGELOG.md").read_text()
-        releases = re.split(r"^## (?=v\d)", text, flags=re.M)[1:]
-        self.assertTrue(releases)
-        for release in releases:
-            version = release.split()[0]
-            part = re.search(r"^### On a box you already have\n+(.*?)(?=^#|\Z)", release, flags=re.M | re.S)
-            self.assertTrue(part, version)
-            if part[1].strip() == "Nothing.":
-                continue
-            items = re.split(r"^\*\*(?=[a-z0-9-]+: )", part[1], flags=re.M)
-            self.assertEqual(items[0].strip(), "", version)
-            for item in items[1:]:
-                for field in ("Why", "Do", "Restarts", "Check"):
-                    self.assertRegex(item, rf"(?m)^- {field}: \S", f"{version} {item.splitlines()[0]}")
+    @unittest.skipUnless(shutil.which("gpg"), "needs gpg")
+    def test_cloudflared_has_only_the_key_that_we_checked(self):
+        text = (ROOT / "usr/local/share/jiris/cloudflared.sources").read_text()
+        key = re.sub(r"(?m)^ \.?", "", text.split("Signed-By:\n", 1)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run(["gpg", "--homedir", tmp, "--show-keys", "--with-colons"], input=key, text=True, capture_output=True)
+        lines = [line.split(":") for line in done.stdout.splitlines()]
+        self.assertEqual([line[0] for line in lines].count("pub"), 1, done.stderr)
+        self.assertEqual(next(line[9] for line in lines if line[0] == "fpr"), "CC94B39C77AE7342A68B89628A682D308D4E5E73")
+        self.assertIn("CC94 B39C 77AE 7342 A68B 8962 8A68 2D30 8D4E 5E73", text)
+
+    def test_nothing_turns_the_tunnel_on_by_itself(self):
+        """Nothing is reachable from the internet until the owner says yes. Only jiris-apply enables it."""
+        for path in [STICK / "late.sh", *(ROOT / "usr/local/sbin").iterdir()]:
+            if path.is_file() and path.name != "jiris-apply":
+                self.assertNotRegex(path.read_text(), r"systemctl[^\n]*(\\\n[^\n]*)*jiris-tunnel", path)
+
+    def test_every_script_and_unit_that_first_boot_enables_exists(self):
+        units = {path.name for path in (ROOT / "etc/systemd/system").iterdir()}
+        listed = (ROOT / "usr/local/lib/jiris/units").read_text().split()
+        self.assertLessEqual(set(listed), units)
+        self.assertIn("xargs systemctl enable </usr/local/lib/jiris/units", (ROOT / "usr/local/sbin/jiris-firstboot").read_text())
+        for path in (STICK / "late.sh", ROOT / "usr/local/sbin/jiris-firstboot"):
+            text = path.read_text().replace("\\\n", " ")
+            for line in re.findall(r"systemctl enable (.*)", text):
+                self.assertLessEqual({unit for unit in line.split() if re.match(r"jirisd?[.-]", unit)}, units, path)
+
+    def test_the_workflows_cannot_give_anything_away(self):
+        """The repo is public, and everybody can open a pull request."""
+        files = list((STICK.parent / ".github/workflows").iterdir())
+        self.assertTrue(files)
+        for path in files:
+            text = re.sub(r"(?m)(^|\s)#.*$", "", path.read_text())
+            for word in ("pull_request_target", "workflow_run", "self-hosted", "secrets", "write", "upload-artifact"):
+                self.assertNotIn(word, text, path)
+            self.assertRegex(text, r"(?m)^permissions:\n  contents: read$")
+            for action in re.findall(r"uses: *(\S+)", text):
+                self.assertRegex(action, r"@[0-9a-f]{40}$", path)
+            for runner in re.findall(r"runs-on: *(.*)", text):
+                self.assertRegex(runner, r"^ubuntu-[0-9.]+$", path)
 
 
 if __name__ == "__main__":

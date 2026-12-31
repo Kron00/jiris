@@ -2,6 +2,8 @@
 Description=JIris object detection
 # Not ordered before or after jirisd.service: recording never waits for detection.
 StartLimitIntervalSec=0
+# A release without the detector still records.
+ConditionPathExists=/opt/jiris/current/detector/bin/jiris-detect
 
 [Service]
 DynamicUser=yes

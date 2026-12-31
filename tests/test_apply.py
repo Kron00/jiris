@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -30,7 +31,7 @@ class Apply(unittest.TestCase):
         self.log.write_text("")
         if wanted is not None:
             (self.data / "system.json").write_text(json.dumps(wanted))
-        subprocess.run([SCRIPT], check=True, env={**os.environ, "JIRIS_ROOT": str(self.root), "JIRIS_RUN": str(self.hook)})
+        subprocess.run([SCRIPT, "--once"], check=True, timeout=20, env={**os.environ, "JIRIS_ROOT": str(self.root), "JIRIS_RUN": str(self.hook)})
         return self.log.read_text().splitlines()
 
     def test_tunnel_on_change_and_off(self):
@@ -64,6 +65,40 @@ class Apply(unittest.TestCase):
             log = self.apply(None)
             self.assertEqual(len(log), int(starts), text)
             self.assertFalse(request.exists())
+
+    def test_whatever_is_in_the_place_of_a_request_goes_away(self):
+        request = self.data / "update-request"
+        request.write_text("")
+        self.assertEqual(self.apply(None), [])
+        self.assertFalse(request.exists())
+        request.symlink_to(self.root / "secret")
+        self.assertEqual(self.apply(None), [])
+        self.assertFalse(request.is_symlink())
+        request.mkdir()  # only this one stays, and does nothing
+        self.assertEqual(self.apply(None), [])
+
+    def test_nothing_in_the_folder_can_stop_it(self):
+        for name in ("system.json", "update-request"):
+            os.mkfifo(self.data / name)
+        self.assertEqual(self.apply(None), [])  # does not hang
+        (self.data / "system.json").unlink()
+        (self.data / "system.json").write_text("[" * 9000)
+        self.assertEqual(self.apply(None), [])
+
+    def test_it_sees_each_change(self):
+        self.log.write_text("")
+        env = {**os.environ, "JIRIS_ROOT": str(self.root), "JIRIS_RUN": str(self.hook)}
+        token = self.root / "etc/jiris/tunnel-token"
+        with subprocess.Popen([SCRIPT], env=env) as script:
+            for enabled in (True, False, True):
+                new = self.data / "system.json.new"
+                new.write_text(json.dumps({"tunnel": {"enabled": enabled, "token": TOKEN}}))
+                new.rename(self.data / "system.json")
+                end = time.monotonic() + 5
+                while token.exists() != enabled and time.monotonic() < end:
+                    time.sleep(0.01)
+                self.assertEqual(token.exists(), enabled)
+            script.terminate()
 
 
 if __name__ == "__main__":

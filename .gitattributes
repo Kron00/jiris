@@ -1,3 +1,0 @@
-# Git writes the commit into VERSION when it makes a tarball. GitHub's own
-# source downloads get it too.
-VERSION export-subst
