@@ -68,6 +68,15 @@ struct JIrisApp: App {
                 if connection.active { await store.listen() }
             }
             .task(id: store.user == nil ? nil : store.pendingEvent) { await store.openEvent() }
+            .task(id: phase == .active ? store.networkRevision : nil) {
+                if phase == .active { await store.retryLogouts() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) {
+                if let scene = $0.object as? UIWindowScene { PrivacyCover.show(in: scene) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScene.willEnterForegroundNotification)) {
+                if let scene = $0.object as? UIWindowScene { PrivacyCover.hide(in: scene) }
+            }
             .onOpenURL { url in Task { await store.pair(url) } }
             .modifier(Feedback())
         }
@@ -144,13 +153,39 @@ private struct StartingWall: View {
     }
 }
 
+// Cover the window itself so presented sheets are protected too. Leave
+// the player and the system's separate picture-in-picture window alone.
+private final class PrivacyCover: UIView {
+    static func show(in scene: UIWindowScene) {
+        for window in scene.windows where window.rootViewController != nil && window.windowLevel == .normal {
+            guard !window.subviews.contains(where: { $0 is PrivacyCover }) else { continue }
+            let cover = PrivacyCover(frame: window.bounds)
+            cover.backgroundColor = .black
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            let mark = UIImageView(image: UIImage(named: "Mark"))
+            mark.frame.size = CGSize(width: 60, height: 60)
+            mark.center = CGPoint(x: cover.bounds.midX, y: cover.bounds.midY)
+            mark.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]
+            cover.addSubview(mark)
+            window.addSubview(cover)
+        }
+    }
+    static func hide(in scene: UIWindowScene) {
+        for window in scene.windows {
+            for case let cover as PrivacyCover in window.subviews { cover.removeFromSuperview() }
+        }
+    }
+}
+
 struct Feedback: ViewModifier {
     @State private var store = Store.shared
     func body(content: Content) -> some View {
         content.alert(
             store.notice ?? "",
             isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })
-        ) { Button(L.ok) { store.notice = nil } }
+        ) { Button(L.ok) { store.notice = nil } } message: {
+            if store.session == nil, store.notice == L.limit { Text(L.useInvitation) }
+        }
     }
 }
 struct Home: View {
@@ -191,7 +226,7 @@ struct SignInView: View {
 
     var body: some View {
         let login = !useCode && server != nil
-        LensPage(title: login ? L.signIn : L.useInvitation) {
+        LensPage(title: login ? L.signIn : L.invitationAction) {
             if !login {
                 Text(L.inviteHint).foregroundStyle(.primary.opacity(0.7)).multilineTextAlignment(.center)
             }
@@ -227,7 +262,7 @@ struct SignInView: View {
                     Task { await store.signIn(server: server, username: username, password: password) }
                 }.buttonStyle(PrimaryAction()).disabled(username.isEmpty || password.isEmpty)
                     .accessibilityIdentifier("login")
-                Button(L.useInvitation) { useCode = true }.font(.headline)
+                Button(L.invitationAction) { useCode = true }.font(.headline)
             } else {
                 Button(L.pair) {
                     field = nil
@@ -249,6 +284,16 @@ struct SignInView: View {
             if store.busy { ProgressView(L.connecting) }
         }
         .disabled(store.busy)
+        .alert(
+            L.connectTitle,
+            isPresented: Binding(get: { store.pairing.pending != nil }, set: { if !$0 { store.pairing.pending = nil } }),
+            presenting: store.pairing.pending
+        ) { invitation in
+            Button(role: .cancel) {}
+            Button(L.connect) { store.connect(invitation) }
+        } message: { invitation in
+            Text(String(format: L.connectMessage, invitation.server.recorderName))
+        }
         .sheet(isPresented: $scanning) {
             Scanner { value in
                 scanning = false
@@ -293,6 +338,9 @@ struct PasswordView: View {
     var body: some View {
         if first {
             LensPage(title: L.newPassword) {
+                if let server = store.session?.server {
+                    Text(String(format: L.passwordFor, server.recorderName)).multilineTextAlignment(.center)
+                }
                 Text(L.minimum).foregroundStyle(.secondary)
                 EntryField(symbol: "lock") {
                     SecureField(iris: L.newPassword, text: $password).textContentType(.newPassword)

@@ -37,8 +37,11 @@ struct CameraEditor: View {
     @State private var probe: Probe?
     @State private var working = false
     @State private var deleting = false
+    @State private var basicLogin: Bool
+    @State private var changedLogin = false
     init(camera: Camera?) {
         self.camera = camera
+        _basicLogin = State(initialValue: camera?.main?.basicLogin == true || camera?.sub?.basicLogin == true)
         _draft = State(
             initialValue: CameraInput(
                 name: camera?.name, username: camera?.username, onvifUrl: camera?.onvifUrl,
@@ -84,6 +87,9 @@ struct CameraEditor: View {
                     .never
                 ).autocorrectionDisabled()
                 Toggle(L.audio, isOn: $draft.audio.or(true))
+                Toggle(L.basicLogin, isOn: $basicLogin)
+                    .onChange(of: basicLogin) { changedLogin = true }
+                Text(L.basicLoginNote).font(.footnote).foregroundStyle(.secondary)
             }
             Section(header: SectionLabel(L.recording, "record.circle")) {
                 Picker(L.mode, selection: $draft.record.or(Recording()).mode.or("continuous")) {
@@ -188,6 +194,11 @@ struct CameraEditor: View {
             await store.perform {
                 if draft.password?.isEmpty == true { draft.password = nil }
                 if draft.sub?.url.isEmpty == true { draft.sub = nil }
+                // An unrelated edit must never enable Basic on a second stream.
+                if changedLogin || camera == nil {
+                    draft.main?.basicLogin = basicLogin
+                    draft.sub?.basicLogin = basicLogin
+                }
                 let path = camera.map { "cameras/\($0.id)" } ?? "cameras"
                 _ = try await store.api.send(Route<Camera>(path, camera == nil ? "POST" : "PATCH", draft))
                 try await store.reload()

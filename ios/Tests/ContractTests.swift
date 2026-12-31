@@ -617,3 +617,59 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(events.lowerBound(events[1011].from.addingTimeInterval(0.1)) == 1012)
     #expect(events.lowerBound(.distantFuture) == 2000)
 }
+
+@Test func pairingGatesAllTrafficIncludingPinnedProbes() throws {
+    let known = try #require(URL(string: "https://box.example.com"))
+    let pin = String(repeating: "a", count: 64)
+    var requests: [URL] = []
+    var pairing = Pairing()
+    for host in ["other.example.com", "box.example.com:8443", "192.0.2.5:8481&fp=\(pin)", "box.example.com&fp=\(pin)"] {
+        let url = try #require(URL(string: "jiris://pair?host=\(host)&code=DEMO"))
+        let link = try #require(PairLink(url))
+        pairing.receive(link, configured: known) { requests.append($0.server) }
+        #expect(requests.isEmpty)
+        #expect(pairing.pending == link)
+        pairing.pending = nil
+    }
+    let url = try #require(URL(string: "jiris://pair?host=box.example.com&code=DEMO"))
+    let link = try #require(PairLink(url))
+    pairing.receive(link, configured: known) { requests.append($0.server) }
+    #expect(requests == [known])
+    #expect(pairing.pending == nil)
+}
+
+@Test func pendingSignOutKeepsOnlyThePinnedDestinationAndTokenUntilRevoked() async throws {
+    let server = try #require(URL(string: "https://192.0.2.5:8481"))
+    let pin = String(repeating: "b", count: 64)
+    let item = PendingLogout(Session(server: server, token: "fixture", needsPassword: true, fingerprint: pin))
+    let data = try JSONEncoder().encode(item)
+    let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
+    #expect(fields == ["server": server.absoluteString, "fingerprint": pin, "token": "fixture"])
+    let account = UUID().uuidString
+    defer { try? Vault.savePending([], account: account) }
+    try Vault.savePending([item], account: account)
+    let saved = try #require(Vault.pending(account: account).first)
+    #expect(saved == item)
+    let offline = await saved.finish { _ in throw URLError(.notConnectedToInternet) }
+    let failed = await saved.finish { _ in throw APIError("http", 503) }
+    let expired = await saved.finish { _ in throw APIError("signed_out", 401) }
+    let success = await saved.finish { client in
+        #expect(client.server == server)
+        #expect(client.transport?.fingerprint == pin)
+        #expect(client.token == "fixture")
+    }
+    #expect(!offline && !failed && expired && success)
+    try Vault.savePending([], account: account)
+    #expect(Vault.pending(account: account).isEmpty)
+}
+
+@Test func agentPasswordIsSentAndWrongLoginDoesNotExpireTheSession() throws {
+    let input = Agent(password: "demo", name: "Automation", role: .viewer)
+    let route = try Route<Grant>("tokens", "POST", input)
+    let body = try #require(route.body)
+    let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: String])
+    #expect(fields == ["password": "demo", "name": "Automation", "role": "viewer"])
+    #expect(APIError("wrong_login", 401).isTokenPasswordError)
+    #expect(APIError("password_needed", 422).isTokenPasswordError)
+    #expect(!APIError("signed_out", 401).isTokenPasswordError)
+}

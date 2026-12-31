@@ -97,8 +97,10 @@ events = [dict(id=str(i), camera_id=str(i % 4), label=label,
 users = [dict(id=role, username=role, role=role, camera_ids=None) for role in ('admin', 'operator', 'viewer')]
 state = {
     'users': users, 'cameras': cameras, 'events': events, 'exports': [],
-    'tokens': [dict(id='phone', name='Phone', role='admin', last_used_at=iso(-45)),
-               dict(id='agent', name='Automation', role='operator', last_used_at=iso(-420))],
+    'tokens': [dict(id='admin', name='Phone', role='admin', user_id='admin', agent=False,
+                    created_at=iso(-86400), last_used_at=iso(-45)),
+               dict(id='agent', name='Automation', role='operator', user_id='admin', agent=True,
+                    created_at=iso(-7200), last_used_at=iso(-420))],
     'detectors': [dict(id='1', kind='coral_usb', name='Coral USB', state='active'),
                   dict(id='2', kind='cpu', name='CPU', state='ready')],
     'detection': dict(order=['coral_usb', 'cpu'], model='Example'),
@@ -445,6 +447,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(dict(ok=True, version='0.1.0'))
         if path == 'login':
             role = body.get('username')
+            if role == 'limited':
+                return self.fail('too_many_tries', 429)
             if role not in ['viewer', 'operator', 'admin'] or body.get('password') != 'demo':
                 return self.fail('invalid_credentials', 401)
             return self.reply(dict(id=role, token=role, role=role))
@@ -539,7 +543,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(status=202)
         if method == 'GET' and kind in state:
             return self.reply(state[kind] if len(parts) == 1 else item(kind, parts[1]))
+        if method == 'POST' and kind == 'users' and path.endswith('/sign-out'):
+            user = item('users', parts[1])
+            state['tokens'] = [t for t in state['tokens'] if t['user_id'] != user['id'] or t['id'] == role]
+            state['changes'].insert(0, dict(id=uuid4().hex, by=role, by_agent=False, operation='signOutUser',
+                                            target_id=user['id'], at=iso(0), can_undo=False))
+            changed()
+            return self.reply(status=204)
         if method == 'POST' and kind in state:
+            if kind == 'tokens':
+                if not body.get('password'):
+                    return self.fail('password_needed', 422)
+                if body['password'] != 'demo':
+                    return self.fail('wrong_login', 401)
+                body.update(user_id=role, agent=True, created_at=iso(0))
             body['id'] = uuid4().hex
             if kind == 'cameras':
                 body['status'] = dict(state='online')

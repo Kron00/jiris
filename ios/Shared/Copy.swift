@@ -1,6 +1,22 @@
 import Foundation
 
 enum L {
+    static var basicLoginNote: String { String(localized: "jiris.basicLoginNote") }
+    static var basicLogin: String { String(localized: "jiris.basicLogin") }
+    static var useInvitation: String { String(localized: "jiris.useInvitation") }
+    static var signOutLater: String { String(localized: "jiris.signOutLater") }
+    static var signOutUserMessage: String { String(localized: "jiris.signOutUserMessage") }
+    static var signOutUserTitle: String { String(localized: "jiris.signOutUserTitle") }
+    static var signOutUser: String { String(localized: "jiris.signOutUser") }
+    static var agentKind: String { String(localized: "jiris.agentKind") }
+    static var phoneKind: String { String(localized: "jiris.phoneKind") }
+    static var tokenDetail: String { String(localized: "jiris.tokenDetail") }
+    static var tokenPasswordNote: String { String(localized: "jiris.tokenPasswordNote") }
+    static var tokenPassword: String { String(localized: "jiris.tokenPassword") }
+    static var passwordFor: String { String(localized: "jiris.passwordFor") }
+    static var connect: String { String(localized: "jiris.connect") }
+    static var connectMessage: String { String(localized: "jiris.connectMessage") }
+    static var connectTitle: String { String(localized: "jiris.connectTitle") }
     static var account: String { String(localized: "jiris.account") }
     static var action: String { String(localized: "jiris.action") }
     static var actions: String { String(localized: "jiris.actions") }
@@ -242,7 +258,7 @@ enum L {
     static var updateTo: String { String(localized: "jiris.updateTo") }
     static var updateUser: String { String(localized: "jiris.updateUser") }
     static var updates: String { String(localized: "jiris.updates") }
-    static var useInvitation: String { String(localized: "jiris.useInvitation") }
+    static var invitationAction: String { String(localized: "jiris.invitationAction") }
     static var used: String { String(localized: "jiris.used") }
     static var user: String { String(localized: "jiris.user") }
     static var username: String { String(localized: "jiris.username") }
