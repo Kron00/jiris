@@ -397,18 +397,6 @@
         }
       }
     },
-    "jiris.choose": {
-      "comment": "Rules, detection and profiles. Choose. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Choose"
-          }
-        }
-      }
-    },
     "jiris.close": {
       "comment": "Live wall and camera. Close. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -1537,18 +1525,6 @@
         }
       }
     },
-    "jiris.noAudio": {
-      "comment": "Error alert. Audio unavailable. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Audio unavailable."
-          }
-        }
-      }
-    },
     "jiris.noCameras": {
       "comment": "Live wall and camera. No cameras. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -1617,18 +1593,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Notes"
-          }
-        }
-      }
-    },
-    "jiris.notificationSaved": {
-      "comment": "Account notifications. Notifications updated. Maximum 64 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Notifications updated."
           }
         }
       }
@@ -1837,18 +1801,6 @@
         }
       }
     },
-    "jiris.permissionDenied": {
-      "comment": "Error alert. Check permissions in Settings. Maximum 64 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Check permissions in Settings."
-          }
-        }
-      }
-    },
     "jiris.person": {
       "comment": "Event label and filters. Person. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2053,18 +2005,6 @@
         }
       }
     },
-    "jiris.reconnect": {
-      "comment": "Recorder settings. Retry the connection. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Reconnect"
-          }
-        }
-      }
-    },
     "jiris.recorded": {
       "comment": "Timeline and export. Timeline legend for available recordings. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2257,18 +2197,6 @@
         }
       }
     },
-    "jiris.reviewTime": {
-      "comment": "Recorder settings. Recording time. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Recording time"
-          }
-        }
-      }
-    },
     "jiris.revoke": {
       "comment": "Users and tokens. Revoke. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2401,18 +2329,6 @@
         }
       }
     },
-    "jiris.security": {
-      "comment": "Recorder settings. Access. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Access"
-          }
-        }
-      }
-    },
     "jiris.sender": {
       "comment": "Recorder settings. From address. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2505,18 +2421,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Snapshot"
-          }
-        }
-      }
-    },
-    "jiris.snapshotUnavailable": {
-      "comment": "Error alert. Snapshot unavailable. Maximum 64 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Snapshot unavailable."
           }
         }
       }

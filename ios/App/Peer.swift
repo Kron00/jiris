@@ -12,8 +12,17 @@ final class FrameCounter: NSObject, RTCVideoRenderer, Sendable {
 }
 
 @MainActor final class Peer {
-    private static let factory = RTCPeerConnectionFactory(
-        encoderFactory: RTCDefaultVideoEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
+    private static let factory: RTCPeerConnectionFactory = {
+        // The binary references capture APIs, but this client is receive-only.
+        // Do not let WebRTC restore its default play-and-record audio category.
+        let configuration = RTCAudioSessionConfiguration.webRTC()
+        configuration.category = AVAudioSession.Category.playback.rawValue
+        configuration.mode = AVAudioSession.Mode.moviePlayback.rawValue
+        configuration.categoryOptions = []
+        RTCAudioSessionConfiguration.setWebRTC(configuration)
+        return RTCPeerConnectionFactory(
+            encoderFactory: RTCDefaultVideoEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
+    }()
     private let api: API
     private var peer: RTCPeerConnection?
     private var location: URL?

@@ -36,6 +36,18 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription": {
+      "comment": "iOS permission metadata required by the WebRTC binary. Playback only. JIris never requests microphone access. No arguments. Maximum 90 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Playback only. The microphone is not used."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

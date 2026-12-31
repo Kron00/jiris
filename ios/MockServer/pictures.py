@@ -82,4 +82,3 @@ def build(directory):
                '-t', '12', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-threads', '2',
                '-preset', 'veryfast', '-g', '30', '-sc_threshold', '0', 'clip.mp4')
         ffmpeg('-i', 'clip.mp4', '-c', 'copy', '-hls_segment_type', 'fmp4', '-hls_time', '2', '-hls_list_size', '0', 'video.m3u8')
-

@@ -26,6 +26,8 @@
 	<string>NSCameraUsageDescription</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>NSLocalNetworkUsageDescription</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>NSMicrophoneUsageDescription</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>NSPhotoLibraryAddUsageDescription</string>
 	<key>SessionGroup</key>

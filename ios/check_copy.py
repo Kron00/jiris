@@ -32,17 +32,23 @@ class CopyTests(unittest.TestCase):
         accessors = (ROOT / 'Shared/Copy.swift').read_text()
         self.assertEqual(set(re.findall(r'String\(localized:\s*"([^"]+)"', accessors)),
                          {key for key in CATALOG if key.startswith('jiris.')})
+        rows = re.findall(r'^\| `([^`]+)` \|', guide, re.MULTILINE)
+        self.assertCountEqual(rows, (CATALOG | PERMISSIONS).keys())
+        app = '\n'.join(file.read_text() for folder in ('App', 'Notification', 'Shared')
+                        for file in (ROOT / folder).rglob('*.swift') if file.name != 'Copy.swift')
+        self.assertNotRegex(app, r'requestRecordPermission|\.playAndRecord|audioTrack\(withTrackId:')
         for key, entry in (CATALOG | PERMISSIONS).items():
+            if key.startswith('jiris.'):
+                self.assertRegex(app, r'\bL\.' + re.escape(key[6:]) + r'\b', key)
             self.assertIn(f'`{key}`', guide)
             self.assertRegex(entry['comment'], r'Maximum \d+')
             self.assertTrue(entry['localizations']['en']['stringUnit']['value'].strip(), key)
-        for permission in ('Camera', 'PhotoLibraryAdd', 'LocalNetwork'):
+        for permission in ('Camera', 'Microphone', 'PhotoLibraryAdd', 'LocalNetwork'):
             self.assertIn(f'NS{permission}UsageDescription', PERMISSIONS)
         for label in 'person car truck bus bicycle motorcycle dog cat bird package motion'.split():
             self.assertIn(f'push.{label}.title', CATALOG)
             value = CATALOG[f'push.{label}.body']['localizations']['en']['stringUnit']['value']
             self.assertEqual(len(re.findall(r'%(?:1\$)?@', value)), 1)
-        self.assertNotIn('NSMicrophoneUsageDescription', PERMISSIONS)
         for problem in ('camera_offline', 'disk'):
             self.assertIn('push.' + problem + '.title', CATALOG)
             self.assertIn('push.' + problem + '.body', CATALOG)

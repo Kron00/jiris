@@ -6,6 +6,7 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 |---|---|---|---:|---|
 | `NSCameraUsageDescription` | iOS permission dialog | Scan your invitation code | 90 | — |
 | `NSLocalNetworkUsageDescription` | iOS permission dialog | Connect to your recorder | 90 | — |
+| `NSMicrophoneUsageDescription` | iOS permission metadata required by the WebRTC binary | Playback only. The app never requests or uses the microphone | 90 | — |
 | `NSPhotoLibraryAddUsageDescription` | iOS permission dialog | Save video clips and pictures | 90 | — |
 | `jiris.account` | Sign-in and account, Live wall and camera | Account | 30 | — |
 | `jiris.action` | Rules, detection and profiles | Action | 30 | — |
@@ -40,7 +41,6 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.cat` | Event label and filters | Cat | 30 | — |
 | `jiris.check` | Health, updates and history | Check | 30 | — |
 | `jiris.checking` | API status or error | Checking | 30 | — |
-| `jiris.choose` | Rules, detection and profiles | Choose | 30 | — |
 | `jiris.close` | Live wall and camera | Close | 30 | — |
 | `jiris.conflict` | API status or error | This has changed. Refresh first | 64 | — |
 | `jiris.connected` | Camera setup | Connected | 30 | — |
@@ -135,14 +135,12 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.network` | Session alerts | Couldn’t reach the recorder | 64 | — |
 | `jiris.newPassword` | Sign-in and account | New password | 30 | — |
 | `jiris.nextEvent` | Timeline and export | Next event | 30 | — |
-| `jiris.noAudio` | Error alert | Audio unavailable | 30 | — |
 | `jiris.noCameras` | Live wall and camera | No cameras | 30 | — |
 | `jiris.noEvents` | Event list and clip | No events | 30 | — |
 | `jiris.noRecording` | Error alert | No recording at this time | 64 | — |
 | `jiris.noRoute` | API status or error | Camera unreachable | 30 | — |
 | `jiris.notLive` | Live wall and camera | Warning replacing a stale or offline picture, no live frames arriving | 14 | — |
 | `jiris.notes` | Health, updates and history | Notes | 30 | — |
-| `jiris.notificationSaved` | Account notifications | Notifications updated | 64 | — |
 | `jiris.notifications` | Sign-in and account | Enable notifications | 30 | — |
 | `jiris.notificationsOff` | Sign-in and account | Allow notifications in Settings | 64 | — |
 | `jiris.notify` | Recorder settings | Notify only | 30 | — |
@@ -160,7 +158,6 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.pairCode` | Sign-in and account | Invitation link or code | 64 | — |
 | `jiris.password` | Camera setup, Sign-in and account | Password | 30 | — |
 | `jiris.pause` | Timeline and export | Pause | 30 | — |
-| `jiris.permissionDenied` | Error alert | Check permissions in Settings | 64 | — |
 | `jiris.person` | Event label and filters | Person | 30 | — |
 | `jiris.photoAccess` | Error alert | Allow adding to Photos in Settings | 64 | — |
 | `jiris.photos` | Timeline and export | Save to Photos | 30 | — |
@@ -178,7 +175,6 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.push` | API status or error | Push | 30 | — |
 | `jiris.ready` | API status or error | Ready | 30 | — |
 | `jiris.recipients` | Rules, detection and profiles | Recipients | 30 | — |
-| `jiris.reconnect` | Recorder settings | Retry the connection | 30 | — |
 | `jiris.recorded` | Timeline and export | Timeline legend for available recordings | 30 | — |
 | `jiris.recorder` | Recorder menu, Sign-in and account, Health, updates and history | Recorder | 14 | — |
 | `jiris.recording` | Camera setup | Recording | 30 | — |
@@ -195,7 +191,6 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.retention` | Recorder settings | Default days to keep | 30 | — |
 | `jiris.retentionAuto` | Recorder settings | Until space is needed | 64 | — |
 | `jiris.review` | Sign-in and account, Timeline and export | Tab for synchronized recorded video | 14 | — |
-| `jiris.reviewTime` | Recorder settings | Recording time | 30 | — |
 | `jiris.revoke` | Users and tokens | Revoke | 30 | — |
 | `jiris.role` | Users and tokens | Role | 30 | — |
 | `jiris.rollback` | Health, updates and history, API status or error | Rollback | 30 | — |
@@ -207,7 +202,6 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.scan` | Sign-in and account | Scan QR code | 30 | — |
 | `jiris.schedule` | Rules, detection and profiles | Schedule | 30 | — |
 | `jiris.scrub` | Timeline and export | Scrub | 30 | — |
-| `jiris.security` | Recorder settings | Access | 30 | — |
 | `jiris.sender` | Recorder settings | From address | 30 | — |
 | `jiris.sensitivity` | Camera setup | Sensitivity | 30 | — |
 | `jiris.settings` | Recorder settings | Admin recorder configuration | 30 | — |
@@ -216,7 +210,6 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.signOut` | Sign-in and account | Sign out | 30 | — |
 | `jiris.size` | Live wall and camera | Size | 30 | — |
 | `jiris.snapshot` | Live wall and camera | Save a still frame to Photos | 30 | — |
-| `jiris.snapshotUnavailable` | Error alert | Snapshot unavailable | 64 | — |
 | `jiris.star` | Event list and clip | Keep this event recording from expiring | 30 | — |
 | `jiris.starred` | Event list and clip | Starred | 30 | — |
 | `jiris.start` | Rules, detection and profiles, Timeline and export | Start | 30 | — |
