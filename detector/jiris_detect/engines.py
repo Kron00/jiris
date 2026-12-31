@@ -81,18 +81,13 @@ class OpenVino(Engine):
         import openvino as ov
         from openvino.preprocess import PrePostProcessor
         core = ov.Core()
+        # With two Intel graphics chips, "GPU" is the first one.
         device = {"cpu": "CPU", "openvino_gpu": "GPU", "openvino_npu": "NPU"}[job["kind"]]
         options = {"PERFORMANCE_HINT": "LATENCY"}
         if device == "CPU":
             options.update(INFERENCE_NUM_THREADS=threads(), NUM_STREAMS=1)
         elif job.get("cache"):
             options["CACHE_DIR"] = job["cache"]  # the first start on a GPU compiles for long
-        if device == "GPU":
-            names = [d for d in core.available_devices if d.startswith("GPU")]
-            # With a second graphics chip there is GPU.0 and GPU.1. Take the one of this slot.
-            for name in names:
-                if job["key"] in str(self._property(core, name, "DEVICE_PCI_INFO")):
-                    device = name
         net = core.read_model(path)
         net.reshape([1, 3, model.size, model.size])
         steps = PrePostProcessor(net)
