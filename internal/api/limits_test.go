@@ -18,7 +18,7 @@ func TestANewPasswordSignsOtherPhonesOut(t *testing.T) {
 	var lost, agent newToken
 	b.want(204, mine, "PUT", "/me/password", object{"password": "the old password"}, nil)
 	b.want(200, "", "POST", "/login", object{"username": "owner", "password": "the old password", "device_name": "lost phone"}, &lost)
-	b.want(201, mine, "POST", "/tokens", object{"name": "helper", "role": "viewer"}, &agent)
+	b.want(201, mine, "POST", "/tokens", object{"name": "helper", "role": "viewer", "password": "the old password"}, &agent)
 	b.want(201, lost.Token, "POST", "/pairing-codes", object{"invitation": true}, &code)
 	b.want(204, mine, "PUT", "/me/password", object{"current": "the old password", "password": "the new password"}, nil)
 	b.want(401, lost.Token, "GET", "/me", nil, nil)

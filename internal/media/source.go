@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bluenviron/gortsplib/v5"
+	"github.com/bluenviron/gortsplib/v5/pkg/auth"
 	"github.com/bluenviron/gortsplib/v5/pkg/base"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
@@ -80,6 +81,7 @@ type Source struct {
 	Username string
 	Password string
 	UDP      bool
+	Basic    bool // the password may go out in readable form
 }
 
 // Reader gets what a camera sends. Its functions run in the network loop, so they must not block.
@@ -114,6 +116,10 @@ func (s Source) Run(ctx context.Context, r Reader) error {
 		ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
 		// Lost packets are normal on Wi-Fi. The picture is whole again at the next key frame.
 		OnPacketsLost: func(uint64) {}, OnDecodeError: func(error) {},
+	}
+	// Any device that takes the address of a camera could ask for a readable password, and would get it.
+	if u.Scheme == "rtsp" && !s.Basic {
+		c.AllowedAuthMethods = []auth.Method{auth.MethodDigestMD5, auth.MethodDigestSHA256}
 	}
 	if err := c.Start(); err != nil {
 		return classify(err)
@@ -176,6 +182,8 @@ func classify(err error) error {
 		if status.Code == base.StatusUnauthorized || status.Code == base.StatusForbidden {
 			code = ProblemLogin
 		}
+	} else if strings.Contains(err.Error(), "allowed by AllowedMethods") {
+		return &SourceError{ProblemLogin, errors.New("the camera wants the password in readable form (Basic). Allow it with basic_login only when no stranger is in this network")}
 	} else if strings.Contains(err.Error(), "authentication") {
 		code = ProblemLogin
 	}

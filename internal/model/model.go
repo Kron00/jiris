@@ -22,6 +22,8 @@ func invalid(field, format string, args ...any) error {
 type Stream struct {
 	URL       string `json:"url"`
 	Transport string `json:"transport,omitempty"`
+	// BasicLogin lets JIris send the password in readable form, to a camera that takes nothing else.
+	BasicLogin bool `json:"basic_login,omitempty"`
 }
 
 type RecordSettings struct {

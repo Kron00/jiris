@@ -95,6 +95,7 @@ func (a *Server) Handler() http.Handler {
 	admin("POST /api/v1/users", a.createUser)
 	admin("PATCH /api/v1/users/{id}", a.updateUser)
 	admin("DELETE /api/v1/users/{id}", a.deleteUser)
+	admin("POST /api/v1/users/{id}/sign-out", a.signOutUser)
 	admin("GET /api/v1/tokens", a.listTokens)
 	admin("POST /api/v1/tokens", a.createToken)
 	admin("DELETE /api/v1/tokens/{id}", a.deleteToken)
@@ -152,11 +153,15 @@ func (a *Server) Handler() http.Handler {
 	return mux
 }
 
+var errTailscale = fail(http.StatusForbidden, "use_tailscale", "agents come over Tailscale")
+
+func fromInternet(r *http.Request) bool { return r.Context().Value(tunnelKey{}) != nil }
+
 // agents lets only somebody with a token in, and nobody from the internet.
 func (a *Server) agents(tools http.Handler) http.Handler {
 	return a.wrap("viewer", func(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
-		if r.Context().Value(tunnelKey{}) != nil {
-			return fail(http.StatusForbidden, "use_tailscale", "agents come over Tailscale")
+		if fromInternet(r) {
+			return errTailscale
 		}
 		tools.ServeHTTP(w, agent.From(r))
 		return nil
@@ -179,7 +184,11 @@ func (a *Server) wrap(role string, h handler) http.Handler {
 			if r.Context().Value(localKey{}) != nil {
 				session, err = a.Access.Local(r.Context())
 			} else if media := forMedia(r); !ok && media != "" {
-				session, err = a.Access.CheckMedia(r.Context(), media)
+				picture := ""
+				if strings.HasSuffix(r.URL.Path, "/thumbnail") {
+					picture = r.PathValue("id")
+				}
+				session, err = a.Access.CheckMedia(r.Context(), media, picture)
 			} else if !ok {
 				err = access.ErrWrong
 			} else {
@@ -187,6 +196,8 @@ func (a *Server) wrap(role string, h handler) http.Handler {
 			}
 			if errors.Is(err, access.ErrWrong) {
 				err = fail(http.StatusUnauthorized, "signed_out", "sign in first")
+			} else if err == nil && session.Agent && fromInternet(r) {
+				err = errTailscale // tokens of agents are in files and logs, and never end
 			} else if err == nil && !session.Can(role) {
 				err = model.ErrForbidden
 			}
@@ -194,6 +205,9 @@ func (a *Server) wrap(role string, h handler) http.Handler {
 				writeError(w, r, err)
 				return
 			}
+		}
+		if session != nil && !session.Agent {
+			a.Access.Seen(address(r))
 		}
 		w = &unshared{ResponseWriter: w}
 		if err := h(w, r, session); err != nil {
@@ -334,7 +348,7 @@ func Entrance(local string) func(context.Context, net.Conn) context.Context {
 
 // address is who asks. Cloudflare's header counts only in the tunnel. Anybody else could make it up.
 func address(r *http.Request) string {
-	if r.Context().Value(tunnelKey{}) != nil {
+	if fromInternet(r) {
 		return "tunnel " + r.Header.Get("CF-Connecting-IP")
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -345,6 +359,9 @@ func address(r *http.Request) string {
 }
 
 func (a *Server) getHealth(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
+	if fromInternet(r) { // a burglar does not need to know when nothing is recorded
+		return reply(w, 200, map[string]any{"ok": true})
+	}
 	body := map[string]any{"ok": true, "version": a.Version}
 	if err := a.Cameras.Healthy(); err != nil {
 		slog.Error("not healthy", "error", err)
@@ -406,7 +423,7 @@ func (a *Server) login(w http.ResponseWriter, r *http.Request, _ *access.Session
 }
 
 func (a *Server) logout(w http.ResponseWriter, r *http.Request, s *access.Session) error {
-	if err := a.Store.DeleteTokens(r.Context(), s.TokenID, ""); err != nil {
+	if err := a.Store.DeleteToken(r.Context(), s.TokenID); err != nil {
 		return err
 	}
 	return none(w)
@@ -494,7 +511,7 @@ func (a *Server) createPairingCode(w http.ResponseWriter, r *http.Request, s *ac
 	if in.Invitation {
 		valid = 7 * 24 * time.Hour
 	}
-	code, until, err := a.Access.NewCode(r.Context(), user.ID, valid)
+	code, until, err := a.Access.NewCode(r.Context(), user.ID, s.TokenID, valid)
 	if err != nil {
 		return err
 	}
@@ -622,7 +639,21 @@ func (a *Server) deleteUser(w http.ResponseWriter, r *http.Request, s *access.Se
 	if err := a.remove(r.Context(), s, "deleteUser", store.Users, id); err != nil {
 		return err
 	}
-	if err := a.Store.DeleteTokens(r.Context(), "", id); err != nil {
+	if err := a.Store.SignOut(r.Context(), id, ""); err != nil {
+		return err
+	}
+	return none(w)
+}
+
+// signOutUser is for a lost phone. It ends everything with which the phone, or something that it made,
+// could come back: all phones and agents of the user, open codes, and the password.
+func (a *Server) signOutUser(w http.ResponseWriter, r *http.Request, s *access.Session) error {
+	id := r.PathValue("id")
+	err := edit(r.Context(), a.Store, s.Actor(), "signOutUser", store.Users, id, func(u *model.User) error { u.PasswordHash = ""; return nil })
+	if err != nil {
+		return err
+	}
+	if err := a.Store.SignOut(r.Context(), id, s.TokenID); err != nil {
 		return err
 	}
 	return none(w)
@@ -659,12 +690,21 @@ func (a *Server) listTokens(w http.ResponseWriter, r *http.Request, _ *access.Se
 }
 
 func (a *Server) createToken(w http.ResponseWriter, r *http.Request, s *access.Session) error {
-	var in struct{ Name, Role string }
+	var in struct{ Name, Role, Password string }
 	if err := read(r, &in); err != nil {
 		return err
 	}
 	if strings.TrimSpace(in.Name) == "" {
 		return &model.Invalid{Code: "invalid", Field: "name", Message: "a token needs a name"}
+	}
+	// This token does not end by itself. A phone that somebody found must not make one. Root on this PC may.
+	if r.Context().Value(localKey{}) == nil {
+		if s.User.PasswordHash != "" && in.Password == "" {
+			return &model.Invalid{Code: "password_needed", Field: "password", Message: "making a token needs the password of the user"}
+		}
+		if err := a.Access.Knows(r.Context(), address(r), s.User, in.Password); err != nil {
+			return err
+		}
 	}
 	secret, made, err := a.Access.NewToken(r.Context(), s.User, strings.TrimSpace(in.Name), in.Role, true)
 	if err != nil {
@@ -674,7 +714,7 @@ func (a *Server) createToken(w http.ResponseWriter, r *http.Request, s *access.S
 }
 
 func (a *Server) deleteToken(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
-	if err := a.Store.DeleteTokens(r.Context(), r.PathValue("id"), ""); err != nil {
+	if err := a.Store.DeleteToken(r.Context(), r.PathValue("id")); err != nil {
 		return err
 	}
 	return none(w)
@@ -799,13 +839,14 @@ func (a *Server) getTimeline(w http.ResponseWriter, r *http.Request, s *access.S
 	if err != nil {
 		return err
 	}
-	ids := r.URL.Query()["camera"]
-	if len(ids) == 0 {
-		all, err := store.List[model.Camera](r.Context(), a.Store, store.Cameras)
-		if err != nil {
-			return err
-		}
-		for _, c := range all {
+	all, err := store.List[model.Camera](r.Context(), a.Store, store.Cameras)
+	if err != nil {
+		return err
+	}
+	wanted := r.URL.Query()["camera"]
+	ids := []string{} // each camera once: the answer is made in memory
+	for _, c := range all {
+		if len(wanted) == 0 || slices.Contains(wanted, c.ID) {
 			ids = append(ids, c.ID)
 		}
 	}

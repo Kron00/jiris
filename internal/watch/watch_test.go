@@ -248,6 +248,9 @@ func TestAPersonBecomesOneEventWithASharpPicture(t *testing.T) {
 	if size, err := jpeg.DecodeConfig(file); err != nil || size.Width != 640 {
 		t.Fatal("not the sharp picture", size.Width, err)
 	}
+	if BoxOf(file) == "" {
+		t.Fatal("the picture has no box")
+	}
 	if n, _ := db.Motion(t.Context(), "cam1", time.Now().Add(-time.Minute), time.Now()); len(n) != 1 {
 		t.Fatal("no motion on the timeline", n)
 	}
