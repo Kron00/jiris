@@ -17,10 +17,6 @@ final class JIrisUITests: XCTestCase {
         app.buttons["login"].tap()
         let tile = app.buttons["camera.0"]
         XCTAssertTrue(tile.waitForExistence(timeout: 12))
-        // iOS may offer to save the mock password after the wall appears.
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let decline = springboard.buttons["Not Now"]
-        if decline.waitForExistence(timeout: 3) { decline.tap() }
         XCTAssertTrue(tile.wait(for: \.isHittable, toEqual: true, timeout: 8))
         return app
     }

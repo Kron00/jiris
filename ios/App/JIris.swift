@@ -236,7 +236,7 @@ struct SignInView: View {
                 if login {
                     EntryField {
                         TextField(iris: L.username, text: $username)
-                            .textContentType(.username).autocorrectionDisabled()
+                            .textContentType(store.isolatedTest ? nil : .username).autocorrectionDisabled()
                             .textInputAutocapitalization(.never).accessibilityIdentifier("username")
                             .focused($field, equals: .username).submitLabel(.next)
                             .onSubmit { field = .password }
@@ -244,7 +244,8 @@ struct SignInView: View {
                     Divider().padding(.horizontal, 16)
                     EntryField {
                         SecureField(iris: L.password, text: $password)
-                            .textContentType(.password)
+                            // Never offer to save the mock server’s shared test credential.
+                            .textContentType(store.isolatedTest ? .oneTimeCode : .password)
                             .accessibilityIdentifier("password").focused($field, equals: .password)
                             .submitLabel(.go).onSubmit { submit() }
                     }
