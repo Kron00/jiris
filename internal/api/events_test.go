@@ -13,6 +13,7 @@ import (
 
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/store"
+	"github.com/Kron00/jiris/internal/testcam"
 )
 
 // offline adds a camera that nobody can reach.
@@ -317,4 +318,24 @@ func TestSystemAndUpdate(t *testing.T) {
 	b.want(200, owner, "PATCH", "/detection", object{"order": []string{"cpu", "coral_usb"}}, nil)
 	b.want(422, owner, "PATCH", "/detection", object{"order": []string{"gpu"}}, nil)
 	b.want(422, owner, "PATCH", "/detection", object{"model": "../../x"}, nil)
+}
+
+func TestProbe(t *testing.T) {
+	b, cam := newBox(t), testcam.Start(t, "libx264", false)
+	owner := b.owner()
+	var found struct {
+		Streams []struct {
+			URL, Codec, Suggested string
+			Width                 int
+		}
+	}
+	b.want(200, owner, "POST", "/cameras/probe", object{"address": cam.URL, "username": testcam.Username, "password": testcam.Password}, &found)
+	if len(found.Streams) != 1 || found.Streams[0].Codec != "h264" || found.Streams[0].Width != 640 || found.Streams[0].Suggested != "main" {
+		t.Fatal(found)
+	}
+	for _, c := range []struct{ address, password, code string }{{cam.URL, "wrong", "login_failed"}, {"rtsp://127.0.0.1:1/x", "", "no_route"}, {"127.0.0.1:1", "", "no_route"}, {"file:///etc/passwd", "", "bad_stream"}} {
+		if text := b.want(422, owner, "POST", "/cameras/probe", object{"address": c.address, "username": testcam.Username, "password": c.password}, nil); !strings.Contains(text, c.code) {
+			t.Error(c.address, text)
+		}
+	}
 }

@@ -52,6 +52,8 @@ change this repo.
 
 - **Everything goes through the API.** The iOS app, the `jiris` command and the MCP server for
   agents all use the same API. A setting that only a screen can change is a bug.
+- **Simple and fast.** The app has a live wall, one camera, playback, events, exports and settings. Do not
+  add a screen or an option that nobody asked for. Measure how long a picture takes to appear.
 - **Recording comes first.** Detection, the app and updates may fail or restart. Recording must
   go on. Never put work in the recording path that can block it.
 - **Updates are automatic and can be undone.** A box takes signed releases from this repo's GitHub
@@ -76,6 +78,7 @@ change this repo.
 | `bin/` | Release and support tools |
 | `api/` | `openapi.yaml`, the contract that everything uses. Change it first, then the code |
 | `cmd/`, `internal/` | The recorder, `jirisd`, in Go |
+| `detector/` | `jiris-detect`, which finds objects in pictures on a Coral, a graphics chip or the CPU, in Python |
 | `ios/` | The iOS app, in Swift. It is built on a Mac |
 | `tests/` | Tests of the installer and the system files |
 | `LICENSES/` | Licenses of code that we took over. Keep the t3os notice |

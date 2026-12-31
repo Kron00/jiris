@@ -5,25 +5,30 @@ For agents. Update it when you finish a part.
 ## Done
 
 - Installer from t3os 0.0.9, without its agent desktop: disk layout for recordings, first boot,
-  Tailscale, firewall, watchdogs (`stick/`). Not yet installed in a VM or on a PC as JIris.
+  Tailscale, firewall, watchdogs (`stick/`).
 - Updater with signed releases, health check, rollback and repair after a power cut
   (`jiris-update`, `tests/test_update.py`).
-- API contract (`api/openapi.yaml`).
-- Reading RTSP cameras (H.264, H.265, AAC, Opus) and recording them without gaps
-  (`internal/media`, `internal/record`).
+- API contract (`api/openapi.yaml`). A test checks that every operation in it exists.
+- The recorder `jirisd`:
+  - reads RTSP cameras (H.264, H.265, AAC, Opus, G.711) and records them without gaps
+    (`internal/media`, `internal/record`, `internal/cameras`);
+  - live video over WebRTC and HLS, playback, snapshots, exports and timelapses (`internal/export`);
+  - motion, tracking, zones and events (`internal/watch`), objects from the detector process
+    (`internal/detect`);
+  - alert rules with push, email, webhook and MQTT (`internal/alert`), modes with a schedule;
+  - users, tokens, pairing codes, limits for wrong logins (`internal/access`);
+  - history of all changes with undo (`internal/store`);
+  - finds cameras with ONVIF and tries an address before it is added (`internal/onvif`).
+- For agents: an MCP server at `/mcp` and the command `jiris`, both made from the contract
+  (`internal/agent`).
 
 ## Next
 
-1. `jirisd`: database, users and tokens, cameras, health, index of recordings, deleting old ones.
-2. Live video (WebRTC and HLS), playback, export. G.711 sound, which many cameras send.
-3. ONVIF: find cameras, PTZ, talk. Motion, then detection on Coral, OpenVINO, NVIDIA and CPU.
-4. Events, alert rules, profiles, push through APNs, email, webhooks, MQTT.
-5. The `jiris` command and the MCP server for agents. History of changes with undo.
-6. `bin/bundle`, the release workflow and the release key. The tests that came from t3os still
-   expect its agent tools and need the same cleanup.
-7. Install test in a VM, then on a real PC.
-
-The iOS app (`ios/`) is built at the same time against the contract.
+1. A stick that installs in a VM, then on a real PC.
+2. The iOS app on TestFlight.
+3. A Coral and a graphics chip in a real PC. So far only tests with the CPU.
+4. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
+   only when somebody needs them.
 
 ## Choices
 
@@ -32,8 +37,11 @@ The iOS app (`ios/`) is built at the same time against the contract.
 - **Accelerators run in a process of their own.** The Coral driver is old and can crash. Recording
   must not notice. A USB Coral needs only a user library. A PCIe Coral also needs the `gasket`
   kernel module, which Google no longer maintains, so it needs a community version for Linux 7.
-- **How phones reach the box without Tailscale: not decided, the owner decides.** Proposal:
-  Tailscale Funnel on the box gives the API a public HTTPS address with no open port on the router and
-  no app on the phone. Its bandwidth is limited, so live video goes directly between phone and box
-  with WebRTC when the networks allow it. Cloudflare Tunnel is not a good base, because its terms
-  restrict video on normal plans. The other way is a small relay on the owner's own server.
+- **Phones that are away reach the box through a Cloudflare Tunnel.** The owner chose it. cloudflared
+  connects from the box to the outside, so no port is open on the router, and the app needs no VPN.
+  It ends at a Unix socket of the recorder, and only what comes from there counts as public: it gets the API,
+  but not `/mcp`. At home the app talks to the box directly over HTTPS with a pinned certificate
+  (`GET /local`). Cloudflare's terms restrict much video on normal plans, so live video
+  goes directly between phone and box with WebRTC when the networks allow it.
+- **The first goal is the setup that the owner has in Blue Iris,** and then to tune it. The file
+  `initial-settings.json` of the stick can bring all cameras, modes and alerts (`internal/api/first.go`).

@@ -55,8 +55,8 @@ func (b *box) play(address string, seconds int) (frames int, text string) {
 	return frames, string(out)
 }
 
-func testLive(t *testing.T, encoder string, audio bool, mime string) {
-	b, cam := newBox(t), testcam.Start(t, encoder, audio)
+func testLive(t *testing.T, encoder, audio string, mimes ...string) {
+	b, cam := newBox(t), testcam.StartWith(t, encoder, audio, "testsrc2=size=640x360:rate=10")
 	owner := b.owner()
 	id := b.addCamera(owner, cam, nil)
 
@@ -77,6 +77,11 @@ func testLive(t *testing.T, encoder string, audio bool, mime string) {
 			t.Fatalf("%s: %d frames\n%s", stream, frames, text)
 		}
 	}
+	if out, err := exec.Command("timeout", "20", "ffprobe", "-v", "error", "-extension_picky", "0", "-allowed_extensions", "ALL", "-show_entries", "stream=codec_name", "-of", "csv=p=0",
+		b.url+"/api/v1/cameras/"+id+"/live/index.m3u8?"+query).CombinedOutput(); err != nil || !strings.Contains(string(out), "aac") {
+		t.Errorf("no sound over HLS: %v %s", err, out)
+	}
+	b.staysPrivate("/cameras/" + id + "/live/index.m3u8?" + query)
 	// It is for watching only.
 	b.want(401, "", "GET", "/cameras?"+query, nil, nil)
 	b.want(401, "", "GET", "/cameras/"+id+"/snapshot?"+query, nil, nil)
@@ -93,7 +98,7 @@ func testLive(t *testing.T, encoder string, audio bool, mime string) {
 		t.Fatal(w)
 	}
 
-	b.call(owner, id, mime)
+	b.call(owner, id, mimes...)
 	b.exports(owner, id, encoder)
 
 	// Signing out ends the media token.
@@ -151,8 +156,33 @@ func (b *box) exports(token, id, encoder string) {
 	}
 }
 
+// staysPrivate follows a playlist down to the video. No answer on the way may be kept by Cloudflare.
+func (b *box) staysPrivate(path string) {
+	b.Helper()
+	r, err := http.Get(b.url + "/api/v1" + path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer r.Body.Close()
+	text, _ := io.ReadAll(r.Body)
+	if cache := r.Header.Get("Cache-Control"); r.StatusCode != 200 || cache != "no-store" {
+		b.Fatal(path, r.Status, cache)
+	}
+	if !strings.Contains(path, ".m3u8") {
+		return
+	}
+	folder := path[:strings.LastIndex(strings.SplitN(path, "?", 2)[0], "/")+1]
+	for line := range strings.Lines(string(text)) {
+		if init := regexp.MustCompile(`EXT-X-MAP:URI="([^"]+)"`).FindStringSubmatch(line); init != nil {
+			b.staysPrivate(folder + init[1])
+		} else if !strings.HasPrefix(line, "#") && strings.TrimSpace(line) != "" {
+			b.staysPrivate(folder + strings.TrimSpace(line))
+		}
+	}
+}
+
 // call watches over WebRTC like the app does.
-func (b *box) call(token, id, mime string) {
+func (b *box) call(token, id string, mimes ...string) {
 	b.Helper()
 	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
@@ -162,7 +192,12 @@ func (b *box) call(token, id, mime string) {
 	if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
 		b.Fatal(err)
 	}
-	packets, got := make(chan string, 1000), 0
+	if len(mimes) > 1 {
+		if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeAudio, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	packets, got := make(chan string, 1000), map[string]int{}
 	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		for {
 			if _, _, err := track.ReadRTP(); err != nil {
@@ -192,23 +227,30 @@ func (b *box) call(token, id, mime string) {
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: string(answer)}); err != nil {
 		b.Fatal(err)
 	}
-	for deadline := time.After(10 * time.Second); got < 30; {
+	enough := func() bool {
+		for _, mime := range mimes {
+			if got[mime] < 30 {
+				return false
+			}
+		}
+		return true
+	}
+	for deadline := time.After(10 * time.Second); !enough(); {
 		select {
 		case codec := <-packets:
-			if codec != mime {
-				b.Fatal("wrong format", codec)
-			}
-			got++
+			got[codec]++
 		case <-deadline:
-			b.Fatalf("only %d packets over WebRTC", got)
+			b.Fatalf("not enough over WebRTC: %v", got)
 		}
 	}
 	b.want(204, token, "DELETE", strings.TrimPrefix(w.Header.Get("Location"), "/api/v1"), nil, nil)
 	b.want(404, token, "DELETE", strings.TrimPrefix(w.Header.Get("Location"), "/api/v1"), nil, nil)
 }
 
-func TestLiveH264(t *testing.T) { testLive(t, "libx264", true, webrtc.MimeTypeH264) }
-func TestLiveH265(t *testing.T) { testLive(t, "libx265", false, webrtc.MimeTypeH265) }
+func TestLiveH264(t *testing.T) { testLive(t, "libx264", "aac", webrtc.MimeTypeH264) }
+func TestLiveH265(t *testing.T) {
+	testLive(t, "libx265", "pcm_mulaw", webrtc.MimeTypeH265, webrtc.MimeTypePCMU)
+}
 
 func TestACameraThatIsOffSaysSo(t *testing.T) {
 	b := newBox(t)
