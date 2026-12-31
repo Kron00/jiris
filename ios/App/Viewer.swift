@@ -3,6 +3,7 @@ import SwiftUI
 
 struct CameraView: View {
     @Environment(Store.self) var store
+    @Environment(\.verticalSizeClass) private var vertical
     @Environment(\.dismiss) var dismiss
     @Environment(\.scenePhase) var phase
     let cameras: [Camera]
@@ -143,7 +144,9 @@ struct CameraView: View {
                 L.offline
             } else if mainStream?.stalled == true { L.notLive } else { L.connecting }
         Circle().fill(live ? Color.green : Iris.orange).frame(width: 7, height: 7)
-        Text(state).font(.subheadline.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        if vertical != .compact {
+            Text(state).font(.subheadline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func actions(_ full: Bool, _ expand: PlayerButton) -> some View {
@@ -157,12 +160,14 @@ struct CameraView: View {
                 mainStream?.muted = muted
             }.disabled(offline || camera.can?.audio == false).foregroundStyle(.white)
             PlayerButton(L.snapshot, "camera", "camera.snapshot") { Task { await saveImage() } }.disabled(offline)
-            PlayerButton(L.pip, "pip.enter", "camera.pip") { pipRequested = true }
-                .disabled(offline || !AVPictureInPictureController.isPictureInPictureSupported())
-            PlayerButton(L.review, "clock.arrow.trianglehead.counterclockwise.rotate.90", "camera.recordings") {
-                store.recordingsCamera = currentID
-                dismiss()
-                store.tab = 2
+            if !full {
+                PlayerButton(L.pip, "pip.enter", "camera.pip") { pipRequested = true }
+                    .disabled(offline || !AVPictureInPictureController.isPictureInPictureSupported())
+                PlayerButton(L.review, "clock.arrow.trianglehead.counterclockwise.rotate.90", "camera.recordings") {
+                    store.recordingsCamera = currentID
+                    dismiss()
+                    store.tab = 2
+                }
             }
             expand
         }
@@ -260,7 +265,7 @@ private struct RecentEvents: View {
                             : AnyLayout(HStackLayout(spacing: 10))
                         layout {
                             photo.frame(width: 132).clipShape(.rect(cornerRadius: Iris.radius))
-                            Text(L.label(item.label)).font(.body.weight(.medium))
+                            Text(L.label(item.label)).font(.body)
                             if !type.isAccessibilitySize { Spacer(minLength: 0) }
                             Text(
                                 item.startedAt,
@@ -268,9 +273,6 @@ private struct RecentEvents: View {
                                     ? .dateTime.hour().minute() : .dateTime.month().day().hour().minute()
                             )
                             .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                            if !type.isAccessibilitySize {
-                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                            }
                         }.padding(.vertical, 8).contentShape(.rect)
                     }
                 }
@@ -396,7 +398,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
                     VStack {
                         header(true)
                         Spacer()
-                        transport(true, expand(true)).frame(maxWidth: 480)
+                        transport(true, expand(true)).frame(maxWidth: prefix == "camera" ? 288 : 480)
                     }
                     .padding(.vertical, 8)
                     .padding(.horizontal, Iris.inset)

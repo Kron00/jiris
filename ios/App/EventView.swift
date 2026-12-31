@@ -74,7 +74,7 @@ struct EventView: View {
         } details: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(L.label(event.label)).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    Text(L.label(event.label)).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     Text([name, Self.timestamp(event.startedAt)].joined(separator: " · "))
                         .font(.subheadline).foregroundStyle(.secondary)
                     note
@@ -237,8 +237,8 @@ struct EventView: View {
                     } content: { photo in
                         VStack(alignment: .leading, spacing: 6) {
                             photo.clipShape(.rect(cornerRadius: Iris.radius))
-                            Text(L.label(item.label)).font(.subheadline.weight(.medium))
-                            Text(item.startedAt, format: .dateTime.hour().minute()).font(.caption).foregroundStyle(
+                            Text(L.label(item.label)).font(.subheadline.weight(.semibold))
+                            Text(item.startedAt, format: .dateTime.hour().minute()).font(.subheadline).foregroundStyle(
                                 .secondary)
                         }
                     }
