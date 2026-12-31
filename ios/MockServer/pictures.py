@@ -7,7 +7,12 @@ import subprocess
 WIDTH, HEIGHT = 640, 360
 
 
-def picture(index):
+# The fixtures draw a single subject only in the corresponding event JPEG.
+# Coordinates are pixel edges of the subject in that particular image.
+SUBJECTS = {'person': (388, 135, 82, 186), 'car': (129, 175, 265, 120)}
+
+
+def picture(index, subject=None):
     rng = random.Random(index)
     pixels = bytearray(WIDTH * HEIGHT * 3)
 
@@ -60,6 +65,44 @@ def picture(index):
         shade = rng.choice([(17, 48, 51), (31, 68, 62), (13, 41, 52)])
         for i in range(3):
             peak(cx, bottom - h + i*h//5, h//6 + 5*i, h//2, shade)
+    def ellipse(x, y, rx, ry, color):
+        for row in range(-ry, ry + 1):
+            half = rx * math.sqrt(1 - (row/ry)**2)
+            stripe(x - half, y + row, 2*half, color)
+
+    if subject == 'person':
+        boots, denim, jacket = (17, 26, 38), (40, 58, 92), (249, 193, 68)
+        ellipse(428, 319, 50, 5, (23, 49, 52))
+        block(405, 241, 19, 69, denim)
+        block(433, 241, 19, 69, denim)
+        block(398, 308, 26, 10, boots)
+        block(433, 308, 25, 10, boots)
+        ellipse(428, 198, 31, 20, jacket)
+        block(399, 196, 59, 54, jacket)
+        block(392, 196, 11, 49, (215, 141, 40))
+        block(454, 196, 11, 49, (215, 141, 40))
+        ellipse(397, 247, 6, 7, boots)
+        ellipse(459, 247, 6, 7, boots)
+        block(426, 188, 3, 62, (147, 91, 39))
+        ellipse(428, 164, 17, 21, (169, 103, 70))
+        ellipse(428, 155, 19, 17, boots)
+        block(406, 154, 44, 8, (43, 58, 79))
+        block(408, 180, 40, 11, (34, 53, 76))
+    elif subject == 'car':
+        blue, ink = (113, 179, 216), (19, 34, 46)
+        ellipse(261, 286, 137, 10, (25, 46, 49))
+        for row in range(53):
+            stripe(204 - row*.78, 178 + row, 103 + row*1.9, blue)
+            if row > 6:
+                stripe(210 - row*.78, 178 + row, 91 + row*1.9, ink)
+        block(247, 181, 7, 51, blue)
+        block(134, 227, 254, 44, blue)
+        block(134, 263, 254, 12, ink)
+        block(134, 236, 21, 12, (229, 82, 54))
+        block(363, 236, 25, 12, (252, 236, 175))
+        for x in (187, 332):
+            ellipse(x, 267, 26, 26, ink)
+            ellipse(x, 267, 13, 13, (172, 184, 197))
     return b'P6\n640 360\n255\n' + pixels
 
 
@@ -67,13 +110,17 @@ def build(directory):
     for index in range(5):
         folder = Path(directory, str(index))
         folder.mkdir(exist_ok=True)
-        if (folder / 'clip.mp4').exists():
-            continue
-        (folder / 'scene.ppm').write_bytes(picture(index))
 
         def ffmpeg(*args):
             subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', *args], cwd=folder, check=True)
 
+        subject = {0: 'person', 2: 'car'}.get(index)
+        if subject:
+            (folder / 'subject.ppm').write_bytes(picture(index, subject))
+            ffmpeg('-i', 'subject.ppm', '-q:v', '2', '-frames:v', '1', subject + '.jpg')
+        if (folder / 'clip.mp4').exists():
+            continue
+        (folder / 'scene.ppm').write_bytes(picture(index))
         ffmpeg('-i', 'scene.ppm', '-frames:v', '1', 'still.jpg')
         # A lit window moves across the foreground at 15 frames per second.
         ffmpeg('-loop', '1', '-framerate', '15', '-i', 'scene.ppm',
