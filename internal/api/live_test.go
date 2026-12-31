@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/testcam"
 	"github.com/pion/webrtc/v4"
 )
@@ -92,6 +94,7 @@ func testLive(t *testing.T, encoder string, audio bool, mime string) {
 	}
 
 	b.call(owner, id, mime)
+	b.exports(owner, id, encoder)
 
 	// Signing out ends the media token.
 	var agent newToken
@@ -101,6 +104,51 @@ func testLive(t *testing.T, encoder string, audio bool, mime string) {
 	b.want(200, "", "GET", live, nil, nil)
 	b.want(204, agent.Token, "POST", "/logout", nil, nil)
 	b.want(401, "", "GET", live, nil, nil)
+}
+
+// exports makes a normal file and a timelapse of what was recorded until now.
+func (b *box) exports(token, id, encoder string) {
+	b.Helper()
+	to := time.Now().UTC()
+	in := object{"camera_id": id, "from": to.Add(-6 * time.Second), "to": to, "name": "Door: 1/2"}
+	var normal, fast model.Export
+	b.want(202, token, "POST", "/exports", in, &normal)
+	in["timelapse"] = 2
+	b.want(202, token, "POST", "/exports", in, &fast)
+	for deadline := time.Now().Add(30 * time.Second); normal.State == "working" || fast.State == "working"; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			b.Fatal("the exports are not ready", normal, fast)
+		}
+		b.want(200, token, "GET", "/exports/"+normal.ID, nil, &normal)
+		b.want(200, token, "GET", "/exports/"+fast.ID, nil, &fast)
+	}
+	if normal.State != "ready" || fast.State != "ready" || normal.Bytes == 0 || normal.Progress != 1 {
+		b.Fatalf("%+v\n%+v", normal, fast)
+	}
+	for _, e := range []model.Export{normal, fast} {
+		path := b.TempDir() + "/x.mp4"
+		os.WriteFile(path, []byte(b.want(200, token, "GET", "/exports/"+e.ID+"/file", nil, nil)), 0o600)
+		out, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_tag_string:format=duration", "-of", "default=nk=1:nw=1", path).CombinedOutput()
+		if err != nil {
+			b.Fatal(string(out))
+		}
+		lines := strings.Fields(string(out))
+		seconds, _ := strconv.ParseFloat(lines[len(lines)-1], 64)
+		if e.ID == normal.ID && (seconds < 4.5 || seconds > 8.5) || e.ID == fast.ID && (seconds < 2.2 || seconds > 4.5) {
+			b.Errorf("timelapse %d has %.1f s", e.Timelapse, seconds)
+		}
+		if e.ID == normal.ID && encoder == "libx265" && lines[0] != "hvc1" {
+			b.Error("an iPhone does not play this", lines)
+		}
+		if text, err := exec.Command("ffmpeg", "-v", "error", "-xerror", "-i", path, "-f", "null", "-").CombinedOutput(); err != nil {
+			b.Errorf("the file is broken: %s", text)
+		}
+	}
+	b.want(204, token, "DELETE", "/exports/"+normal.ID, nil, nil)
+	b.want(404, token, "GET", "/exports/"+normal.ID+"/file", nil, nil)
+	if _, err := os.Stat(b.server.Exports.Path(normal.ID)); err == nil {
+		b.Error("the file is still there")
+	}
 }
 
 // call watches over WebRTC like the app does.

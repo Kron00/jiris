@@ -53,6 +53,7 @@ type camera struct {
 	sub      *hub
 	mutex    sync.Mutex
 	status   model.Status
+	open     *record.Segment // the file that is recorded right now
 	subRuns  bool
 	subUsed  time.Time
 }
@@ -212,7 +213,7 @@ func (s *sink) Start(tracks []*media.Track) {
 	if !s.audio {
 		tracks = onlyVideo(tracks)
 	}
-	s.frames <- tracks
+	s.frames <- media.Files(tracks)
 	s.c.main.Start(tracks)
 }
 
@@ -233,7 +234,7 @@ func (s *sink) Frame(f *media.Frame) {
 		return
 	}
 	s.c.main.Frame(f)
-	if !s.record {
+	if !s.record || f.Track.Codec == nil {
 		return
 	}
 	if s.dropping && !(f.Track.Video && f.Key) {
@@ -294,7 +295,8 @@ func (s *sink) write() {
 		if err := s.m.Store.AddSegment(context.Background(), id, seg); err != nil {
 			s.log.Error("a recording is not in the index", "error", err)
 		}
-	}}
+		s.c.setOpen(nil)
+	}, Progress: func(seg record.Segment) { s.c.setOpen(&seg) }}
 	broken := false
 	for item := range s.frames {
 		var err error
@@ -326,6 +328,77 @@ func (s *sink) write() {
 	if err := w.Close(); err != nil {
 		s.log.Error("cannot end the recording", "error", err)
 	}
+}
+
+func (c *camera) setOpen(seg *record.Segment) {
+	c.mutex.Lock()
+	c.open = seg
+	c.mutex.Unlock()
+}
+
+// Segments reads the recordings of a camera, with the file that is not complete yet.
+func (m *Manager) Segments(ctx context.Context, id string, from, to time.Time) ([]record.Segment, error) {
+	m.mutex.Lock()
+	c := m.running[id]
+	m.mutex.Unlock()
+	var open *record.Segment
+	if c != nil { // before the index: in between the file can move there, but never the other way
+		c.mutex.Lock()
+		open = c.open
+		c.mutex.Unlock()
+	}
+	list, err := m.Store.Segments(ctx, id, from, to)
+	if err != nil || open == nil || !open.Start.Before(to) || !open.End.After(from) {
+		return list, err
+	}
+	if n := len(list); n > 0 && !list[n-1].Start.Before(open.Start) {
+		return list, nil
+	}
+	return append(list, *open), nil
+}
+
+// HasRecording says if there is a picture of this moment.
+func (m *Manager) HasRecording(ctx context.Context, id string, at time.Time) (bool, error) {
+	if yes, err := m.Store.HasRecording(ctx, id, at); yes || err != nil {
+		return yes, err
+	}
+	m.mutex.Lock()
+	c := m.running[id]
+	m.mutex.Unlock()
+	if c == nil {
+		return false, nil
+	}
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return c.open != nil && at.After(c.open.Start.Add(-time.Second)) || c.status.Recording && time.Since(at) < 10*time.Second, nil
+}
+
+// Recorded says when a camera has recordings.
+func (m *Manager) Recorded(ctx context.Context, id string, from, to time.Time) ([]store.Range, error) {
+	list, err := m.Store.Recorded(ctx, id, from, to)
+	if err != nil {
+		return nil, err
+	}
+	open, err := m.Segments(ctx, id, to.Add(-time.Millisecond), to)
+	if err == nil && len(open) == 0 {
+		open, err = m.Segments(ctx, id, time.Now().Add(-10*time.Second), time.Now().Add(time.Hour))
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, seg := range open {
+		if !seg.Start.Before(to) || !seg.End.After(from) {
+			continue
+		}
+		if n := len(list); n > 0 && seg.Start.Sub(list[n-1].To) < 2*time.Second {
+			if seg.End.After(list[n-1].To) {
+				list[n-1].To = seg.End
+			}
+			continue
+		}
+		list = append(list, store.Range{From: seg.Start, To: seg.End})
+	}
+	return list, nil
 }
 
 func (s *sink) recording(yes bool) {
@@ -415,6 +488,11 @@ func (m *Manager) Clean(ctx context.Context, keepFreePercent int, defaultKeepDay
 			}
 		}
 	}
+	for _, c := range list {
+		if err := m.cleanCamera(ctx, c); err != nil {
+			return err
+		}
+	}
 	for {
 		percent, err := used()
 		if err != nil || percent <= float64(100-keepFreePercent) {
@@ -429,6 +507,44 @@ func (m *Manager) Clean(ctx context.Context, keepFreePercent int, defaultKeepDay
 			return err
 		}
 	}
+}
+
+// unsure is how long a file of a camera that keeps only events waits: an event is known a little later,
+// and it can go on for a while.
+const unsure = 5 * time.Minute
+
+func (m *Manager) cleanCamera(ctx context.Context, c model.Camera) error {
+	for c.Record.Mode == "events" {
+		pre, post := time.Duration(c.Record.PreSeconds)*time.Second, time.Duration(c.Record.PostSeconds)*time.Second
+		old, err := m.Store.Unneeded(ctx, c.ID, time.Now().Add(-unsure-post), pre, post, 500)
+		if err != nil {
+			return err
+		}
+		if err := m.delete(ctx, old); err != nil {
+			return err
+		}
+		if len(old) < 500 {
+			break
+		}
+	}
+	if c.Record.MaxGB == nil {
+		return nil
+	}
+	size, err := m.Store.CameraBytes(ctx, c.ID)
+	for limit := int64(*c.Record.MaxGB) * 1_000_000_000; err == nil && size > limit; {
+		var old []store.OldSegment
+		if old, err = m.Store.Oldest(ctx, c.ID, time.Time{}, 20); err != nil || len(old) == 0 {
+			break
+		}
+		for i, one := range old {
+			if size -= one.Size; size <= limit {
+				old = old[:i+1]
+				break
+			}
+		}
+		err = m.delete(ctx, old)
+	}
+	return err
 }
 
 func (m *Manager) delete(ctx context.Context, list []store.OldSegment) error {

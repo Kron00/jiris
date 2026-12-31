@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +34,14 @@ type Camera struct {
 
 // Start runs a camera until the test ends. video is the ffmpeg encoder, such as libx264.
 func Start(t testing.TB, video string, audio bool) *Camera {
+	if audio {
+		return StartWith(t, video, "aac", "testsrc2=size=640x360:rate=10")
+	}
+	return StartWith(t, video, "", "testsrc2=size=640x360:rate=10")
+}
+
+// StartWith also chooses the encoder of the sound ("" for none) and the picture, a source of ffmpeg's lavfi.
+func StartWith(t testing.TB, video, audio, picture string) *Camera {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -45,9 +54,13 @@ func Start(t testing.TB, video string, audio bool) *Camera {
 	if err := c.server.Start(); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=10"}
-	if audio {
-		args = append(args, "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000", "-c:a", "aac")
+	args := []string{"-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", picture}
+	if audio != "" {
+		rate := "16000"
+		if strings.HasPrefix(audio, "pcm_") { // G.711, as real cameras send it
+			rate = "8000"
+		}
+		args = append(args, "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate="+rate, "-c:a", audio)
 	}
 	args = append(args, "-c:v", video, "-preset", "ultrafast", "-g", "10", "-threads", "1", "-pix_fmt", "yuv420p")
 	args = append(args, "-f", "rtsp", "-rtsp_transport", "tcp", "rtsp://"+address+"/publish")

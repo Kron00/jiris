@@ -26,6 +26,10 @@ func (a *Server) Settings(ctx context.Context) (model.Settings, error) {
 
 func withoutSecrets(s model.Settings) model.Settings {
 	s.Remote.TunnelToken = ""
+	if s.Push != nil {
+		copy := *s.Push
+		copy.Key, s.Push = "", &copy
+	}
 	if s.Email != nil {
 		copy := *s.Email
 		copy.Password, s.Email = "", &copy
@@ -54,7 +58,7 @@ func (a *Server) updateSettings(w http.ResponseWriter, r *http.Request, s *acces
 				return nil, err
 			}
 		}
-		if err := read(r, &saved); err != nil {
+		if err := patch(r, &saved); err != nil {
 			return nil, err
 		}
 		return saved, saved.Check()
@@ -62,10 +66,9 @@ func (a *Server) updateSettings(w http.ResponseWriter, r *http.Request, s *acces
 	if err != nil {
 		return err
 	}
-	if err := a.ApplySettings(saved); err != nil {
+	if err := a.changed(r.Context(), store.Settings, boxID); err != nil {
 		return err
 	}
-	a.Events.Send("settings.changed", "", map[string]string{"kind": store.Settings, "id": boxID})
 	return reply(w, 200, withoutSecrets(saved))
 }
 

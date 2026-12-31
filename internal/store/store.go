@@ -40,6 +40,10 @@ create table changes (id integer primary key autoincrement, at integer not null,
   operation text not null, kind text not null, target text not null, before text, after text);
 create table tokens (id text primary key, user_id text not null, name text not null, role text not null, agent integer not null,
   hash blob not null unique, created_at integer not null, used_at integer);
+create table push (token_id text primary key, kind text not null, address text not null, environment text not null);
+create table motion (camera_id text not null, start_ms integer not null, end_ms integer not null, primary key (camera_id, start_ms)) without rowid;
+create table exports (id text primary key, created_ms integer not null, data text not null);
+create table state (name text primary key, value text not null);
 create table secrets (name text primary key, value blob not null);
 create table codes (hash blob primary key, user_id text not null, expires_at integer not null);
 create table segments (camera_id text not null, start_ms integer not null, end_ms integer not null, path text not null unique,

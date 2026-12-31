@@ -204,3 +204,35 @@ type Status struct {
 }
 
 var ErrForbidden = errors.New("not allowed")
+
+// Event is something that a camera saw.
+type Event struct {
+	ID           string     `json:"id"`
+	CameraID     string     `json:"camera_id"`
+	Label        string     `json:"label"`
+	Score        float64    `json:"score"`
+	Zones        []string   `json:"zones"`
+	Box          []float64  `json:"box,omitempty"`
+	StartedAt    time.Time  `json:"started_at"`
+	EndedAt      *time.Time `json:"ended_at"`
+	HasRecording bool       `json:"has_recording"`
+	Starred      bool       `json:"starred"`
+	Reviewed     bool       `json:"reviewed"`
+	Note         string     `json:"note"`
+}
+
+// Export is an MP4 file that somebody made from a recording.
+type Export struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CameraID  string    `json:"camera_id"`
+	UserID    string    `json:"user_id"`
+	From      time.Time `json:"from"`
+	To        time.Time `json:"to"`
+	Timelapse int       `json:"timelapse"`
+	State     string    `json:"state"`
+	Progress  float64   `json:"progress"`
+	Bytes     int64     `json:"bytes"`
+	Problem   *string   `json:"problem"`
+	CreatedAt time.Time `json:"created_at"`
+}
