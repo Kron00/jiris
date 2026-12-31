@@ -6,12 +6,12 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
-| `jiris.previousEvent` | Recordings transport, VoiceOver | Jump to the previous event | 30 | — |
 
 ## Translated
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
+| `jiris.previousEvent` | Recordings transport, VoiceOver | Jump to the previous event | 30 | — |
 | `jiris.connectTitle` | Sign-in and account | Connect to this recorder? | 30 | — |
 | `jiris.connectMessage` | Sign-in and account | This link goes to %@. Continue only if you expected it from the person who runs the cameras. A stranger could send a link like this to steal your password. | 200 | %@ host |
 | `jiris.connect` | Sign-in and account | Connect | 30 | — |
