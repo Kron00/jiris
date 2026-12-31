@@ -26,7 +26,7 @@ The same commit gives the same `app.tar.zst`. To check a release, check out its 
    `AGENTS.md` names writes them. Merge both.
 2. Run `tests/vm-install.sh`. A good unit test does not prove that a PC survives the update.
 3. On `main`: `bin/publish VERSION --dry-run`. It does everything except the upload.
-4. When the owner says yes: `bin/publish VERSION`. It downloads the release again at the end, as a
+4. When all of that passed: `bin/publish VERSION`. It downloads the release again at the end, as a
    PC does.
 
 A PC goes back by itself when the new recorder is not healthy. To take back a release that is healthy
