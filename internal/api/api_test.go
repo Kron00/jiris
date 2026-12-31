@@ -23,6 +23,7 @@ import (
 	"github.com/Kron00/jiris/internal/export"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/store"
+	"github.com/Kron00/jiris/internal/strip"
 	"github.com/Kron00/jiris/internal/testcam"
 	"github.com/Kron00/jiris/internal/watch"
 )
@@ -64,6 +65,7 @@ func newBox(t *testing.T) *box {
 	watcher := &watch.Watcher{Store: db, Cameras: b.manager, Folder: t.TempDir()}
 	b.server = &Server{Version: "1.2.3", BoxName: "test", Store: db, Access: who, Cameras: b.manager, Events: events, WebRTC: calls, Data: t.TempDir(), Watcher: watcher,
 		Exports: &export.Exports{Store: db, Cameras: b.manager, Folder: filepath.Join(b.folder, "exports")},
+		Strips:  &strip.Strips{Folder: filepath.Join(b.folder, "strips")},
 		Apply:   func(s model.Settings) error { b.applied = append(b.applied, s); return nil }}
 	b.server.Alerts = &alert.Alerts{Store: db, Access: who, Settings: b.server.Settings, Profile: b.server.Profile, Picture: watcher.Picture}
 	b.server.Alerts.Init()

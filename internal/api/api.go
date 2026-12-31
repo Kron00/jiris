@@ -27,6 +27,7 @@ import (
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/record"
 	"github.com/Kron00/jiris/internal/store"
+	"github.com/Kron00/jiris/internal/strip"
 	"github.com/Kron00/jiris/internal/watch"
 )
 
@@ -44,6 +45,7 @@ type Server struct {
 	Watcher                *watch.Watcher
 	Alerts                 *alert.Alerts
 	Exports                *export.Exports
+	Strips                 *strip.Strips
 	Detector               *detect.Client // may be nil
 	// Apply hands the settings to the parts of the system outside of this program. May be nil.
 	Apply func(model.Settings) error
@@ -56,6 +58,8 @@ type Server struct {
 	usage      usage
 	started    time.Time
 	reported   map[string]bool // problems that somebody heard of
+	streaming  sync.Mutex
+	streams    map[string]int // how many direct streams each token has
 }
 
 type problem struct {
@@ -110,9 +114,12 @@ func (a *Server) Handler() http.Handler {
 	viewer("GET /api/v1/cameras/{id}/snapshot", a.snapshot)
 	viewer("POST /api/v1/cameras/{id}/live/whep", a.startCall)
 	viewer("DELETE /api/v1/cameras/{id}/live/whep/{call}", a.endCall)
+	viewer("GET /api/v1/cameras/{id}/live/stream", a.streamLive)
 	viewer("GET /api/v1/cameras/{id}/live/{file}", a.liveHLS)
 	viewer("POST /api/v1/media-token", a.mediaToken)
 	viewer("GET /api/v1/timeline", a.getTimeline)
+	viewer("GET /api/v1/cameras/{id}/recording/stream", a.streamRecording)
+	viewer("GET /api/v1/cameras/{id}/recording/strip", a.getStrip)
 	viewer("GET /api/v1/cameras/{id}/recording/index.m3u8", a.playRecording)
 	viewer("GET /api/v1/cameras/{id}/recording/file/{start}", a.recordingFile)
 	viewer("GET /api/v1/stream", a.openStream)
@@ -795,7 +802,7 @@ func (a *Server) deleteCamera(w http.ResponseWriter, r *http.Request, s *access.
 		return err
 	}
 	if r.URL.Query().Get("recordings") == "true" {
-		if err := a.Cameras.DeleteRecordings(r.Context(), id); err != nil {
+		if err := errors.Join(a.Cameras.DeleteRecordings(r.Context(), id), a.Strips.Remove(id)); err != nil {
 			return err
 		}
 	}
