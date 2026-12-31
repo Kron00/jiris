@@ -147,6 +147,9 @@ struct WallTile: View {
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 Diagnostics.mark("open camera")
             #endif
+            if camera.status.state != "disabled" {
+                store.streams.prewarmMain(api: store.api, camera: camera.id)
+            }
             focus = Selection(id: camera.id)
         } label: {
             PictureView(camera: camera, stream: stream, preview: preview, showVideo: active)
@@ -325,6 +328,7 @@ struct CameraView: View {
         _currentID = State(initialValue: initialID)
         _preview = State(initialValue: Frames.preloaded(Store.shared.session?.token, id: initialID))
         _subStream = State(initialValue: Store.shared.streams.existing(camera: initialID, main: false))
+        _mainStream = State(initialValue: Store.shared.streams.existing(camera: initialID, main: true))
     }
 
     private var camera: Camera {
@@ -369,11 +373,6 @@ struct CameraView: View {
                 guard active else { return }
                 let id = currentID
                 zoom = 1
-                preview = Frames.preloaded(store.session?.token, id: id)
-                if preview == nil {
-                    preview = await Frames.cached(store.api, id: id, width: 1120)
-                }
-                guard !Task.isCancelled, currentID == id else { return }
                 if current.status.state != "disabled" {
                     let sub = store.streams.acquire(api: store.api, camera: id, main: false, lease: subLease)
                     subStream = sub
@@ -384,6 +383,11 @@ struct CameraView: View {
                     if main.hasPicture {
                         store.streams.release(camera: id, main: false, lease: subLease, grace: .seconds(4))
                     }
+                }
+                preview = Frames.preloaded(store.session?.token, id: id)
+                if preview == nil {
+                    let loaded = await Frames.cached(store.api, id: id, width: 1120)
+                    if !Task.isCancelled && currentID == id { preview = loaded }
                 }
             }
             .onChange(of: mainStream?.hasPicture == true) { _, ready in
