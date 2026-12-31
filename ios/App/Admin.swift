@@ -15,20 +15,28 @@ struct Admin: View {
         NavigationStack {
             if store.admin {
                 List {
-                    Group {
-                        NavigationLink(L.cameras) { Cameras() }
-                        NavigationLink(L.profiles) { Profiles() }
-                        NavigationLink(L.rules) { Rules() }
-                        NavigationLink(L.users) { Users() }
-                        NavigationLink(L.settings) { SettingsView() }
-                            .accessibilityIdentifier("admin.settings")
-                        NavigationLink(L.health) { Health() }
-                        DisclosureGroup(L.more) {
-                            NavigationLink(L.detection) { Detectors() }
-                            NavigationLink(L.tokens) { Tokens() }
-                            NavigationLink(L.updates) { Updates() }
-                            NavigationLink(L.history) { History() }
-                        }
+                    NavigationLink(L.cameras) { Cameras() }
+                        .listRowSeparator(.hidden)
+                    NavigationLink(L.profiles) { Profiles() }
+                        .listRowSeparator(.hidden)
+                    NavigationLink(L.rules) { Rules() }
+                        .listRowSeparator(.hidden)
+                    NavigationLink(L.users) { Users() }
+                        .listRowSeparator(.hidden)
+                    NavigationLink(L.settings) { SettingsView() }
+                        .listRowSeparator(.hidden)
+                        .accessibilityIdentifier("admin.settings")
+                    NavigationLink(L.health) { Health() }
+                        .listRowSeparator(.hidden)
+                    DisclosureGroup(L.more) {
+                        NavigationLink(L.detection) { Detectors() }
+                            .listRowSeparator(.hidden)
+                        NavigationLink(L.tokens) { Tokens() }
+                            .listRowSeparator(.hidden)
+                        NavigationLink(L.updates) { Updates() }
+                            .listRowSeparator(.hidden)
+                        NavigationLink(L.history) { History() }
+                            .listRowSeparator(.hidden)
                     }
                     .listRowSeparator(.hidden)
                 }
