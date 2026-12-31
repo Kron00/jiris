@@ -182,17 +182,83 @@ struct Feedback: ViewModifier {
         }
     }
 }
+private enum HomeTab: Int, CaseIterable {
+    case live, events, timeline, recorder
+
+    var title: String {
+        switch self {
+        case .live: L.live
+        case .events: L.events
+        case .timeline: L.review
+        case .recorder: L.recorder
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .live: "rectangle.grid.2x2"
+        case .events: "bell"
+        case .timeline: Iris.timelineIcon
+        case .recorder: "gearshape"
+        }
+    }
+
+    @MainActor @ViewBuilder var screen: some View {
+        switch self {
+        case .live: Wall()
+        case .events: EventsView()
+        case .timeline: Review()
+        case .recorder: Admin()
+        }
+    }
+}
+
 struct Home: View {
     @Environment(Store.self) var store
+    @Environment(\.verticalSizeClass) private var vertical
+
     var body: some View {
         @Bindable var store = store
+        let tabs = HomeTab.allCases.filter { $0 != .recorder || store.admin }
+        // Keep the native tab stacks and their scroll positions. The opaque
+        // inset also covers the home indicator when video scrolls underneath.
         TabView(selection: $store.tab) {
-            Tab(L.live, systemImage: "rectangle.grid.2x2.fill", value: 0) { Wall() }
-            Tab(L.events, systemImage: "bell.fill", value: 1) { EventsView() }
-            Tab(L.review, systemImage: Iris.timelineIcon, value: 2) {
-                Review()
+            ForEach(tabs, id: \.rawValue) { tab in
+                Tab(tab.title, systemImage: tab.icon, value: tab.rawValue) {
+                    tab.screen.toolbar(.hidden, for: .tabBar)
+                }
             }
-            if store.admin { Tab(L.recorder, systemImage: "gearshape.fill", value: 3) { Admin() } }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if store.tab != HomeTab.timeline.rawValue || vertical != .compact {
+                HStack(spacing: 0) {
+                    ForEach(tabs, id: \.rawValue) { tab in
+                        let selected = store.tab == tab.rawValue
+                        Button {
+                            store.tab = tab.rawValue
+                        } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: tab.icon)
+                                    .font(.system(size: 22, weight: .light)).frame(height: 25)
+                                    .accessibilityHidden(true)
+                                Text(tab.title).font(.caption2.weight(.medium))
+                                    .lineLimit(1).minimumScaleFactor(0.75)
+                            }
+                            .foregroundStyle(selected ? Color.white : Color(white: 0.62))
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("home.tab.\(tab.rawValue)")
+                        .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.icon) }
+                    }
+                }
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .background(.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isTabBar)
+            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if store.offline {

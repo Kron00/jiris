@@ -23,18 +23,19 @@ final class JIrisUITests: XCTestCase {
 
     @MainActor
     private func selectTab(_ index: Int, in app: XCUIApplication) {
-        let tab = app.tabBars.buttons.element(boundBy: index)
+        let tab = app.buttons["home.tab.\(index)"]
         XCTAssertTrue(tab.waitForExistence(timeout: 8))
         let point = app.coordinate(withNormalizedOffset: .zero).withOffset(
             CGVector(dx: tab.frame.midX, dy: tab.frame.midY))
         point.tap()
-        if !tab.wait(for: \.isSelected, toEqual: true, timeout: 2) { point.tap() }
+        XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 2))
     }
 
     @MainActor
     func testViewerOnlySeesThreeTabs() {
         let app = login("viewer")
-        XCTAssertEqual(app.tabBars.buttons.count, 3)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home.tab.'")).count, 3)
+        XCTAssertFalse(app.buttons["home.tab.3"].exists)
         selectTab(1, in: app)
         let event = app.buttons["event.0"]
         XCTAssertTrue(event.waitForExistence(timeout: 8))
@@ -61,7 +62,7 @@ final class JIrisUITests: XCTestCase {
     @MainActor
     func testAdminPlaybackAndSettings() {
         let app = login("admin")
-        XCTAssertEqual(app.tabBars.buttons.count, 4)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home.tab.'")).count, 4)
         selectTab(2, in: app)
         XCTAssertTrue(app.buttons["review.playing"].waitForExistence(timeout: 18))
         selectTab(3, in: app)

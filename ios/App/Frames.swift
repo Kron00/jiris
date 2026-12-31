@@ -146,7 +146,7 @@ enum Frames {
     }
 
     @concurrent static func event(
-        _ api: API, id: String, label: String, points: CGFloat, scale: CGFloat
+        _ api: API, id: String, label: String, points: CGFloat, scale: CGFloat, showTag: Bool = true
     ) async throws -> DetectionPicture? {
         guard id.isIdentifier else { return nil }
         var request = try api.request(api.url("events/\(id)/thumbnail"))
@@ -155,7 +155,8 @@ enum Frames {
         try Task.checkCancellation()
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
         return DetectionPicture.decode(
-            source, response: response, word: label, maxPixels: min(1600, Int(points * scale)), displayWidth: points)
+            source, response: response, word: label, maxPixels: min(1600, Int(points * scale)), displayWidth: points,
+            showTag: showTag)
     }
 
     @concurrent static func thumbnail(_ api: API, path: String, width: Int) async throws -> UIImage? {

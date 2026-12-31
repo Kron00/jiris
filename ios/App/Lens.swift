@@ -4,6 +4,7 @@ enum Iris {
     static let accent = Color.white
     static let inset: CGFloat = 16
     static let canvas = Color.black
+    static let eventPlaceholder = Color(white: 0.11)
     static let black = Color.black
     static let orange = Color(red: 244 / 255, green: 81 / 255, blue: 25 / 255)
     static let live = Color.green

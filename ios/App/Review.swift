@@ -630,7 +630,6 @@ struct Review: View {
             }
             .background(landscape ? Color.black : Iris.canvas)
             .toolbar(.hidden, for: .navigationBar)
-            .toolbar(landscape && (vertical == .compact || hidden) ? .hidden : .visible, for: .tabBar)
             .statusBarHidden(landscape && hidden)
             .onChange(of: Session(api: store.api, active: active, ids: ids), initial: true) { _, value in
                 if value.active {

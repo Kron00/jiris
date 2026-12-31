@@ -294,7 +294,9 @@ private struct RecentEvents: View {
             } else if failed {
                 Text(L.offline).foregroundStyle(.secondary)
             } else {
-                ProgressView()
+                Iris.eventPlaceholder.aspectRatio(16 / 9, contentMode: .fit).frame(width: 132)
+                    .clipShape(.rect(cornerRadius: Iris.radius))
+                    .padding(.vertical, 8).accessibilityHidden(true)
             }
         }
         .task(id: store.revision) {
@@ -379,6 +381,8 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
                         Group {
                             if main?.state == .offline || (prefix == "camera" && camera?.status.state != "online") {
                                 Image(systemName: "video.slash").font(.largeTitle).foregroundStyle(.secondary)
+                            } else if prefix == "event" {
+                                Iris.eventPlaceholder
                             } else if main != nil {
                                 ProgressView()
                             } else {
@@ -459,7 +463,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
             let t = Double(i) / 48
             let edge = 1 - t
             let eased = edge * edge * (3 - 2 * edge)
-            return Gradient.Stop(color: .black.opacity(eased * 0.30), location: t)
+            return Gradient.Stop(color: .black.opacity(eased * 0.15), location: t)
         }
     }
 

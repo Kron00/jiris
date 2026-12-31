@@ -96,17 +96,25 @@ struct EventsView: View {
                 if rows.isEmpty {
                     if loaded {
                         EmptyScene(title: L.noEvents, symbol: "bell")
+                    } else if let failure {
+                        EmptyScene(title: failure, symbol: "exclamationmark.triangle")
                     } else {
-                        LoadingScene(failure: failure)
+                        Iris.eventPlaceholder.aspectRatio(16 / 9, contentMode: .fit)
+                            .clipShape(.rect(cornerRadius: Iris.radius))
+                            .padding(.horizontal, Iris.inset).padding(.top, 8)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .accessibilityHidden(true)
                     }
                 }
             }
             .toolbar {
-                Button(
-                    L.filters,
-                    systemImage: filter == EventFilter()
-                        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
-                ) { filtering = true }
+                ToolbarItem(placement: .topBarTrailing) {
+                    let active = filter != EventFilter()
+                    Button(L.filters, systemImage: "line.3.horizontal.decrease") { filtering = true }
+                        .fontWeight(active ? .bold : .regular)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                        .accessibilityIdentifier("events.filter")
+                }.sharedBackgroundVisibility(.hidden)
             }
             .sheet(isPresented: $filtering) {
                 NavigationStack {
@@ -221,14 +229,14 @@ struct EventPhoto: View {
             } else if failed {
                 Image(systemName: "photo").foregroundStyle(.secondary).accessibilityHidden(true)
             } else {
-                ProgressView().tint(.white).accessibilityHidden(true)
+                Iris.eventPlaceholder.accessibilityHidden(true)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.up) } action: { width = $0 }
         .task(id: width) {
             guard width > 0 else { return }
             let result = try? await Frames.event(
-                store.api, id: event.id, label: event.label, points: width, scale: scale)
+                store.api, id: event.id, label: event.label, points: width, scale: scale, showTag: false)
             guard !Task.isCancelled else { return }
             picture = result
             failed = result == nil

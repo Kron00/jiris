@@ -574,11 +574,13 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     try #require(CGImageDestinationFinalize(encoder))
     let source = try #require(CGImageSourceCreateWithData(bytes, nil))
     let url = try #require(URL(string: "https://jiris.example.com/api/v1/events/1/thumbnail"))
-    func decode(_ word: String, _ header: String?, width: CGFloat = 150) throws -> DetectionPicture {
+    func decode(
+        _ word: String, _ header: String?, width: CGFloat = 150, showTag: Bool = true
+    ) throws -> DetectionPicture {
         let response = try #require(HTTPURLResponse(
             url: url, statusCode: 200, httpVersion: nil, headerFields: header.map { ["jiris-box": $0] }))
         return try #require(DetectionPicture.decode(
-            source, response: response, word: word, maxPixels: 320, displayWidth: width))
+            source, response: response, word: word, maxPixels: 320, displayWidth: width, showTag: showTag))
     }
     let valid = "0.2,0.3,0.1,0.25"
     let marked = try decode("person", valid)
@@ -594,6 +596,13 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(try pixels(marked) == pixels(other))
     #expect(try pixels(marked) != pixels(decode("person", nil)))
     #expect(try pixels(decode("person", valid, width: 240)) != pixels(decode("car", valid, width: 240)))
+    // The list already prints the event type below the picture, even at full phone width.
+    let wide = try decode("person", valid, width: 370, showTag: false)
+    #expect(wide.label == marked.label)
+    #expect(wide.boxBounds == marked.boxBounds)
+    #expect(try pixels(wide) == pixels(decode("car", valid, width: 370, showTag: false)))
+    #expect(try pixels(wide) != pixels(decode("person", nil, width: 370)))
+    #expect(try pixels(wide) != pixels(decode("person", valid, width: 370)))
     #expect(try decode("unknown", valid).label == L.boxLabel("other"))
     for plain in [try decode("motion", valid), try decode("person", nil), try decode("person", "broken")] {
         #expect(plain.label == nil)

@@ -80,26 +80,28 @@ struct Wall: View {
             .irisTitle(L.live)
             .navigationDestination(isPresented: $account) { AccountView() }
             .toolbar {
-                Menu(L.more, systemImage: "ellipsis") {
-                    if store.controls && !store.profiles.isEmpty {
-                        Section(L.profiles) {
-                            ForEach(store.profiles) { profile in
-                                Button {
-                                    Task { await store.activate(profile) }
-                                } label: {
-                                    if profile.active == true {
-                                        Label(profile.name, systemImage: "checkmark")
-                                    } else {
-                                        Text(profile.name)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu(L.more, systemImage: "ellipsis") {
+                        if store.controls && !store.profiles.isEmpty {
+                            Section(L.profiles) {
+                                ForEach(store.profiles) { profile in
+                                    Button {
+                                        Task { await store.activate(profile) }
+                                    } label: {
+                                        if profile.active == true {
+                                            Label(profile.name, systemImage: "checkmark")
+                                        } else {
+                                            Text(profile.name)
+                                        }
                                     }
                                 }
                             }
                         }
+                        Button(L.layout, systemImage: "square.grid.2x2") { editing = true }
+                        Button(L.account, systemImage: "person.crop.circle") { account = true }
                     }
-                    Button(L.layout, systemImage: "square.grid.2x2") { editing = true }
-                    Button(L.account, systemImage: "person.crop.circle") { account = true }
-                }
-                .accessibilityIdentifier("wall.menu")
+                    .accessibilityIdentifier("wall.menu")
+                }.sharedBackgroundVisibility(.hidden)
             }
             .refreshable { await store.perform { try await store.reload() } }
             .sheet(isPresented: $editing) {
