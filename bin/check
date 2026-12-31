@@ -4,8 +4,8 @@
 #   bin/check                 all, most of them at the same time
 #   bin/check python leaks    only these: python, vet, go, shell, private, leaks
 #
-# Needs what the installed box has (ffmpeg, nftables, sqlite3, zstd), and Go, gcc, ShellCheck, gitleaks
-# and PyYAML.
+# Needs what the installed box has (ffmpeg, nftables, sqlite3, zstd), and Go, gcc, ShellCheck, gitleaks,
+# PyYAML and bubblewrap.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit
 logs=$(mktemp -d)
@@ -33,7 +33,7 @@ run() {
   local name=$1 start=$SECONDS code=0
   "check_$name" >"$logs/$name" 2>&1 || code=$?
   rm -f "$logs/$name.runs"
-  ((code == 0)) || sed "s/^/$name: /" "$logs/$name"
+  if ((code)); then sed "s/^/$name: /" "$logs/$name"; else sed -n "s/^WARNING/$name: &/p" "$logs/$name"; fi
   echo "check: $name $( ((code == 0)) && echo ok || echo FAILED) ($((SECONDS - start)) s)"
   return "$code"
 }

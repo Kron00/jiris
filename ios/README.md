@@ -12,8 +12,18 @@ The top of the script says which keys it needs. They stay outside of this repo.
 The binary of WebRTC refers to the microphone, so Apple rejects a build without
 `NSMicrophoneUsageDescription`. The app itself never asks for it.
 
-A build works for 90 days. `ios/renew.py` sends a new one of `main` when less than 60 are left. Run it
-with a timer, with its own copy of the repo:
+A build works for 90 days. `ios/renew.py` sends a new one when less than 60 are left. It builds the commit
+of the newest release, and only when `release-key.pub` or `release-key-spare.pub` in `~/.config/jiris`
+belongs to its signature (`docs/releases.md`). So a change of the app that is only on `main` waits for a
+release, and it never goes back to an older release than the one it built last.
+
+A timer runs it. **Run a copy that no checkout replaces:** a file in the clone that it builds from would be
+code from GitHub that checks itself. Make the copy from a commit that you have read, and again when
+`ios/renew.py` changes:
+
+```sh
+install -D -m 755 ios/renew.py ~/.local/lib/jiris/renew.py
+```
 
 ```ini
 # ~/.config/systemd/user/jiris-renew.service
@@ -21,7 +31,7 @@ with a timer, with its own copy of the repo:
 Description=Sends the JIris app to TestFlight again before a build is too old
 [Service]
 Type=oneshot
-ExecStart=%h/.local/share/jiris-renew/ios/renew.py
+ExecStart=%h/.local/lib/jiris/renew.py
 TimeoutStartSec=3h
 
 # ~/.config/systemd/user/jiris-renew.timer

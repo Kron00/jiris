@@ -6,9 +6,11 @@
 
   --key FILE     the key that signs, default ~/.config/jiris/release-key
 
-The signature is made here, on the owner's computer, and not in GitHub Actions. So somebody who gets
-into the GitHub account cannot send code to the cameras. docs/releases.md has the steps before this
-one, and what to do when a key is lost or stolen.
+The signature is made here, on the owner's computer, and not in GitHub Actions. So the GitHub account
+alone cannot make a release. But a release has what is on main, so look at the list of commits that this
+prints. The checks and the build run in a box that sees no key and no login of this user. This file itself
+runs outside of it. docs/releases.md says what that protects from, the steps before this one, and what to
+do when a key is lost or stolen. It needs what bin/check needs, and gh.
 """
 import argparse
 import hashlib
@@ -29,7 +31,9 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = "Kron00/jiris"
 SIGNERS = "stick/root/etc/jiris/release-signers"
 GITHUB_SECONDS = int(os.environ.get("JIRIS_GITHUB_SECONDS", "120"))  # tests wait less
-UPDATER = ROOT / "stick/root/usr/local/sbin/jiris-update"
+UPDATER = "stick/root/usr/local/sbin/jiris-update"
+HOME = Path.home()
+KEYS = Path(os.environ.get("JIRIS_HOME", HOME / ".config/jiris"))
 
 
 def fail(text):
@@ -66,27 +70,76 @@ def check_commit(version):
     return output("git", "rev-parse", "HEAD"), sorted(released, key=number)
 
 
-def read_notes(version, dry_run):
-    file = ROOT / f"docs/notes/{version}.md"
-    text = file.read_text() if file.is_file() else fail(f"write the notes first: {file.relative_to(ROOT)}")
+def show_commits(commit, released):
+    """What goes out. Everybody can write anything into a commit, so no signs that change the screen."""
+    last = f"v{released[-1]}" if released else None
+    lines = output("git", "log", "--format=%h %an: %s", f"{last}..{commit}" if last else commit).split("\n")
+    say(f"the commits since {last or 'the start'}:")
+    for line in lines:
+        print("  " + "".join(c if c.isprintable() else "?" for c in line), flush=True)
+
+
+def tracked(commit, name):
+    """A file as Git has it. In the folder it could be a link, such as to a key."""
+    return output("git", "show", f"{commit}:{name}")
+
+
+def make_box(commit, copy):
+    """The start of each command that runs code of this commit. The code sees the system, `copy` and the
+    caches, and nothing else of this user. What it writes is gone when it ends. The network stays, because
+    Go and the detector download with it, and WebRTC does not work without one."""
+    # One branch, because the others can have what is not public yet.
+    subprocess.run(["git", "clone", "-q", "--no-hardlinks", "--single-branch", ROOT, copy], check=True)
+    subprocess.run(["git", "-C", copy, "checkout", "-q", "--detach", commit], check=True)
+    # In /, because go.mod can ask for another Go.
+    go, *caches = subprocess.run(["go", "env", "GOROOT", "GOCACHE", "GOMODCACHE"], cwd="/", check=True,
+                                 stdout=subprocess.PIPE, text=True).stdout.splitlines()
+    box = ["bwrap", "--unshare-all", "--share-net", "--die-with-parent", "--new-session", "--clearenv",
+           "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc",
+           "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",  # /etc/resolv.conf is a link to it
+           "--ro-bind", go, go, "--dir", HOME]
+    for name in "bin", "sbin", "lib", "lib64":
+        box += ["--symlink", f"usr/{name}", f"/{name}"]
+    for cache in *caches, HOME / ".cache/jiris-detector":
+        Path(cache).mkdir(parents=True, exist_ok=True)
+        box += ["--overlay-src", cache, "--tmp-overlay", cache]
+    for name, value in {"HOME": HOME, "PATH": os.environ["PATH"], "LANG": "C.UTF-8", "JIRIS_BOX": "1",
+                        "GOCACHE": caches[0], "GOMODCACHE": caches[1]}.items():
+        box += ["--setenv", name, value]
+    return [*box, "--ro-bind", copy, copy, "--chdir", copy]
+
+
+def build(box, version, bundle):
+    with tempfile.TemporaryDirectory(dir=bundle.parent, prefix=".box.") as tmp:
+        made = Path(tmp, bundle.name)
+        subprocess.run([*box, "--bind", tmp, tmp, "bin/bundle", version, made], stdin=subprocess.DEVNULL, check=True)
+        # Outside of the box, a link could lead to a key, and the key would be served and uploaded.
+        if made.is_symlink() or not made.is_file():
+            fail("bin/bundle did not make a plain file")
+        made.rename(bundle)
+
+
+def read_notes(commit, version, dry_run):
+    file = f"docs/notes/{version}.md"
+    text = tracked(commit, file) or fail(f"write the notes first: {file}")
     if "copy: placeholder" in text:
         if not dry_run:
-            fail(f"{file.relative_to(ROOT)} is a placeholder. The notes come from the writer that AGENTS.md names")
-        say(f"{file.relative_to(ROOT)} is a placeholder. A real release stops here")
+            fail(f"{file} is a placeholder. The notes come from the writer that AGENTS.md names")
+        say(f"{file} is a placeholder. A real release stops here")
     return re.sub(r"<!--.*?-->\n?", "", text, flags=re.S).strip()
 
 
-def as_a_box(url, signers, version):
+def as_a_pc(box, url, signers, version):
     """Downloads, checks and unpacks the release with the updater of the PCs, in an empty folder."""
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp, "etc/jiris/release-signers")
         target.parent.mkdir(parents=True)
-        target.write_text(signers)
-        env = {**os.environ, "JIRIS_ROOT": tmp, "JIRIS_RELEASES_URL": url}
-        done = subprocess.run([sys.executable, UPDATER, "now"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        target.write_text(signers + "\n")
+        updater = [*box, "--bind", tmp, tmp, "--setenv", "JIRIS_ROOT", tmp, "--setenv", "JIRIS_RELEASES_URL", url, "python3", UPDATER]
+        done = subprocess.run([*updater, "now"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if done.returncode:
             return done.stdout.strip()
-        state = json.loads(subprocess.run([sys.executable, UPDATER, "status"], env=env, stdout=subprocess.PIPE, check=True).stdout)
+        state = json.loads(subprocess.run([*updater, "status"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True).stdout)
         return "" if state["version"] == version else f"it installed {state['version']}"
 
 
@@ -104,40 +157,47 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--key", type=Path, default=Path.home() / ".config/jiris/release-key")
+    parser.add_argument("--key", type=Path, default=KEYS / "release-key")
     options = parser.parse_args()
     version = options.version
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail(f"{version} is not a version such as 0.1.0")
     if not options.key.is_file():
         fail(f"there is no key {options.key}. bin/release-key makes one")
+    terms = KEYS / "private-terms"
+    if not terms.is_file():
+        fail(f"there is no {terms}. tests/private-check.sh says what belongs in it")
 
     commit, released = check_commit(version)
-    notes = read_notes(version, options.dry_run)
+    notes = read_notes(commit, version, options.dry_run)
+    show_commits(commit, released)
     say(f"checking {commit[:7]}")
-    if subprocess.run([ROOT / "bin/check"]).returncode:
-        fail("a check failed")
-    if output("git", "status", "--porcelain") != "" or output("git", "rev-parse", "HEAD") != commit:
-        fail("the files changed during the checks")
+    folder = tempfile.TemporaryDirectory(prefix="publish.")  # it goes away when this program ends
+    box = make_box(commit, Path(folder.name, "jiris"))
+    # The private words are only in the second box, which has no network.
+    for check in [*box, "bin/check"], \
+            [*box, "--unshare-net", "--ro-bind", terms, HOME / ".config/jiris/private-terms", "tests/private-check.sh"]:
+        if subprocess.run(check, stdin=subprocess.DEVNULL).returncode:
+            fail("a check failed")
 
     out = ROOT / ".cache/release" / version
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     bundle, signature = out / "app.tar.zst", out / "app.tar.zst.sig"
-    subprocess.run([ROOT / "bin/bundle", version, bundle], check=True)
+    build(box, version, bundle)
     subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", options.key, "-n", "jiris-release", bundle], check=True)
     release = {"version": version, "sha256": hashlib.sha256(bundle.read_bytes()).hexdigest(), "notes": notes}
     (out / "release.json").write_text(json.dumps(release, indent=1, ensure_ascii=False) + "\n")
 
-    url = serve(out)
-    problem = as_a_box(url, (ROOT / SIGNERS).read_text(), version)
+    url, signers = serve(out), tracked(commit, SIGNERS)
+    problem = as_a_pc(box, url, signers, version)
     if problem:
         fail(f"a PC would refuse this release:\n{problem}")
     say("the updater of the PCs takes this release")
     # A PC that was off for a year has only the keys of its old release.
     for old in released:
-        signers = output("git", "show", f"v{old}:{SIGNERS}")
-        if signers is None or as_a_box(url, signers + "\n", version):
+        known = tracked(f"v{old}", SIGNERS)
+        if known is None or as_a_pc(box, url, known, version):
             say(f"WARNING: a PC that still has {old} does not know this key. It cannot update by itself")
 
     files = [out / "release.json", bundle, signature]
@@ -148,7 +208,7 @@ def main():
                     "--title", f"JIris {version}", "--notes", notes], cwd=ROOT, check=True)
     # GitHub needs a moment before the files of a new release are there.
     end = time.monotonic() + GITHUB_SECONDS
-    while (problem := as_a_box(f"https://github.com/{REPO}/releases/download/v{version}", (ROOT / SIGNERS).read_text(), version)) \
+    while (problem := as_a_pc(box, f"https://github.com/{REPO}/releases/download/v{version}", signers, version)) \
             and time.monotonic() < end:
         time.sleep(5)
     if problem:
