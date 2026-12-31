@@ -1,0 +1,3498 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "jiris.account": {
+      "comment": "Sign-in and account, Live wall and camera. Account. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account"
+          }
+        }
+      }
+    },
+    "jiris.action": {
+      "comment": "Rules, detection and profiles. Action. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action"
+          }
+        }
+      }
+    },
+    "jiris.actions": {
+      "comment": "Rules, detection and profiles. Actions. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions"
+          }
+        }
+      }
+    },
+    "jiris.activateProfile": {
+      "comment": "Change history operation. Activate profile. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch mode"
+          }
+        }
+      }
+    },
+    "jiris.active": {
+      "comment": "API status or error. Active. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active"
+          }
+        }
+      }
+    },
+    "jiris.activity": {
+      "comment": "Rules, detection and profiles, Event list and clip, API status or error. Activity. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity"
+          }
+        }
+      }
+    },
+    "jiris.add": {
+      "comment": "Users and tokens, Rules, detection and profiles, Camera setup. Add. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add"
+          }
+        }
+      }
+    },
+    "jiris.addCamera": {
+      "comment": "Camera setup. Add camera. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add camera"
+          }
+        }
+      }
+    },
+    "jiris.admin": {
+      "comment": "User and token role. Admin. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin"
+          }
+        }
+      }
+    },
+    "jiris.after": {
+      "comment": "Camera setup. Seconds recorded after event. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seconds after event"
+          }
+        }
+      }
+    },
+    "jiris.agentToken": {
+      "comment": "Users and tokens. Agent token. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent token"
+          }
+        }
+      }
+    },
+    "jiris.all": {
+      "comment": "Users and tokens, Rules, detection and profiles, Event list and clip. All. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All"
+          }
+        }
+      }
+    },
+    "jiris.area": {
+      "comment": "Camera setup. Choose a motion mask or a zone. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Area"
+          }
+        }
+      }
+    },
+    "jiris.audio": {
+      "comment": "Camera setup. Audio. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio"
+          }
+        }
+      }
+    },
+    "jiris.automatic": {
+      "comment": "Recorder settings. Automatic. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        }
+      }
+    },
+    "jiris.available": {
+      "comment": "Health, updates and history. Available. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available"
+          }
+        }
+      }
+    },
+    "jiris.badStream": {
+      "comment": "Timeline and export, API status or error. Video unavailable. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video unavailable. Try again."
+          }
+        }
+      }
+    },
+    "jiris.before": {
+      "comment": "Camera setup. Seconds recorded before event. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seconds before event"
+          }
+        }
+      }
+    },
+    "jiris.bicycle": {
+      "comment": "Event label and filters. Bicycle. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bicycle"
+          }
+        }
+      }
+    },
+    "jiris.bird": {
+      "comment": "Event label and filters. Bird. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bird"
+          }
+        }
+      }
+    },
+    "jiris.brand": {
+      "comment": "Sign-in and account. JIris. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIris"
+          }
+        }
+      }
+    },
+    "jiris.bus": {
+      "comment": "Event label and filters. Bus. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bus"
+          }
+        }
+      }
+    },
+    "jiris.camera": {
+      "comment": "Rules, detection and profiles, Camera setup, Event list and clip. Camera. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera"
+          }
+        }
+      }
+    },
+    "jiris.cameraAddress": {
+      "comment": "Camera setup. Camera address. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera address"
+          }
+        }
+      }
+    },
+    "jiris.cameraLogin": {
+      "comment": "API status or error. Check the camera login. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera sign-in failed. Check its username and password."
+          }
+        }
+      }
+    },
+    "jiris.cameras": {
+      "comment": "Users and tokens, Recorder menu, Camera setup, Timeline and export. Cameras. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cameras"
+          }
+        }
+      }
+    },
+    "jiris.cannotUndo": {
+      "comment": "Error alert. This change cannot be undone. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This change can’t be undone. Edit it directly instead."
+          }
+        }
+      }
+    },
+    "jiris.capacity": {
+      "comment": "Health, updates and history. Capacity (GB). Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capacity (GB)"
+          }
+        }
+      }
+    },
+    "jiris.car": {
+      "comment": "Event label and filters. Car. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Car"
+          }
+        }
+      }
+    },
+    "jiris.cat": {
+      "comment": "Event label and filters. Cat. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cat"
+          }
+        }
+      }
+    },
+    "jiris.check": {
+      "comment": "Health, updates and history. Check. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check"
+          }
+        }
+      }
+    },
+    "jiris.checking": {
+      "comment": "API status or error. Checking. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking"
+          }
+        }
+      }
+    },
+    "jiris.close": {
+      "comment": "Live wall and camera. Close. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "jiris.conflict": {
+      "comment": "API status or error. This has changed. Refresh first. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This changed elsewhere. Refresh and try again."
+          }
+        }
+      }
+    },
+    "jiris.connected": {
+      "comment": "Camera setup. Connected. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected"
+          }
+        }
+      }
+    },
+    "jiris.connecting": {
+      "comment": "Live wall and camera, API status or error. Connecting. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting"
+          }
+        }
+      }
+    },
+    "jiris.connection": {
+      "comment": "Camera setup. Connection. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection"
+          }
+        }
+      }
+    },
+    "jiris.continuous": {
+      "comment": "API status or error. Continuous. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuous"
+          }
+        }
+      }
+    },
+    "jiris.cooldown": {
+      "comment": "Rules, detection and profiles. Cooldown in seconds. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cooldown (seconds)"
+          }
+        }
+      }
+    },
+    "jiris.coralpcie": {
+      "comment": "API status or error. Coral PCIe. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coral PCIe"
+          }
+        }
+      }
+    },
+    "jiris.coralusb": {
+      "comment": "API status or error. Coral USB. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coral USB"
+          }
+        }
+      }
+    },
+    "jiris.cpu": {
+      "comment": "Health, updates and history, API status or error. CPU. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU"
+          }
+        }
+      }
+    },
+    "jiris.create": {
+      "comment": "Users and tokens. Create. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create"
+          }
+        }
+      }
+    },
+    "jiris.createAlertRule": {
+      "comment": "Change history operation. Create alert rule. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add alert rule"
+          }
+        }
+      }
+    },
+    "jiris.createCamera": {
+      "comment": "Change history operation. Create camera. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add camera"
+          }
+        }
+      }
+    },
+    "jiris.createProfile": {
+      "comment": "Change history operation. Create profile. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add mode"
+          }
+        }
+      }
+    },
+    "jiris.createToken": {
+      "comment": "Change history operation. Create token. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create token"
+          }
+        }
+      }
+    },
+    "jiris.createUser": {
+      "comment": "Change history operation. Create user. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add user"
+          }
+        }
+      }
+    },
+    "jiris.credentials": {
+      "comment": "API status or error. Check your login or code. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in failed. Check your username, password, or code."
+          }
+        }
+      }
+    },
+    "jiris.current": {
+      "comment": "Sign-in and account. Current password. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current password"
+          }
+        }
+      }
+    },
+    "jiris.day": {
+      "comment": "Timeline and export. 1 day. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 day"
+          }
+        }
+      }
+    },
+    "jiris.days": {
+      "comment": "Health, updates and history. How many days of recordings the disk holds. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Days of recordings"
+          }
+        }
+      }
+    },
+    "jiris.deleteAlertRule": {
+      "comment": "Change history operation. Delete alert rule. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete alert rule"
+          }
+        }
+      }
+    },
+    "jiris.deleteCamera": {
+      "comment": "Change history operation. Delete camera. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove camera"
+          }
+        }
+      }
+    },
+    "jiris.deleteProfile": {
+      "comment": "Change history operation. Delete profile. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete mode"
+          }
+        }
+      }
+    },
+    "jiris.deleteToken": {
+      "comment": "Change history operation. Delete token. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoke token"
+          }
+        }
+      }
+    },
+    "jiris.deleteUser": {
+      "comment": "Change history operation. Delete user. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete user"
+          }
+        }
+      }
+    },
+    "jiris.detection": {
+      "comment": "Recorder menu, Rules, detection and profiles, Camera setup. Detection. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detection"
+          }
+        }
+      }
+    },
+    "jiris.devices": {
+      "comment": "Users and tokens. Devices. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devices"
+          }
+        }
+      }
+    },
+    "jiris.disableNotifications": {
+      "comment": "Account notifications. Disable notifications. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn off notifications"
+          }
+        }
+      }
+    },
+    "jiris.disabled": {
+      "comment": "API status or error. Disabled. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disabled"
+          }
+        }
+      }
+    },
+    "jiris.discover": {
+      "comment": "Camera setup. Discover. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find cameras"
+          }
+        }
+      }
+    },
+    "jiris.disks": {
+      "comment": "Health, updates and history. Disks. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disks"
+          }
+        }
+      }
+    },
+    "jiris.dog": {
+      "comment": "Event label and filters. Dog. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dog"
+          }
+        }
+      }
+    },
+    "jiris.done": {
+      "comment": "Users and tokens, Event list and clip, Timeline and export, Live wall and camera. Done. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "jiris.drawHint": {
+      "comment": "Camera setup. Tap three or more corners on the snapshot, add shape, then save camera. Maximum 120 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap three or more corners on the picture, add the shape, then save the camera."
+          }
+        }
+      }
+    },
+    "jiris.edit": {
+      "comment": "Rules, detection and profiles. Edit. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit"
+          }
+        }
+      }
+    },
+    "jiris.email": {
+      "comment": "API status or error. Email. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email"
+          }
+        }
+      }
+    },
+    "jiris.emailHost": {
+      "comment": "Recorder settings. Mail server. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mail server"
+          }
+        }
+      }
+    },
+    "jiris.enable": {
+      "comment": "Recorder settings. Enable. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable"
+          }
+        }
+      }
+    },
+    "jiris.enableMQTT": {
+      "comment": "Recorder settings. MQTT delivery. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MQTT delivery"
+          }
+        }
+      }
+    },
+    "jiris.enableMail": {
+      "comment": "Recorder settings. Email delivery. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email delivery"
+          }
+        }
+      }
+    },
+    "jiris.enabled": {
+      "comment": "Rules, detection and profiles, Camera setup. Enabled. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enabled"
+          }
+        }
+      }
+    },
+    "jiris.end": {
+      "comment": "Rules, detection and profiles, Timeline and export. End. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End"
+          }
+        }
+      }
+    },
+    "jiris.events": {
+      "comment": "Event list and clip, Sign-in and account, Timeline and export, API status or error. Events. Maximum 14 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Events"
+          }
+        }
+      }
+    },
+    "jiris.expired": {
+      "comment": "Session alerts. Sign in again. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed out. Sign in again."
+          }
+        }
+      }
+    },
+    "jiris.export": {
+      "comment": "Event list and clip, Timeline and export. Export. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export"
+          }
+        }
+      }
+    },
+    "jiris.failed": {
+      "comment": "API status or error. Couldn’t complete this request. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t complete that. Try again in a moment."
+          }
+        }
+      }
+    },
+    "jiris.featured": {
+      "comment": "Live wall and camera. Featured. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Featured"
+          }
+        }
+      }
+    },
+    "jiris.files": {
+      "comment": "Timeline and export. Save to Files. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to Files"
+          }
+        }
+      }
+    },
+    "jiris.filters": {
+      "comment": "Event list and clip. Filters. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filters"
+          }
+        }
+      }
+    },
+    "jiris.forbidden": {
+      "comment": "API status or error. You don’t have access. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You don’t have access to this. Ask the recorder owner."
+          }
+        }
+      }
+    },
+    "jiris.fri": {
+      "comment": "Profile weekday button. Fri. Maximum 5 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fri"
+          }
+        }
+      }
+    },
+    "jiris.goNow": {
+      "comment": "Recordings toolbar. Return to the latest time window. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latest"
+          }
+        }
+      }
+    },
+    "jiris.grid": {
+      "comment": "Live wall and camera. Grid. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grid"
+          }
+        }
+      }
+    },
+    "jiris.hardware": {
+      "comment": "Rules, detection and profiles. Hardware. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardware"
+          }
+        }
+      }
+    },
+    "jiris.health": {
+      "comment": "Recorder menu, Health, updates and history. System health. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System health"
+          }
+        }
+      }
+    },
+    "jiris.history": {
+      "comment": "Recorder menu, Health, updates and history. Who changed settings, including agents, and undo. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change history"
+          }
+        }
+      }
+    },
+    "jiris.hour": {
+      "comment": "Timeline and export. 1 hour. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 hour"
+          }
+        }
+      }
+    },
+    "jiris.idle": {
+      "comment": "API status or error. Idle. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idle"
+          }
+        }
+      }
+    },
+    "jiris.install": {
+      "comment": "Health, updates and history, API status or error. Install. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install"
+          }
+        }
+      }
+    },
+    "jiris.installing": {
+      "comment": "API status or error. Installing. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing"
+          }
+        }
+      }
+    },
+    "jiris.invalid": {
+      "comment": "API status or error. Check the values and try again. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some details aren’t valid. Check them and try again."
+          }
+        }
+      }
+    },
+    "jiris.invalidLink": {
+      "comment": "Sign-in and account, Session alerts. Check the invitation link. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invitation link didn’t work. Check it or ask for a new one."
+          }
+        }
+      }
+    },
+    "jiris.invitation": {
+      "comment": "Sign-in and account. Invitation link. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invitation link"
+          }
+        }
+      }
+    },
+    "jiris.invite": {
+      "comment": "Users and tokens. Make a single-use invitation valid for seven days. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create invitation"
+          }
+        }
+      }
+    },
+    "jiris.inviteHint": {
+      "comment": "Sign-in and account. Open the invitation you received or scan its QR code. Maximum 120 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the invitation link you received, or scan its QR code."
+          }
+        }
+      }
+    },
+    "jiris.large": {
+      "comment": "Live wall and camera. Large. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large"
+          }
+        }
+      }
+    },
+    "jiris.lastAdmin": {
+      "comment": "Error alert. Keep at least one administrator. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At least one admin is required. Make another admin first."
+          }
+        }
+      }
+    },
+    "jiris.layout": {
+      "comment": "Live wall and camera. Change wall tile size and camera order. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layout"
+          }
+        }
+      }
+    },
+    "jiris.limit": {
+      "comment": "API status or error. Try again later. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit reached. Try again soon."
+          }
+        }
+      }
+    },
+    "jiris.listen": {
+      "comment": "Live wall and camera. Listen. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listen"
+          }
+        }
+      }
+    },
+    "jiris.live": {
+      "comment": "Sign-in and account, Live wall and camera. Tab and VoiceOver status for a feed receiving fresh video frames. Maximum 14 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live"
+          }
+        }
+      }
+    },
+    "jiris.mainStream": {
+      "comment": "Camera setup. Main stream. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main stream"
+          }
+        }
+      }
+    },
+    "jiris.markNew": {
+      "comment": "Event list and clip. Mark unreviewed. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mark as unseen"
+          }
+        }
+      }
+    },
+    "jiris.markReviewed": {
+      "comment": "Event list and clip. Set the reviewed flag on this event. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mark as seen"
+          }
+        }
+      }
+    },
+    "jiris.mask": {
+      "comment": "Camera setup. Area ignored by motion detection. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mask"
+          }
+        }
+      }
+    },
+    "jiris.masks": {
+      "comment": "Camera setup. Masks. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masks"
+          }
+        }
+      }
+    },
+    "jiris.memory": {
+      "comment": "Health, updates and history. Memory. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory"
+          }
+        }
+      }
+    },
+    "jiris.minimum": {
+      "comment": "Sign-in and account. At least 10 characters for a new password. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use at least 10 characters."
+          }
+        }
+      }
+    },
+    "jiris.minimumScore": {
+      "comment": "Rules, detection and profiles, Camera setup. Minimum score. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimum confidence"
+          }
+        }
+      }
+    },
+    "jiris.missingItem": {
+      "comment": "Error alert. This item no longer exists. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No longer available. Refresh to update the list."
+          }
+        }
+      }
+    },
+    "jiris.mode": {
+      "comment": "Camera setup. Mode. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording mode"
+          }
+        }
+      }
+    },
+    "jiris.model": {
+      "comment": "Rules, detection and profiles. Model. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model"
+          }
+        }
+      }
+    },
+    "jiris.mon": {
+      "comment": "Profile weekday button. Mon. Maximum 5 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mon"
+          }
+        }
+      }
+    },
+    "jiris.more": {
+      "comment": "Event list and clip, Health, updates and history, Recorder menu. More. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More"
+          }
+        }
+      }
+    },
+    "jiris.motion": {
+      "comment": "Camera setup, API status or error. Motion without an object classification. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motion"
+          }
+        }
+      }
+    },
+    "jiris.motorcycle": {
+      "comment": "Event label and filters. Motorcycle. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motorcycle"
+          }
+        }
+      }
+    },
+    "jiris.mqtt": {
+      "comment": "API status or error. MQTT. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MQTT"
+          }
+        }
+      }
+    },
+    "jiris.mqttAddress": {
+      "comment": "Recorder settings. Broker URL. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Broker URL"
+          }
+        }
+      }
+    },
+    "jiris.mute": {
+      "comment": "Live wall and camera. Mute. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mute"
+          }
+        }
+      }
+    },
+    "jiris.name": {
+      "comment": "Users and tokens, Rules, detection and profiles, Camera setup. Name. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "jiris.network": {
+      "comment": "Session alerts. Couldn’t reach the recorder. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t reach the recorder. Check your connection."
+          }
+        }
+      }
+    },
+    "jiris.newPassword": {
+      "comment": "Sign-in and account. New password. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New password"
+          }
+        }
+      }
+    },
+    "jiris.nextEvent": {
+      "comment": "Timeline and export. Next event. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next event"
+          }
+        }
+      }
+    },
+    "jiris.noCameras": {
+      "comment": "Live wall and camera. No cameras. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No cameras"
+          }
+        }
+      }
+    },
+    "jiris.noEvents": {
+      "comment": "Event list and clip. No events. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No events"
+          }
+        }
+      }
+    },
+    "jiris.noRecording": {
+      "comment": "Error alert. No recording at this time. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No recording for this time. Choose another time."
+          }
+        }
+      }
+    },
+    "jiris.noRoute": {
+      "comment": "API status or error. Camera unreachable. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can’t reach camera. Check it."
+          }
+        }
+      }
+    },
+    "jiris.notLive": {
+      "comment": "Live wall and camera. Warning replacing a stale or offline picture, no live frames arriving. Maximum 14 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not live"
+          }
+        }
+      }
+    },
+    "jiris.notes": {
+      "comment": "Health, updates and history. Notes. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release notes"
+          }
+        }
+      }
+    },
+    "jiris.notifications": {
+      "comment": "Sign-in and account. Enable notifications. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on notifications"
+          }
+        }
+      }
+    },
+    "jiris.notificationsOff": {
+      "comment": "Sign-in and account. Allow notifications in Settings. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications are off. Turn them on in iPhone Settings."
+          }
+        }
+      }
+    },
+    "jiris.notify": {
+      "comment": "Recorder settings. Notify only. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notify only"
+          }
+        }
+      }
+    },
+    "jiris.nvidia": {
+      "comment": "API status or error. NVIDIA. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NVIDIA GPU"
+          }
+        }
+      }
+    },
+    "jiris.off": {
+      "comment": "API status or error. Off. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        }
+      }
+    },
+    "jiris.offline": {
+      "comment": "Sign-in and account, API status or error. Recorder or camera connection lost. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline"
+          }
+        }
+      }
+    },
+    "jiris.ok": {
+      "comment": "Sign-in and account. OK. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "jiris.once": {
+      "comment": "Users and tokens. The new agent secret is visible only now. Maximum 120 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy this token now. You won’t be able to see it again."
+          }
+        }
+      }
+    },
+    "jiris.online": {
+      "comment": "API status or error. Online. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Online"
+          }
+        }
+      }
+    },
+    "jiris.operatorRole": {
+      "comment": "User and token role. Operator. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Operator"
+          }
+        }
+      }
+    },
+    "jiris.orderCameras": {
+      "comment": "Change history operation. Order cameras. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reorder cameras"
+          }
+        }
+      }
+    },
+    "jiris.package": {
+      "comment": "Event label and filters. Package. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package"
+          }
+        }
+      }
+    },
+    "jiris.pair": {
+      "comment": "Sign-in and account. Redeem invitation or installer code. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
+          }
+        }
+      }
+    },
+    "jiris.pairCode": {
+      "comment": "Sign-in and account. Invitation link or code. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invitation link or code"
+          }
+        }
+      }
+    },
+    "jiris.password": {
+      "comment": "Camera setup, Sign-in and account. Password. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password"
+          }
+        }
+      }
+    },
+    "jiris.pause": {
+      "comment": "Timeline and export. Pause. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        }
+      }
+    },
+    "jiris.person": {
+      "comment": "Event label and filters. Person. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Person"
+          }
+        }
+      }
+    },
+    "jiris.photoAccess": {
+      "comment": "Error alert. Allow adding to Photos in Settings. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can’t save to Photos. Allow access in iPhone Settings."
+          }
+        }
+      }
+    },
+    "jiris.photos": {
+      "comment": "Timeline and export. Save to Photos. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to Photos"
+          }
+        }
+      }
+    },
+    "jiris.picture": {
+      "comment": "Rules, detection and profiles. Picture. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include picture"
+          }
+        }
+      }
+    },
+    "jiris.pinError": {
+      "comment": "Error alert. Could not verify this recorder. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t verify this recorder. Check Wi-Fi or ask the owner."
+          }
+        }
+      }
+    },
+    "jiris.pip": {
+      "comment": "Live wall and camera. Picture in picture. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Picture in picture"
+          }
+        }
+      }
+    },
+    "jiris.play": {
+      "comment": "Timeline and export. Play. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play"
+          }
+        }
+      }
+    },
+    "jiris.port": {
+      "comment": "Recorder settings. Port. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port"
+          }
+        }
+      }
+    },
+    "jiris.prefix": {
+      "comment": "Recorder settings. Topic prefix. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Topic prefix"
+          }
+        }
+      }
+    },
+    "jiris.previousWindow": {
+      "comment": "Timeline and export. Previous window. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous window"
+          }
+        }
+      }
+    },
+    "jiris.priority": {
+      "comment": "Rules, detection and profiles. Detector order. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detector order"
+          }
+        }
+      }
+    },
+    "jiris.probe": {
+      "comment": "Camera setup. Probe. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test connection"
+          }
+        }
+      }
+    },
+    "jiris.profile": {
+      "comment": "Rules, detection and profiles. Editor for a scheduled mode such as Home or Away. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode"
+          }
+        }
+      }
+    },
+    "jiris.profiles": {
+      "comment": "Recorder menu, Rules, detection and profiles, Live wall and camera. Profiles. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modes"
+          }
+        }
+      }
+    },
+    "jiris.push": {
+      "comment": "API status or error. Push. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push"
+          }
+        }
+      }
+    },
+    "jiris.ready": {
+      "comment": "API status or error. Ready. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
+          }
+        }
+      }
+    },
+    "jiris.recipients": {
+      "comment": "Rules, detection and profiles. Recipients. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recipients"
+          }
+        }
+      }
+    },
+    "jiris.recorded": {
+      "comment": "Timeline and export. Timeline legend for available recordings. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorded"
+          }
+        }
+      }
+    },
+    "jiris.recorder": {
+      "comment": "Recorder menu, Sign-in and account, Health, updates and history. Recorder. Maximum 14 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorder"
+          }
+        }
+      }
+    },
+    "jiris.recording": {
+      "comment": "Camera setup. Recording. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording"
+          }
+        }
+      }
+    },
+    "jiris.regions": {
+      "comment": "Camera setup. Zones and masks. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zones and masks"
+          }
+        }
+      }
+    },
+    "jiris.remote": {
+      "comment": "Recorder settings. Remote access. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote access"
+          }
+        }
+      }
+    },
+    "jiris.remoteExplain": {
+      "comment": "Recorder settings. Remote access uses a Cloudflare tunnel, blank token keeps the configured secret. Maximum 120 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses a Cloudflare Tunnel for access away from home. Leave the token blank to keep the current one."
+          }
+        }
+      }
+    },
+    "jiris.remoteHost": {
+      "comment": "Recorder settings. Public host name. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Public hostname"
+          }
+        }
+      }
+    },
+    "jiris.remoteWarning": {
+      "comment": "Recorder settings. Ask owner to confirm public HTTPS access through Cloudflare. Maximum 120 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on public HTTPS access through Cloudflare? Your recorder’s API will be reachable from the internet."
+          }
+        }
+      }
+    },
+    "jiris.remove": {
+      "comment": "Rules, detection and profiles. Remove. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        }
+      }
+    },
+    "jiris.removeCamera": {
+      "comment": "Camera setup. Remove camera. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove camera"
+          }
+        }
+      }
+    },
+    "jiris.reserve": {
+      "comment": "Recorder settings. Percentage of disk to leave free. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free space to keep (%)"
+          }
+        }
+      }
+    },
+    "jiris.reset": {
+      "comment": "Event list and clip. Reset. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset"
+          }
+        }
+      }
+    },
+    "jiris.restart": {
+      "comment": "Health, updates and history. The recorder will restart. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The recorder will restart."
+          }
+        }
+      }
+    },
+    "jiris.retention": {
+      "comment": "Recorder settings. Default days to keep. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default days to keep"
+          }
+        }
+      }
+    },
+    "jiris.retentionAuto": {
+      "comment": "Recorder settings. Until space is needed. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep until disk space is needed"
+          }
+        }
+      }
+    },
+    "jiris.review": {
+      "comment": "Sign-in and account, Timeline and export. Tab for synchronized recorded video. Maximum 14 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recordings"
+          }
+        }
+      }
+    },
+    "jiris.revoke": {
+      "comment": "Users and tokens. Revoke. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoke"
+          }
+        }
+      }
+    },
+    "jiris.role": {
+      "comment": "Users and tokens. Role. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Role"
+          }
+        }
+      }
+    },
+    "jiris.rollback": {
+      "comment": "Health, updates and history, API status or error. Rollback. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Roll back"
+          }
+        }
+      }
+    },
+    "jiris.rule": {
+      "comment": "Rules, detection and profiles. Rule. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alert rule"
+          }
+        }
+      }
+    },
+    "jiris.rules": {
+      "comment": "Recorder menu, Rules, detection and profiles. Alert rules. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alert rules"
+          }
+        }
+      }
+    },
+    "jiris.sat": {
+      "comment": "Profile weekday button. Sat. Maximum 5 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sat"
+          }
+        }
+      }
+    },
+    "jiris.save": {
+      "comment": "Users and tokens, Rules, detection and profiles, Camera setup, Sign-in and account. Save. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "jiris.saved": {
+      "comment": "Rules, detection and profiles, Timeline and export, Live wall and camera. Saved. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved"
+          }
+        }
+      }
+    },
+    "jiris.scan": {
+      "comment": "Sign-in and account. Scan QR code. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan QR code"
+          }
+        }
+      }
+    },
+    "jiris.schedule": {
+      "comment": "Rules, detection and profiles. Schedule. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schedule"
+          }
+        }
+      }
+    },
+    "jiris.scrub": {
+      "comment": "Timeline and export. Scrub. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording time"
+          }
+        }
+      }
+    },
+    "jiris.sender": {
+      "comment": "Recorder settings. From address. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From address"
+          }
+        }
+      }
+    },
+    "jiris.sensitivity": {
+      "comment": "Camera setup. Sensitivity. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sensitivity"
+          }
+        }
+      }
+    },
+    "jiris.settings": {
+      "comment": "Recorder settings. Admin recorder configuration. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recorder settings"
+          }
+        }
+      }
+    },
+    "jiris.shareInvite": {
+      "comment": "Users and tokens. Share invite. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share invitation"
+          }
+        }
+      }
+    },
+    "jiris.signIn": {
+      "comment": "Sign-in and account. Sign in. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in"
+          }
+        }
+      }
+    },
+    "jiris.signOut": {
+      "comment": "Sign-in and account. Sign out. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out"
+          }
+        }
+      }
+    },
+    "jiris.size": {
+      "comment": "Live wall and camera. Size. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Size"
+          }
+        }
+      }
+    },
+    "jiris.snapshot": {
+      "comment": "Live wall and camera. Save a still frame to Photos. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save picture"
+          }
+        }
+      }
+    },
+    "jiris.star": {
+      "comment": "Event list and clip. Keep this event recording from expiring. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Star to keep"
+          }
+        }
+      }
+    },
+    "jiris.starred": {
+      "comment": "Event list and clip. Starred. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starred"
+          }
+        }
+      }
+    },
+    "jiris.start": {
+      "comment": "Rules, detection and profiles, Timeline and export. Start. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        }
+      }
+    },
+    "jiris.startUpdate": {
+      "comment": "Change history operation. Start update. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start update"
+          }
+        }
+      }
+    },
+    "jiris.status": {
+      "comment": "Health, updates and history. Status. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        }
+      }
+    },
+    "jiris.statusFailed": {
+      "comment": "Recorder settings. Failed. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed"
+          }
+        }
+      }
+    },
+    "jiris.storage": {
+      "comment": "API status or error. Couldn’t save sign-in details. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save sign-in details. Try signing in again."
+          }
+        }
+      }
+    },
+    "jiris.stun": {
+      "comment": "Recorder settings. STUN server. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "STUN server"
+          }
+        }
+      }
+    },
+    "jiris.subStream": {
+      "comment": "Camera setup. Sub stream. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sub stream"
+          }
+        }
+      }
+    },
+    "jiris.sun": {
+      "comment": "Profile weekday button. Sun. Maximum 5 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sun"
+          }
+        }
+      }
+    },
+    "jiris.temperature": {
+      "comment": "Health, updates and history. Temperature. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temperature"
+          }
+        }
+      }
+    },
+    "jiris.tenMinutes": {
+      "comment": "Timeline and export. 10 min. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10 min"
+          }
+        }
+      }
+    },
+    "jiris.testRule": {
+      "comment": "Rules, detection and profiles. Test rule. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test alert rule"
+          }
+        }
+      }
+    },
+    "jiris.thu": {
+      "comment": "Profile weekday button. Thu. Maximum 5 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thu"
+          }
+        }
+      }
+    },
+    "jiris.timezone": {
+      "comment": "Recorder settings. Time zone. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time zone"
+          }
+        }
+      }
+    },
+    "jiris.tokens": {
+      "comment": "Users and tokens, Recorder menu. Phones and tokens. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phones and tokens"
+          }
+        }
+      }
+    },
+    "jiris.tooLarge": {
+      "comment": "Error alert. Request too large. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too large. Trim and try again."
+          }
+        }
+      }
+    },
+    "jiris.topic": {
+      "comment": "Rules, detection and profiles. Topic. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Topic"
+          }
+        }
+      }
+    },
+    "jiris.truck": {
+      "comment": "Event label and filters. Truck. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Truck"
+          }
+        }
+      }
+    },
+    "jiris.tue": {
+      "comment": "Profile weekday button. Tue. Maximum 5 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tue"
+          }
+        }
+      }
+    },
+    "jiris.tunnel": {
+      "comment": "Recorder settings. Cloudflare tunnel token. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare tunnel token"
+          }
+        }
+      }
+    },
+    "jiris.undo": {
+      "comment": "Health, updates and history. Undo. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo"
+          }
+        }
+      }
+    },
+    "jiris.undoChange": {
+      "comment": "Change history operation. Undo change. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo change"
+          }
+        }
+      }
+    },
+    "jiris.undoPoint": {
+      "comment": "Camera setup. Undo point. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undo point"
+          }
+        }
+      }
+    },
+    "jiris.unknown": {
+      "comment": "API status or error. Unknown. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
+          }
+        }
+      }
+    },
+    "jiris.unreviewed": {
+      "comment": "Event list and clip. Unreviewed. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unseen"
+          }
+        }
+      }
+    },
+    "jiris.unstar": {
+      "comment": "Event list and clip. Remove event recording protection. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove star"
+          }
+        }
+      }
+    },
+    "jiris.updateAlertRule": {
+      "comment": "Change history operation. Update alert rule. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update alert rule"
+          }
+        }
+      }
+    },
+    "jiris.updateCamera": {
+      "comment": "Change history operation. Update camera. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update camera"
+          }
+        }
+      }
+    },
+    "jiris.updateDetectionSettings": {
+      "comment": "Change history operation. Update detection settings. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update detection settings"
+          }
+        }
+      }
+    },
+    "jiris.updateFrom": {
+      "comment": "Recorder settings. First hour of automatic update window (0–23). Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update start hour (0–23)"
+          }
+        }
+      }
+    },
+    "jiris.updateProfile": {
+      "comment": "Change history operation. Update profile. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update mode"
+          }
+        }
+      }
+    },
+    "jiris.updateSettings": {
+      "comment": "Change history operation. Update settings. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update recorder settings"
+          }
+        }
+      }
+    },
+    "jiris.updateTo": {
+      "comment": "Recorder settings. Last hour of automatic update window (0–23). Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update end hour (0–23)"
+          }
+        }
+      }
+    },
+    "jiris.updateUser": {
+      "comment": "Change history operation. Update user. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update user"
+          }
+        }
+      }
+    },
+    "jiris.updates": {
+      "comment": "Recorder menu, Health, updates and history. Updates. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates"
+          }
+        }
+      }
+    },
+    "jiris.useInvitation": {
+      "comment": "Sign-in and account. Use invitation. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use invitation"
+          }
+        }
+      }
+    },
+    "jiris.used": {
+      "comment": "Health, updates and history. Used (GB). Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used (GB)"
+          }
+        }
+      }
+    },
+    "jiris.user": {
+      "comment": "Users and tokens. User. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "User"
+          }
+        }
+      }
+    },
+    "jiris.username": {
+      "comment": "Users and tokens, Camera setup, Sign-in and account. Username. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Username"
+          }
+        }
+      }
+    },
+    "jiris.users": {
+      "comment": "Users and tokens, Recorder menu. Users. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Users"
+          }
+        }
+      }
+    },
+    "jiris.version": {
+      "comment": "Health, updates and history. Version. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version"
+          }
+        }
+      }
+    },
+    "jiris.viewer": {
+      "comment": "User and token role. Viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viewer"
+          }
+        }
+      }
+    },
+    "jiris.webhook": {
+      "comment": "Rules, detection and profiles, API status or error. Webhook. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Webhook"
+          }
+        }
+      }
+    },
+    "jiris.wed": {
+      "comment": "Profile weekday button. Wed. Maximum 5 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wed"
+          }
+        }
+      }
+    },
+    "jiris.window": {
+      "comment": "Timeline and export. Window. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Window"
+          }
+        }
+      }
+    },
+    "jiris.zone": {
+      "comment": "Camera setup, Event list and clip. Zone. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zone"
+          }
+        }
+      }
+    },
+    "jiris.zones": {
+      "comment": "Camera setup. Zones. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zones"
+          }
+        }
+      }
+    },
+    "push.bicycle.body": {
+      "comment": "APNs alert body. Camera reporting bicycle. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.bicycle.title": {
+      "comment": "APNs alert title. Detected bicycle. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bicycle"
+          }
+        }
+      }
+    },
+    "push.bird.body": {
+      "comment": "APNs alert body. Camera reporting bird. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.bird.title": {
+      "comment": "APNs alert title. Detected bird. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bird"
+          }
+        }
+      }
+    },
+    "push.bus.body": {
+      "comment": "APNs alert body. Camera reporting bus. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.bus.title": {
+      "comment": "APNs alert title. Detected bus. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bus"
+          }
+        }
+      }
+    },
+    "push.camera_offline": {
+      "comment": "APNs system alert. Camera offline. Maximum 80 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera offline. Open JIris to check."
+          }
+        }
+      }
+    },
+    "push.car.body": {
+      "comment": "APNs alert body. Camera reporting car. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.car.title": {
+      "comment": "APNs alert title. Detected car. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Car"
+          }
+        }
+      }
+    },
+    "push.cat.body": {
+      "comment": "APNs alert body. Camera reporting cat. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.cat.title": {
+      "comment": "APNs alert title. Detected cat. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cat"
+          }
+        }
+      }
+    },
+    "push.disk": {
+      "comment": "APNs system alert. Disk issue. Maximum 80 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording disk problem. Check your recorder."
+          }
+        }
+      }
+    },
+    "push.dog.body": {
+      "comment": "APNs alert body. Camera reporting dog. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.dog.title": {
+      "comment": "APNs alert title. Detected dog. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dog"
+          }
+        }
+      }
+    },
+    "push.motion.body": {
+      "comment": "APNs alert body. Camera reporting motion. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.motion.title": {
+      "comment": "APNs alert title. Detected motion. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motion"
+          }
+        }
+      }
+    },
+    "push.motorcycle.body": {
+      "comment": "APNs alert body. Camera reporting motorcycle. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.motorcycle.title": {
+      "comment": "APNs alert title. Detected motorcycle. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motorcycle"
+          }
+        }
+      }
+    },
+    "push.package.body": {
+      "comment": "APNs alert body. Camera reporting package. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.package.title": {
+      "comment": "APNs alert title. Detected package. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package"
+          }
+        }
+      }
+    },
+    "push.person.body": {
+      "comment": "APNs alert body. Camera reporting person. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.person.title": {
+      "comment": "APNs alert title. Detected person. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Person"
+          }
+        }
+      }
+    },
+    "push.truck.body": {
+      "comment": "APNs alert body. Camera reporting truck. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.truck.title": {
+      "comment": "APNs alert title. Detected truck. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Truck"
+          }
+        }
+      }
+    },
+    "jiris.openvinoGPU": {
+      "comment": "Detector priority. Intel GPU via OpenVINO. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intel GPU (OpenVINO)"
+          }
+        }
+      }
+    },
+    "jiris.openvinoNPU": {
+      "comment": "Detector priority. Intel NPU via OpenVINO. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intel NPU (OpenVINO)"
+          }
+        }
+      }
+    },
+    "jiris.cameraOffline": {
+      "comment": "System problem. Camera offline. Maximum 40 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera offline"
+          }
+        }
+      }
+    },
+    "jiris.diskProblem": {
+      "comment": "System problem. Recording disk problem. Maximum 40 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording disk problem"
+          }
+        }
+      }
+    },
+    "jiris.noDetector": {
+      "comment": "System problem. No working detector. Maximum 40 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No working detector"
+          }
+        }
+      }
+    },
+    "jiris.tooManyExports": {
+      "comment": "Export error. Wait for running exports before starting another. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many exports running. Wait for one to finish and try again."
+          }
+        }
+      }
+    },
+    "jiris.eventNote": {
+      "comment": "Event detail. Optional note on this event, editable by viewers. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add a note"
+          }
+        }
+      }
+    },
+    "jiris.deleteEvent": {
+      "comment": "Event detail. Confirm removal of this event. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete event"
+          }
+        }
+      }
+    },
+    "jiris.alertFallback": {
+      "comment": "Unknown notification body. General alert for an unknown event label. Maximum 60 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New event on a camera"
+          }
+        }
+      }
+    },
+    "push.camera_offline.title": {
+      "comment": "APNs alert title. Camera offline. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera offline"
+          }
+        }
+      }
+    },
+    "push.camera_offline.body": {
+      "comment": "APNs alert body. Camera that went offline. Maximum 90 characters. One %@ camera name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is offline. Check its power and network."
+          }
+        }
+      }
+    },
+    "push.disk.title": {
+      "comment": "APNs alert title. Recording disk problem. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording disk problem"
+          }
+        }
+      }
+    },
+    "push.disk.body": {
+      "comment": "APNs alert body. Check the recording disk. Maximum 90 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the recording disk on your recorder."
+          }
+        }
+      }
+    },
+    "jiris.tooManyViewers": {
+      "comment": "Live camera status. Live connection limit reached. Close another stream before retrying. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Too many viewers"
+          }
+        }
+      }
+    },
+    "jiris.exportsFull": {
+      "comment": "Export alert. Exports reached their storage budget. Delete old exports before trying again. Maximum 90 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Export storage full"
+          }
+        }
+      }
+    },
+    "jiris.archive": {
+      "comment": "System health disk row. Network archive storage on a NAS. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Network archive"
+          }
+        }
+      }
+    },
+    "jiris.archiveProblem": {
+      "comment": "System health problem. Archive unavailable or sign-in failed. Recordings stay on the recorder until recovery. Maximum 110 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Archive unavailable. Recordings stay here."
+          }
+        }
+      }
+    },
+    "push.archive": {
+      "comment": "APNs system alert. Archive unavailable. Recordings stay on the recorder until recovery. Maximum 95 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Archive unavailable. Recordings stay here."
+          }
+        }
+      }
+    },
+    "push.archive.title": {
+      "comment": "APNs alert title. Network archive unavailable. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Archive unavailable"
+          }
+        }
+      }
+    },
+    "push.archive.body": {
+      "comment": "APNs alert body. Check the NAS connection or sign-in. Recordings stay on the recorder. Maximum 90 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Check archive access. Recordings stay here."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
