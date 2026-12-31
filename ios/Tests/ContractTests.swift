@@ -745,3 +745,12 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(clip.fraction(start) == 0.25)
     #expect(clip.at(0.25) == start)
 }
+
+@Test func landscapeCropsAtMostOneThird() {
+    let screen = CGSize(width: 874, height: 402)
+    let wide = ViewerZoom.fill(viewport: screen, fit: CGSize(width: 402 * 16.0 / 9, height: 402))
+    #expect(wide > 1.22 && wide < 1.23)
+    #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 536, height: 402)) == 1)
+    #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 226, height: 402)) == 1)
+    #expect(ViewerZoom.fill(viewport: CGSize(width: 900, height: 400), fit: CGSize(width: 600, height: 400)) == 1.5)
+}

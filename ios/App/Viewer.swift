@@ -138,11 +138,10 @@ struct CameraView: View {
     }
 
     @ViewBuilder private var liveStatus: some View {
-        let state = if mainStream?.capacityLimited == true { L.tooManyViewers }
-            else if live { L.live }
-            else if offline { L.offline }
-            else if mainStream?.stalled == true { L.notLive }
-            else { L.connecting }
+        let state =
+            if mainStream?.capacityLimited == true { L.tooManyViewers } else if live { L.live } else if offline {
+                L.offline
+            } else if mainStream?.stalled == true { L.notLive } else { L.connecting }
         Circle().fill(live ? Color.green : Iris.orange).frame(width: 7, height: 7)
         Text(state).font(.subheadline.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
     }
@@ -168,7 +167,6 @@ struct CameraView: View {
             expand
         }
         .padding(.horizontal, 6).padding(.vertical, 5)
-        .background(full ? Color.black.opacity(0.68) : .clear, in: Capsule())
     }
 
     private var details: some View {
@@ -333,6 +331,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
     let step: (Int) -> Void
     let prefix: String
     var offline = false
+    var focus: CGRect?
     @ViewBuilder let status: () -> Status
     @ViewBuilder let transport: (Bool, PlayerButton) -> Transport
     @ViewBuilder let details: () -> Details
@@ -348,7 +347,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
             VStack(spacing: 0) {
                 if !full { header(false) }
                 ViewerPicture(
-                    id: id, title: title, camera: camera, full: full, preview: preview, main: main,
+                    id: id, title: title, camera: camera, full: full, focus: focus, preview: preview, main: main,
                     bridge: bridge, ready: main?.hasPicture == true,
                     tap: { if full { reveal() } }, step: step, close: { dismiss() },
                     rotation: rotation, reduceMotion: reduceMotion
@@ -371,7 +370,20 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
                         }.allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
-                .ignoresSafeArea(edges: full ? .all : [])
+                // Lay out the scroll view against all display pixels. Keep the
+                // controls in the safe area even on asymmetric cutout devices.
+                .frame(
+                    width: full
+                        ? proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing
+                        : proxy.size.width,
+                    height: full
+                        ? proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+                        : proxy.size.width * 9 / 16
+                )
+                .offset(
+                    x: full ? (proxy.safeAreaInsets.trailing - proxy.safeAreaInsets.leading) / 2 : 0,
+                    y: full ? (proxy.safeAreaInsets.bottom - proxy.safeAreaInsets.top) / 2 : 0
+                )
                 .frame(width: proxy.size.width, height: full ? proxy.size.height : proxy.size.width * 9 / 16)
                 if !full {
                     transport(false, expand(false))
@@ -386,8 +398,16 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
                         Spacer()
                         transport(true, expand(true)).frame(maxWidth: 480)
                     }
-                    .padding(.vertical, Iris.inset)
-                    .padding(.horizontal, max(Iris.inset, (proxy.size.width - proxy.size.height * 16 / 9) / 2 + Iris.inset))
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, Iris.inset)
+                    .environment(\.roundPlayerButtons, Self.roundButtons)
+                    .shadow(color: .black.opacity(0.7), radius: 2, y: 1)
+                    .background {
+                        if !Self.roundButtons {
+                            LinearGradient(stops: Self.shading, startPoint: .top, endPoint: .bottom)
+                                .ignoresSafeArea().allowsHitTesting(false)
+                        }
+                    }
                     .opacity(hidden && !voiceOver ? 0 : 1)
                     .allowsHitTesting(!hidden || voiceOver)
                     .accessibilityHidden(hidden && !voiceOver)
@@ -420,6 +440,23 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
         .accessibilityAction(.escape) { dismiss() }
     }
 
+    private static var roundButtons: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+            ProcessInfo.processInfo.arguments.contains("-round-player")
+        #else
+            false
+        #endif
+    }
+
+    private static var shading: [Gradient.Stop] {
+        (0...48).map { i in
+            let t = Double(i) / 48
+            let edge = max(0, 1 - min(t, 1 - t) / 0.39)
+            let eased = edge * edge * (3 - 2 * edge)
+            return Gradient.Stop(color: .black.opacity(eased * 0.62), location: t)
+        }
+    }
+
     private func header(_ full: Bool) -> some View {
         HStack(spacing: 8) {
             PlayerButton(L.close, "xmark", prefix == "camera" ? "camera.close" : "event.done") { dismiss() }
@@ -430,7 +467,6 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
         }
         .padding(.leading, 6).padding(.trailing, Iris.inset)
         .padding(.vertical, 5)
-        .background(full ? Color.black.opacity(0.68) : .clear, in: Capsule())
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -464,10 +500,17 @@ struct PlayerButton: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry fileprivate var roundPlayerButtons = false
+}
+
 struct PlayerIcon: View {
+    @Environment(\.roundPlayerButtons) private var round
     let icon: String
     var body: some View {
-        Image(systemName: icon).font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        Image(systemName: icon).font(.title3.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .frame(width: 44, height: 44)
+            .background { if round { Circle().fill(Color(white: 0.075)).frame(width: 40, height: 40) } }
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
     }
 }
@@ -477,6 +520,7 @@ private struct ViewerPicture: UIViewRepresentable {
     let title: String
     let camera: Camera?
     let full: Bool
+    let focus: CGRect?
     let preview: UIImage?
     let main: VideoStream?
     let bridge: VideoStream?
@@ -500,6 +544,12 @@ private struct ViewerPicture: UIViewRepresentable {
 }
 
 enum ViewerZoom {
+    static func fill(viewport: CGSize, fit: CGSize) -> CGFloat {
+        guard fit.width > 0, fit.height > 0 else { return 1 }
+        let ratio = max(viewport.width / fit.width, viewport.height / fit.height)
+        return ratio > 1.5 ? 1 : max(1, ratio)
+    }
+
     static func limit(pixels: CGSize, fit: CGSize, scale: CGFloat) -> CGFloat {
         guard fit.width > 0, fit.height > 0, scale > 0 else { return 1 }
         return max(1, min(pixels.width / fit.width, pixels.height / fit.height) / scale)
@@ -515,14 +565,10 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
     private var pixels = CGSize.zero
     private var viewport = CGSize.zero
     private var full = false
-    private var fillScale: CGFloat {
-        guard full, fit.width > 0, fit.height > 0 else { return 1 }
-        return max(bounds.width / fit.width, bounds.height / fit.height)
-    }
-    private var prefersFill: Bool {
-        get { UserDefaults.standard.bool(forKey: "viewer.fill") }
-        set { UserDefaults.standard.set(newValue, forKey: "viewer.fill") }
-    }
+    private var fillScale: CGFloat { full ? ViewerZoom.fill(viewport: viewport, fit: fit) : 1 }
+    private var resetFraming = true
+    private var showingWhole = false
+    private var atBase: Bool { zoomScale <= fillScale + 0.01 }
 
     init() {
         super.init(frame: .zero)
@@ -559,7 +605,9 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
     }
 
     func configure(_ value: ViewerPicture) {
-        let reset = picture?.id != value.id || picture?.full != value.full
+        let reset =
+            picture?.id != value.id || picture?.full != value.full
+            || (value.full && picture?.focus == nil && value.focus != nil && !isDragging && atBase)
         picture = value
         if let scene = window?.windowScene { value.rotation.attach(scene) }
         let status = value.camera?.status
@@ -567,7 +615,10 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
         if reset || pixels != size {
             pixels = size.width > 0 && size.height > 0 ? size : CGSize(width: 3840, height: 2160)
             viewport = .zero
-            if reset { zoomScale = 1 }
+            if reset {
+                resetFraming = true
+                showingWhole = false
+            }
             setNeedsLayout()
         }
         canvas.image = value.preview
@@ -581,9 +632,11 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.size != viewport, bounds.width > 0, bounds.height > 0, pixels.width > 0 else { return }
+        let wasFilled = atBase && !showingWhole
         viewport = bounds.size
         let previous = zoomScale
-        let reset = full != picture?.full || fit == .zero
+        let reset = resetFraming
+        resetFraming = false
         full = picture?.full == true
         let center = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: canvas)
         let anchor = CGPoint(
@@ -596,11 +649,12 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
         bridge.frame = canvas.bounds
         contentSize = fit
         maximumZoomScale = ViewerZoom.limit(pixels: pixels, fit: fit, scale: traitCollection.displayScale)
-        maximumZoomScale = max(maximumZoomScale, fillScale)
-        zoomScale = reset ? (full && prefersFill ? fillScale : 1) : min(previous, maximumZoomScale)
+        if full { maximumZoomScale = max(maximumZoomScale, fillScale * 2.5) }
+        zoomScale = reset || wasFilled ? fillScale : min(previous, maximumZoomScale)
         centerPicture()
-        let x = contentSize.width * (reset ? 0.5 : anchor.x) - bounds.width / 2
-        let y = contentSize.height * (reset ? 0.5 : anchor.y) - bounds.height / 2
+        let focus = picture?.focus
+        let x = contentSize.width * (reset ? focus?.midX ?? 0.5 : anchor.x) - bounds.width / 2
+        let y = contentSize.height * (reset ? focus?.midY ?? 0.5 : anchor.y) - bounds.height / 2
         contentOffset = CGPoint(
             x: max(0, min(contentSize.width - bounds.width, x)),
             y: max(0, min(contentSize.height - bounds.height, y)))
@@ -611,11 +665,10 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         guard full, fillScale > 1 else { return }
-        if scale <= 1.01 {
-            prefersFill = false
-        } else {
-            prefersFill = true
-            if scale < fillScale { setZoomScale(fillScale, animated: picture?.reduceMotion == false) }
+        showingWhole = scale < (1 + fillScale) / 2
+        let target: CGFloat = showingWhole ? 1 : fillScale
+        if scale < fillScale && abs(scale - target) > 0.001 {
+            setZoomScale(target, animated: picture?.reduceMotion == false)
         }
     }
 
@@ -627,15 +680,23 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if gestureRecognizer is UISwipeGestureRecognizer { return zoomScale <= 1 && !isZooming }
-        if gestureRecognizer === panGestureRecognizer && zoomScale <= 1 { return false }
+        if let swipe = gestureRecognizer as? UISwipeGestureRecognizer {
+            return atBase && !isZooming && (swipe.direction != .down || contentOffset.y <= 0.5)
+        }
+        if gestureRecognizer === panGestureRecognizer && atBase {
+            let velocity = panGestureRecognizer.velocity(in: self)
+            if zoomScale <= 1 || abs(velocity.x) > abs(velocity.y) { return false }
+            if velocity.y > 0 && contentOffset.y <= 0.5 { return false }
+        }
         return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
         gestureRecognizer is UISwipeGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer
-            && otherGestureRecognizer.view !== self && zoomScale <= 1
+            && otherGestureRecognizer.view !== self && atBase
     }
 
     @objc private func tapped() { picture?.tap() }
@@ -646,15 +707,12 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
 
     @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
         let animate = picture?.reduceMotion == false
-        if zoomScale > 1 {
-            if full { prefersFill = false }
-            setZoomScale(1, animated: animate)
-        } else if full && fillScale > 1.01 {
-            prefersFill = true
+        showingWhole = false
+        if !atBase || zoomScale < fillScale - 0.01 {
             setZoomScale(fillScale, animated: animate)
         } else {
             let point = tap.location(in: canvas)
-            let scale = min(maximumZoomScale, 2.5)
+            let scale = min(maximumZoomScale, fillScale * 2.5)
             let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
             zoom(
                 to: CGRect(

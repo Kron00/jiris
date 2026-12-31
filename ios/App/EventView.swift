@@ -16,6 +16,7 @@ struct EventView: View {
     @State private var source: [Event]
     @State private var day: [Event] = []
     @State private var preview: UIImage?
+    @State private var focus: CGRect?
     @State private var stream = VideoStream()
     @State private var range: Span
     @State private var dragging: Date?
@@ -46,7 +47,7 @@ struct EventView: View {
     var body: some View {
         PlayerFrame(
             id: event.id, title: name, camera: camera, preview: preview,
-            main: recorded ? stream : nil, step: step, prefix: "event"
+            main: recorded ? stream : nil, step: step, prefix: "event", focus: focus
         ) {
             EmptyView()
         } transport: { full, expand in
@@ -70,7 +71,6 @@ struct EventView: View {
                 expand.frame(width: 44)
             }
             .padding(.horizontal, 6).padding(.vertical, 5)
-            .background(full ? Color.black.opacity(0.68) : .clear, in: Capsule())
         } details: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -265,6 +265,7 @@ struct EventView: View {
         if let photo = try? await Frames.event(store.api, id: item.id, label: item.label, points: 800, scale: scale),
             !Task.isCancelled, event.id == item.id
         {
+            focus = photo.boxBounds
             preview = UIImage(cgImage: photo.image)
         }
     }
@@ -291,6 +292,7 @@ struct EventView: View {
         draft = nil
         dragging = nil
         preview = image
+        focus = nil
         finished = false
         playing = item.hasRecording != false
         if !Calendar.current.isDate(item.startedAt, inSameDayAs: event.startedAt) { day = [] }

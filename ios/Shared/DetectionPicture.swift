@@ -57,6 +57,7 @@ struct DetectionPicture: Sendable {
     let image: CGImage
     let label: String?
     let preview: CGRect?
+    var boxBounds: CGRect?
 
     static func decode(
         _ source: CGImageSource, response: HTTPURLResponse, word: String?, maxPixels: Int, displayWidth: CGFloat
@@ -126,7 +127,7 @@ struct DetectionPicture: Sendable {
         if displayWidth < 200 {
             context.restoreGState()
             guard let marked = context.makeImage() else { return nil }
-            return Self(image: marked, label: label, preview: box.preview(in: size))
+            return Self(image: marked, label: label, preview: box.preview(in: size), boxBounds: box.bounds)
         }
         context.setFillColor(orange)
         let radius = fontSize * 0.3
@@ -136,6 +137,6 @@ struct DetectionPicture: Sendable {
         context.textPosition = CGPoint(x: x + pad, y: size.height - tag.midY - CTFontGetCapHeight(font) / 2)
         CTLineDraw(line, context)
         guard let marked = context.makeImage() else { return nil }
-        return Self(image: marked, label: label, preview: box.preview(in: size, including: tag))
+        return Self(image: marked, label: label, preview: box.preview(in: size, including: tag), boxBounds: box.bounds)
     }
 }
