@@ -69,7 +69,7 @@ struct EventView: View {
                 }
                 expand.frame(width: 44)
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 6).padding(.vertical, 5)
             .background(full ? Color.black.opacity(0.68) : .clear, in: Capsule())
         } details: {
             ScrollView {

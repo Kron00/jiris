@@ -123,6 +123,11 @@ struct DetectionPicture: Sendable {
         context.stroke(rect, width: stroke * 1.6)
         context.setStrokeColor(orange)
         context.stroke(rect, width: stroke)
+        if displayWidth < 200 {
+            context.restoreGState()
+            guard let marked = context.makeImage() else { return nil }
+            return Self(image: marked, label: label, preview: box.preview(in: size))
+        }
         context.setFillColor(orange)
         let radius = fontSize * 0.3
         context.addPath(CGPath(roundedRect: tag, cornerWidth: radius, cornerHeight: radius, transform: nil))

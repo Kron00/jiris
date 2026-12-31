@@ -44,7 +44,7 @@ struct CameraView: View {
 
         PlayerFrame(
             id: currentID, title: current.title, camera: current, preview: preview,
-            main: mainStream, bridge: handoff ? subStream : nil, step: stepCamera, prefix: "camera"
+            main: mainStream, bridge: handoff ? subStream : nil, step: stepCamera, prefix: "camera", offline: offline
         ) {
             liveStatus
         } transport: { full, expand in
@@ -79,7 +79,10 @@ struct CameraView: View {
             }
             preview = Frames.preloaded(store.session?.token, id: id)
             if preview == nil {
-                let loaded = await Frames.cached(store.api, id: id, width: 1120)
+                var loaded = await Frames.cached(store.api, id: id, width: 1120)
+                if loaded == nil && current.status.state != "online" {
+                    loaded = try? await Frames.snapshot(store.api, id: id, width: 1120)
+                }
                 if !Task.isCancelled && currentID == id { preview = loaded }
             }
         }
@@ -125,15 +128,22 @@ struct CameraView: View {
         .onAppear { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
     }
 
-    @ViewBuilder private var liveStatus: some View {
+    private var live: Bool {
         let stream = mainStream?.hasPicture == true ? mainStream : subStream ?? mainStream
-        let live = stream?.state == .playing && stream?.stalled == false
+        return stream?.state == .playing && stream?.stalled == false
+    }
+
+    private var offline: Bool {
+        !live && (camera.status.state != "online" || mainStream?.state == .offline)
+    }
+
+    @ViewBuilder private var liveStatus: some View {
         let state = if mainStream?.capacityLimited == true { L.tooManyViewers }
             else if live { L.live }
-            else if camera.status.state != "online" || mainStream?.state == .offline { L.offline }
+            else if offline { L.offline }
             else if mainStream?.stalled == true { L.notLive }
             else { L.connecting }
-        Circle().fill(live ? Iris.orange : Color.secondary).frame(width: 7, height: 7)
+        Circle().fill(live ? Color.green : Iris.orange).frame(width: 7, height: 7)
         Text(state).font(.subheadline.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -146,10 +156,10 @@ struct CameraView: View {
                     try? AVAudioSession.sharedInstance().setActive(true)
                 }
                 mainStream?.muted = muted
-            }.disabled(camera.can?.audio == false).foregroundStyle(.white)
-            PlayerButton(L.snapshot, "camera", "camera.snapshot") { Task { await saveImage() } }
+            }.disabled(offline || camera.can?.audio == false).foregroundStyle(.white)
+            PlayerButton(L.snapshot, "camera", "camera.snapshot") { Task { await saveImage() } }.disabled(offline)
             PlayerButton(L.pip, "pip.enter", "camera.pip") { pipRequested = true }
-                .disabled(!AVPictureInPictureController.isPictureInPictureSupported())
+                .disabled(offline || !AVPictureInPictureController.isPictureInPictureSupported())
             PlayerButton(L.review, "clock.arrow.trianglehead.counterclockwise.rotate.90", "camera.recordings") {
                 store.recordingsCamera = currentID
                 dismiss()
@@ -237,7 +247,7 @@ private struct RecentEvents: View {
             HStack {
                 Text(L.cameraEvents).font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(L.allEvents, action: all).font(.subheadline).foregroundStyle(.white)
+                Button(L.allEvents, action: all).font(.subheadline).foregroundStyle(.secondary)
                     .frame(minHeight: 44)
             }
             if let rows {
@@ -249,9 +259,9 @@ private struct RecentEvents: View {
                         let layout =
                             type.isAccessibilitySize
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                            : AnyLayout(HStackLayout(spacing: 14))
+                            : AnyLayout(HStackLayout(spacing: 10))
                         layout {
-                            photo.frame(width: 100).clipShape(.rect(cornerRadius: Iris.radius))
+                            photo.frame(width: 132).clipShape(.rect(cornerRadius: Iris.radius))
                             Text(L.label(item.label)).font(.body.weight(.medium))
                             if !type.isAccessibilitySize { Spacer(minLength: 0) }
                             Text(
@@ -322,6 +332,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
     var bridge: VideoStream?
     let step: (Int) -> Void
     let prefix: String
+    var offline = false
     @ViewBuilder let status: () -> Status
     @ViewBuilder let transport: (Bool, PlayerButton) -> Transport
     @ViewBuilder let details: () -> Details
@@ -337,13 +348,18 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
             VStack(spacing: 0) {
                 if !full { header(false) }
                 ViewerPicture(
-                    id: id, title: title, camera: camera, preview: preview, main: main,
+                    id: id, title: title, camera: camera, full: full, preview: preview, main: main,
                     bridge: bridge, ready: main?.hasPicture == true,
                     tap: { if full { reveal() } }, step: step, close: { dismiss() },
                     rotation: rotation, reduceMotion: reduceMotion
                 )
                 .overlay {
-                    if preview == nil && main?.hasPicture != true && bridge?.hasPicture != true {
+                    if offline {
+                        Color.black.opacity(0.55).overlay {
+                            Label(L.cameraOffline, systemImage: "video.slash")
+                                .font(.headline).foregroundStyle(.white)
+                        }.allowsHitTesting(false)
+                    } else if preview == nil && main?.hasPicture != true && bridge?.hasPicture != true {
                         Group {
                             if main?.state == .offline || (prefix == "camera" && camera?.status.state != "online") {
                                 Image(systemName: "video.slash").font(.largeTitle).foregroundStyle(.secondary)
@@ -370,7 +386,8 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
                         Spacer()
                         transport(true, expand(true)).frame(maxWidth: 480)
                     }
-                    .padding(.vertical, 6)
+                    .padding(.vertical, Iris.inset)
+                    .padding(.horizontal, max(Iris.inset, (proxy.size.width - proxy.size.height * 16 / 9) / 2 + Iris.inset))
                     .opacity(hidden && !voiceOver ? 0 : 1)
                     .allowsHitTesting(!hidden || voiceOver)
                     .accessibilityHidden(hidden && !voiceOver)
@@ -411,10 +428,10 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
             if !full { Spacer(minLength: 0) }
             status()
         }
-        .padding(.leading, full ? 0 : 6).padding(.trailing, Iris.inset)
+        .padding(.leading, 6).padding(.trailing, Iris.inset)
+        .padding(.vertical, 5)
         .background(full ? Color.black.opacity(0.68) : .clear, in: Capsule())
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
     }
 
     private func expand(_ full: Bool) -> PlayerButton {
@@ -459,6 +476,7 @@ private struct ViewerPicture: UIViewRepresentable {
     let id: String
     let title: String
     let camera: Camera?
+    let full: Bool
     let preview: UIImage?
     let main: VideoStream?
     let bridge: VideoStream?
@@ -496,6 +514,15 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
     private var fit = CGSize.zero
     private var pixels = CGSize.zero
     private var viewport = CGSize.zero
+    private var full = false
+    private var fillScale: CGFloat {
+        guard full, fit.width > 0, fit.height > 0 else { return 1 }
+        return max(bounds.width / fit.width, bounds.height / fit.height)
+    }
+    private var prefersFill: Bool {
+        get { UserDefaults.standard.bool(forKey: "viewer.fill") }
+        set { UserDefaults.standard.set(newValue, forKey: "viewer.fill") }
+    }
 
     init() {
         super.init(frame: .zero)
@@ -532,7 +559,7 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
     }
 
     func configure(_ value: ViewerPicture) {
-        let reset = picture?.id != value.id
+        let reset = picture?.id != value.id || picture?.full != value.full
         picture = value
         if let scene = window?.windowScene { value.rotation.attach(scene) }
         let status = value.camera?.status
@@ -556,6 +583,8 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
         guard bounds.size != viewport, bounds.width > 0, bounds.height > 0, pixels.width > 0 else { return }
         viewport = bounds.size
         let previous = zoomScale
+        let reset = full != picture?.full || fit == .zero
+        full = picture?.full == true
         let center = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: canvas)
         let anchor = CGPoint(
             x: fit.width > 0 ? center.x / fit.width : 0.5,
@@ -567,10 +596,11 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
         bridge.frame = canvas.bounds
         contentSize = fit
         maximumZoomScale = ViewerZoom.limit(pixels: pixels, fit: fit, scale: traitCollection.displayScale)
-        zoomScale = min(previous, maximumZoomScale)
+        maximumZoomScale = max(maximumZoomScale, fillScale)
+        zoomScale = reset ? (full && prefersFill ? fillScale : 1) : min(previous, maximumZoomScale)
         centerPicture()
-        let x = contentSize.width * anchor.x - bounds.width / 2
-        let y = contentSize.height * anchor.y - bounds.height / 2
+        let x = contentSize.width * (reset ? 0.5 : anchor.x) - bounds.width / 2
+        let y = contentSize.height * (reset ? 0.5 : anchor.y) - bounds.height / 2
         contentOffset = CGPoint(
             x: max(0, min(contentSize.width - bounds.width, x)),
             y: max(0, min(contentSize.height - bounds.height, y)))
@@ -578,6 +608,16 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { canvas }
     func scrollViewDidZoom(_ scrollView: UIScrollView) { centerPicture() }
+
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        guard full, fillScale > 1 else { return }
+        if scale <= 1.01 {
+            prefersFill = false
+        } else {
+            prefersFill = true
+            if scale < fillScale { setZoomScale(fillScale, animated: picture?.reduceMotion == false) }
+        }
+    }
 
     private func centerPicture() {
         canvas.center = CGPoint(
@@ -607,7 +647,11 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate, UIGesture
     @objc private func doubleTapped(_ tap: UITapGestureRecognizer) {
         let animate = picture?.reduceMotion == false
         if zoomScale > 1 {
+            if full { prefersFill = false }
             setZoomScale(1, animated: animate)
+        } else if full && fillScale > 1.01 {
+            prefersFill = true
+            setZoomScale(fillScale, animated: animate)
         } else {
             let point = tap.location(in: canvas)
             let scale = min(maximumZoomScale, 2.5)
