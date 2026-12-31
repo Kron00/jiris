@@ -144,7 +144,8 @@ struct CameraView: View {
                 L.offline
             } else if mainStream?.stalled == true { L.notLive } else { L.connecting }
         Circle().fill(live ? Color.green : Iris.orange).frame(width: 7, height: 7)
-        if vertical != .compact {
+            .accessibilityLabel(state).accessibilityHidden(vertical != .compact || !live)
+        if vertical != .compact || !live {
             Text(state).font(.subheadline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -395,20 +396,20 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .overlay {
                 if full {
-                    VStack {
+                    HStack(spacing: 8) {
                         header(true)
-                        Spacer()
-                        transport(true, expand(true)).frame(maxWidth: prefix == "camera" ? 288 : 480)
+                        transport(true, expand(true))
+                            .frame(width: prefix == "camera" ? 168 : min(390, proxy.size.width * 0.55))
                     }
-                    .padding(.vertical, 8)
                     .padding(.horizontal, Iris.inset)
-                    .environment(\.roundPlayerButtons, Self.roundButtons)
-                    .shadow(color: .black.opacity(0.7), radius: 2, y: 1)
-                    .background {
-                        if !Self.roundButtons {
-                            LinearGradient(stops: Self.shading, startPoint: .top, endPoint: .bottom)
-                                .ignoresSafeArea().allowsHitTesting(false)
-                        }
+                    .padding(.top, 6)
+                    .shadow(color: .black.opacity(0.7), radius: 5, y: 1)
+                    .shadow(color: .black.opacity(0.38), radius: 1.5, y: 1)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(alignment: .top) {
+                        LinearGradient(stops: Self.shading, startPoint: .top, endPoint: .bottom)
+                            .frame(height: 90)
+                            .ignoresSafeArea(edges: [.horizontal, .top]).allowsHitTesting(false)
                     }
                     .opacity(hidden && !voiceOver ? 0 : 1)
                     .allowsHitTesting(!hidden || voiceOver)
@@ -442,20 +443,12 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
         .accessibilityAction(.escape) { dismiss() }
     }
 
-    private static var roundButtons: Bool {
-        #if DEBUG && targetEnvironment(simulator)
-            ProcessInfo.processInfo.arguments.contains("-round-player")
-        #else
-            false
-        #endif
-    }
-
     private static var shading: [Gradient.Stop] {
         (0...48).map { i in
             let t = Double(i) / 48
-            let edge = max(0, 1 - min(t, 1 - t) / 0.39)
+            let edge = 1 - t
             let eased = edge * edge * (3 - 2 * edge)
-            return Gradient.Stop(color: .black.opacity(eased * 0.62), location: t)
+            return Gradient.Stop(color: .black.opacity(eased * 0.30), location: t)
         }
     }
 
@@ -502,17 +495,11 @@ struct PlayerButton: View {
     }
 }
 
-extension EnvironmentValues {
-    @Entry fileprivate var roundPlayerButtons = false
-}
-
 struct PlayerIcon: View {
-    @Environment(\.roundPlayerButtons) private var round
     let icon: String
     var body: some View {
         Image(systemName: icon).font(.title3.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(width: 44, height: 44)
-            .background { if round { Circle().fill(Color(white: 0.075)).frame(width: 40, height: 40) } }
             .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
     }
 }
