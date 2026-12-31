@@ -18,6 +18,7 @@ of JIris. Each release has its own folder, and /opt/jiris/current points to the 
   4. Point `current` to the new release, and restart the recorder.
   5. Enable the units that are new, and restart the detector. It may fail: recording comes first.
   6. Ask the recorder if it is healthy. If it is not, undo 3 to 5, and never try that release again.
+     A recorder that was not healthy before the update, such as with a full disk, only has to answer.
 
 Recordings are never touched. The recorder has no root rights, and its folders can hold anything when
 somebody broke into it. So root only reads there, and only plain files. It uses only the standard library.
@@ -239,8 +240,9 @@ def download(release, folder):
 
 # --- install
 
-def unpack(bundle):
-    """Puts the bundle into its own folder and returns its manifest."""
+def unpack(bundle, expected=None):
+    """Puts the bundle into its own folder and returns its manifest. An old bundle has a good signature
+    too, so a download has to be the `expected` version before it replaces a folder."""
     RELEASES.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=RELEASES, prefix=".new."))
     try:
@@ -249,6 +251,8 @@ def unpack(bundle):
         version = manifest.get("version", "")
         if not VERSION.fullmatch(version) or not (folder / "bin/jirisd").is_file():
             raise Stop("this is not a JIris release")
+        if expected and version != expected:
+            raise Stop("the signed release has another version than release.json")
         folder.chmod(0o755)
         target = RELEASES / version
         if version == running():
@@ -352,23 +356,48 @@ def copy_database_here(version):
         old.unlink()
 
 
-def healthy(version):
-    """Waits until the new recorder says that it works, and that it is the new one."""
+def ask_health():
+    """What the recorder says about itself. Raises OSError or ValueError without a good answer."""
+    with urllib.request.urlopen(HEALTH_URL, timeout=5) as reply:
+        answer = json.loads(reply.read(1 << 20))
+    if not isinstance(answer, dict):
+        raise ValueError("not a good answer")
+    return answer
+
+
+def pause():
+    time.sleep(min(2, HEALTH_SECONDS / 10))
+
+
+def is_sick():
+    """True if the recorder answers and says each time that something is wrong, such as a full disk."""
+    answers = []
+    for _ in range(3):
+        with contextlib.suppress(OSError, ValueError):
+            answers.append(ask_health().get("ok") is True)
+            if answers[-1]:
+                return False
+        pause()
+    return bool(answers)
+
+
+def healthy(version, was_sick=False):
+    """Waits until the new recorder says that it works, and that it is the new one. If the old one was
+    sick already, the release is not the reason, so an answer is enough."""
     deadline, last = time.monotonic() + HEALTH_SECONDS, "no answer"
     good = 0
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(HEALTH_URL, timeout=5) as reply:
-                answer = json.loads(reply.read(1 << 20))
-            if answer.get("version") == version and answer.get("ok") is True:
+            answer = ask_health()
+            if answer.get("version") == version and (was_sick or answer.get("ok") is True):
                 good += 1
                 if good == 3:  # not only for a moment
                     return True, ""
             else:
                 good, last = 0, answer.get("problem") or f"version {answer.get('version')}"
-        except (OSError, ValueError, urllib.error.URLError) as reason:
+        except (OSError, ValueError) as reason:
             good, last = 0, str(reason)
-        time.sleep(min(2, HEALTH_SECONDS / 10))
+        pause()
     return False, last
 
 
@@ -416,7 +445,10 @@ def switch(manifest):
     new, old = manifest["version"], running()
     write, delete, kept = plan_system_files(old, new)
     copy_database(new)
-    pending = {"from": old, "to": new, "write": write, "delete": delete, "since": time.time()}
+    sick = bool(old) and is_sick()
+    if sick:
+        say("the recorder has a problem already, so the new release only has to answer")
+    pending = {"from": old, "to": new, "write": write, "delete": delete, "since": time.time(), "was_sick": sick}
     # From here on, `recover` can undo the update after a power cut.
     save(pending=pending)
     if old:
@@ -430,7 +462,7 @@ def switch(manifest):
         save(pending=None, previous=None)
         return True
     restart(old, new)
-    works, why = healthy(new)
+    works, why = healthy(new, sick)
     if not works:
         undo(pending, why)
         return False
@@ -494,10 +526,7 @@ def install_newest(release):
         return False
     APP.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=APP, prefix=".download.") as folder:
-        manifest = unpack(download(release, Path(folder)))
-    if manifest["version"] != release["version"]:
-        shutil.rmtree(RELEASES / manifest["version"], ignore_errors=True)
-        raise Stop("the signed release has another version than release.json")
+        manifest = unpack(download(release, Path(folder)), release["version"])
     return switch(manifest)
 
 
@@ -557,7 +586,7 @@ def recover():
     # same check as always. If not, put the old files back.
     if running() == pending["to"]:
         start_units(pending["from"], pending["to"])
-        works, why = healthy(pending["to"])
+        works, why = healthy(pending["to"], pending.get("was_sick", False))
         if works:
             finish(pending, [])
             return

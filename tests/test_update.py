@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
@@ -27,12 +28,15 @@ class Box:
         self.root.mkdir()
         self.web.mkdir()
         self.works = {"0.1.0", "0.2.0", "0.3.0"}
+        self.silent = set()  # versions that do not answer
         box = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 if self.path == "/health":
                     version = box.version()
+                    if version in box.silent:
+                        return self.send_error(502)
                     body = json.dumps({"version": version, "ok": version in box.works, "problem": "no cameras"}).encode()
                 else:
                     file = box.web / self.path.strip("/")
@@ -85,10 +89,15 @@ class Box:
         digest = hashlib.sha256(out.read_bytes()).hexdigest()
         (self.web / "release.json").write_text(json.dumps({"version": version, "sha256": digest, "notes": "n"}))
 
-    def run(self, *args):
+    def start(self, *args):
         env = {**os.environ, "JIRIS_ROOT": str(self.root), "JIRIS_RELEASES_URL": self.url,
                "JIRIS_HEALTH_URL": self.url + "/health", "JIRIS_HEALTH_SECONDS": "2"}
-        return subprocess.run(["python3", str(SCRIPT), *args], env=env, text=True, capture_output=True)
+        return subprocess.Popen(["python3", str(SCRIPT), *args], env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def run(self, *args):
+        process = self.start(*args)
+        out, errors = process.communicate()
+        return subprocess.CompletedProcess(args, process.returncode, out, errors)
 
     def state(self):
         return json.loads(self.run("status").stdout)
@@ -172,6 +181,43 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.box.run("now").returncode, 0)
         self.assertEqual(self.box.version(), "0.3.0")
 
+    def test_a_pc_that_had_a_problem_before_gets_updates_too(self):
+        self.box.works.clear()  # the disk of the recordings is broken, for each version
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        done = self.box.run("now")
+        self.assertEqual((done.returncode, self.box.version(), self.box.file(UNIT)), (0, "0.2.0", "two\n"), done.stderr)
+        self.assertEqual(self.box.state().get("bad"), None)
+        # The next one does not even answer.
+        self.box.silent.add("0.3.0")
+        self.box.release("0.3.0", {UNIT: "three\n"})
+        self.assertNotEqual(self.box.run("now").returncode, 0)
+        self.assertEqual((self.box.version(), self.box.file(UNIT)), ("0.2.0", "two\n"))
+        self.assertIn("0.3.0", self.box.state()["bad"])
+
+    def test_after_no_answer_at_all_a_new_release_has_to_be_healthy(self):
+        self.box.silent.add("0.1.0")
+        self.box.works.discard("0.2.0")
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        self.assertNotEqual(self.box.run("now").returncode, 0)
+        self.assertEqual(self.box.version(), "0.1.0")
+        self.assertIn("0.2.0", self.box.state()["bad"])
+
+    def test_an_old_bundle_with_a_new_number_does_not_replace_the_release_for_going_back(self):
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        self.assertEqual(self.box.run("now").returncode, 0)
+        kept = self.box.root / "opt/jiris/releases/0.1.0"
+        (kept / "kept").write_text("")
+        self.box.release("0.1.0", {UNIT: "false\n"})  # signed, but old
+        claim = json.loads((self.box.web / "release.json").read_text())
+        (self.box.web / "release.json").write_text(json.dumps({**claim, "version": "0.9.0"}))
+        done = self.box.run("now")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("another version", done.stderr)
+        self.assertTrue((kept / "kept").exists())
+        self.assertEqual(sorted(path.name for path in kept.parent.iterdir()), ["0.1.0", "0.2.0"])
+        self.assertEqual(self.box.run("rollback").returncode, 0)
+        self.assertEqual((self.box.version(), self.box.file(UNIT)), ("0.1.0", "one\n"))
+
     def test_the_login_screen_names_the_release_that_runs(self):
         lib = self.box.root / "usr/local/lib/jiris/release"
         lib.parent.mkdir(parents=True)
@@ -222,11 +268,11 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual((self.box.version(), self.box.file(UNIT)), ("0.1.0", "one\n"))
         self.assertIn("did not work here before", self.box.run("now").stdout)
 
-    def power_cut(self, switched, works):
+    def power_cut(self, switched, works, **more):
         """An update that stopped after the system files, before or after the switch."""
         self.box.release("0.2.0", {UNIT: "two\n"})
         self.box.run("now")
-        pending = {"from": "0.1.0", "to": "0.2.0", "write": [UNIT], "delete": ["etc/old"], "since": 0}
+        pending = {"from": "0.1.0", "to": "0.2.0", "write": [UNIT], "delete": ["etc/old"], "since": 0, **more}
         (self.box.root / "var/lib/jiris/update.json").write_text(json.dumps({"pending": pending}))
         if not switched:
             link = self.box.root / "opt/jiris/current"
@@ -247,6 +293,31 @@ class UpdateTest(unittest.TestCase):
 
     def test_a_power_cut_after_the_switch_to_a_broken_release_goes_back(self):
         self.assertEqual(self.power_cut(True, False), ("0.1.0", "one\n", "old\n"))
+
+    def test_after_a_power_cut_a_problem_from_before_the_update_counts_too(self):
+        self.assertEqual(self.power_cut(True, False, was_sick=True), ("0.2.0", "two\n", None))
+
+    def test_a_power_cut_while_a_sick_pc_waits_for_the_new_release(self):
+        self.box.works.clear()
+        self.box.silent.add("0.2.0")  # it starts slowly
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        update = self.box.start("now")
+        self.addCleanup(update.kill)
+        while self.box.version() != "0.2.0":
+            self.assertIsNone(update.poll())
+            time.sleep(0.01)
+        update.kill()
+        update.communicate()
+        self.assertIs(self.box.state()["pending"]["was_sick"], True)
+        self.box.silent.clear()
+        self.assertEqual(self.box.run("recover").returncode, 0)
+        self.assertEqual((self.box.version(), self.box.file(UNIT)), ("0.2.0", "two\n"))
+
+    def test_when_a_pc_counts_as_sick(self):
+        updater = self.module()
+        for answers, sick in (([{"ok": False}, {"ok": True}], False), ([OSError()] * 3, False), ([OSError(), {"ok": False}, OSError()], True)):
+            with mock.patch.object(updater, "ask_health", side_effect=answers), mock.patch.object(updater, "pause"):
+                self.assertEqual(updater.is_sick(), sick, answers)
 
     def test_the_settings_are_copied_first(self):
         data = self.box.root / "srv/jiris/data"
