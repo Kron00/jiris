@@ -10,7 +10,8 @@ WIDTH, HEIGHT = 640, 360
 
 # The fixtures draw a single subject only in the corresponding event JPEG.
 # Coordinates are pixel edges of the subject in that particular image.
-SUBJECTS = {'person': (388, 135, 82, 186), 'car': (129, 175, 265, 120)}
+SUBJECTS = {'person': (388, 135, 82, 186), 'car': (129, 175, 265, 120),
+            'dog': (246, 203, 155, 100), 'cat': (246, 203, 155, 100)}
 
 
 def picture(index, subject=None):
@@ -104,6 +105,24 @@ def picture(index, subject=None):
         for x in (187, 332):
             ellipse(x, 267, 26, 26, ink)
             ellipse(x, 267, 13, 13, (172, 184, 197))
+    elif subject in ('dog', 'cat'):
+        fur = (227, 146, 61) if subject == 'cat' else (191, 121, 84)
+        ink = (50, 34, 32)
+        ellipse(321, 299, 69, 5, (25, 46, 49))
+        for x in (283, 301, 339, 351):
+            block(x, 264, 8, 36, fur)
+        ellipse(321, 260, 47, 21, fur)
+        for n in range(33):
+            ellipse(280 - n, 260 - n, 4, 4, fur)
+        if subject == 'cat':
+            peak(352, 204, 11, 27, fur)
+            peak(377, 204, 11, 27, fur)
+        ellipse(364, 238, 24, 22, fur)
+        if subject == 'dog':
+            ellipse(348, 238, 9, 23, ink)
+            ellipse(383, 247, 15, 9, fur)
+        ellipse(375, 234, 3, 3, ink)
+        ellipse(395 if subject == 'dog' else 384, 244, 5, 4, ink)
     return b'P6\n640 360\n255\n' + pixels
 
 
@@ -115,10 +134,10 @@ def build(directory):
         def ffmpeg(*args):
             subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', *args], cwd=folder, check=True)
 
-        subject = {0: 'person', 2: 'car'}.get(index)
-        if subject and not (folder / (subject + '.jpg')).exists():
-            (folder / 'subject.ppm').write_bytes(picture(index, subject))
-            ffmpeg('-i', 'subject.ppm', '-q:v', '2', '-frames:v', '1', subject + '.jpg')
+        for subject in SUBJECTS:
+            if not (folder / (subject + '.jpg')).exists():
+                (folder / 'subject.ppm').write_bytes(picture(index, subject))
+                ffmpeg('-i', 'subject.ppm', '-q:v', '2', '-frames:v', '1', subject + '.jpg')
         if not (folder / 'scene.ppm').exists():
             (folder / 'scene.ppm').write_bytes(picture(index))
         if not (folder / 'still.jpg').exists():

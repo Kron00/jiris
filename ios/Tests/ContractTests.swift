@@ -51,6 +51,22 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(Timeline.next(rows, after: a.from) == nil)
 }
 
+@Test func eventJumpsDoNotRepeatTheCurrentClipDuringPreroll() {
+    let origin = Date(timeIntervalSince1970: 86399)
+    let events = [-8, 0, 12].map { offset in
+        Timeline.Mark(id: String(offset), label: "car", from: origin.addingTimeInterval(Double(offset)), to: nil)
+    }
+    for offset in [-4, -3, 0, 4] {
+        let time = origin.addingTimeInterval(Double(offset))
+        #expect(events.adjacent(to: time, selected: events[1], forward: true)?.id == "12")
+        #expect(events.adjacent(to: time, selected: events[1], forward: false)?.id == "-8")
+    }
+    #expect(events.adjacent(to: origin.addingTimeInterval(-2), selected: nil, forward: true)?.id == "0")
+    #expect(events.adjacent(to: origin.addingTimeInterval(9), selected: events[1], forward: false)?.id == "0")
+    #expect(events.adjacent(to: events[0].from, selected: nil, forward: false) == nil)
+    #expect(events.adjacent(to: events[2].from, selected: nil, forward: true) == nil)
+}
+
 @Test func streamParserCopesWithEverySingleByteSplitAndZeroCopy() throws {
     let avcPayload = Data("avc1".utf8) + Data([0, 3, 0x67, 0x42, 0x00, 0, 2, 0x68, 0xCE])
     let hvcPayload = Data("hvc1".utf8) + Data([0, 2, 0x40, 0x01, 0, 2, 0x42, 0x01, 0, 2, 0x44, 0x01])

@@ -82,7 +82,7 @@ struct EventView: View {
                     related
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18).padding(.top, 8)
+                .padding(.horizontal, Iris.inset).padding(.top, 8)
             }.scrollDismissesKeyboard(.interactively)
         }
         .task(id: event.id) { await load() }
@@ -236,7 +236,7 @@ struct EventView: View {
                         select(item, image: image)
                     } content: { photo in
                         VStack(alignment: .leading, spacing: 6) {
-                            photo.clipShape(.rect(cornerRadius: 10))
+                            photo.clipShape(.rect(cornerRadius: Iris.radius))
                             Text(L.label(item.label)).font(.subheadline.weight(.medium))
                             Text(item.startedAt, format: .dateTime.hour().minute()).font(.caption).foregroundStyle(
                                 .secondary)

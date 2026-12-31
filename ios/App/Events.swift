@@ -26,67 +26,72 @@ struct EventsView: View {
     @State private var loaded = false
     @State private var failure: String?
     @Environment(\.dynamicTypeSize) var type
-    @Environment(\.horizontalSizeClass) var width
+    @Environment(\.verticalSizeClass) private var height
+    private static let dayName: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .long
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
 
-    func time(_ event: Event) -> some View {
-        Text(
-            event.startedAt,
-            format: Calendar.current.isDateInToday(event.startedAt)
-                ? .dateTime.hour().minute() : .dateTime.month(.abbreviated).day().hour().minute()
-        )
-        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    private var days: [Date] {
+        Set(rows.map { Calendar.current.startOfDay(for: $0.startedAt) }).sorted(by: >)
+    }
+
+    private func card(_ event: Event) -> some View {
+        EventLink(item: event) { image in
+            store.selectedEvent = EventSelection(event: event, rows: rows, preview: image)
+        } content: { photo in
+            VStack(alignment: .leading, spacing: 9) {
+                photo
+                    .clipShape(.rect(cornerRadius: Iris.radius))
+                let layout = type.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                layout {
+                    HStack(spacing: 7) {
+                        if event.reviewed != true {
+                            Circle().fill(Iris.orange).frame(width: 8, height: 8)
+                                .accessibilityLabel(L.unreviewed)
+                        }
+                        Text(L.label(event.label)).fontWeight(.semibold)
+                        Text(store.camera(event.cameraId)?.title ?? event.cameraId)
+                        if event.starred == true {
+                            Image(systemName: "star.fill").font(.caption)
+                                .accessibilityLabel(L.starred)
+                        }
+                    }.lineLimit(type.isAccessibilitySize ? nil : 2)
+                    if !type.isAccessibilitySize { Spacer(minLength: 0) }
+                    Text(event.startedAt, format: .dateTime.hour().minute())
+                        .font(.subheadline.monospacedDigit()).fixedSize()
+                }
+                .font(.body).foregroundStyle(.white)
+            }.contentShape(.rect)
+        }
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(rows) { event in
-                    EventLink(item: event) { image in
-                        store.selectedEvent = EventSelection(event: event, rows: rows, preview: image)
-                    } content: { photo in
-                        let wide = width == .regular
-                        let layout =
-                            type.isAccessibilitySize
-                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                            : AnyLayout(HStackLayout(spacing: 14))
-                        layout {
-                            photo
-                                .frame(width: type.isAccessibilitySize ? nil : wide ? 190 : 148)
-                                .clipShape(.rect(cornerRadius: 10))
-                            VStack(alignment: .leading, spacing: 6) {
-                                ViewThatFits(in: .horizontal) {
-                                    HStack(alignment: .firstTextBaseline) {
-                                        Text(L.label(event.label)).font(.headline).fixedSize()
-                                        Spacer(minLength: 4)
-                                        time(event).fixedSize()
-                                    }
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(L.label(event.label)).font(.headline)
-                                        time(event)
-                                    }
-                                }
-                                HStack(spacing: 6) {
-                                    Text(store.camera(event.cameraId)?.title ?? event.cameraId)
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                    Spacer(minLength: 0)
-                                    if event.starred == true {
-                                        Image(systemName: "star.fill").foregroundStyle(.white).font(.caption)
-                                            .accessibilityLabel(L.starred)
-                                    }
-                                    if event.reviewed != true {
-                                        Circle().fill(Iris.orange).frame(width: 8, height: 8)
-                                            .accessibilityLabel(L.unreviewed)
-                                    }
-                                }
+            ScrollView {
+                let count = height == .compact && !type.isAccessibilitySize ? 2 : 1
+                let columns = Array(repeating: GridItem(.flexible(), spacing: Iris.inset, alignment: .top), count: count)
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 24) {
+                    ForEach(days, id: \.self) { day in
+                        Section {
+                            ForEach(rows.filter { Calendar.current.isDate($0.startedAt, inSameDayAs: day) }) { event in
+                                card(event)
                             }
-                        }.contentShape(.rect)
+                        } header: {
+                            Text(Self.dayName.string(from: day))
+                                .font(.headline).foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                     }
-                        .listRowSeparator(.hidden).listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 9, leading: 18, bottom: 9, trailing: 18))
-                }
+                }.padding(.horizontal, Iris.inset).padding(.vertical, 8)
                 if let next { Button(L.more) { Task { await load(cursor: next) } } }
             }
-            .listStyle(.plain).irisList().irisTitle(L.events)
+            .background(Iris.canvas).irisTitle(L.events)
             .overlay {
                 if rows.isEmpty {
                     if loaded {

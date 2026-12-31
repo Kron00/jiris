@@ -12,6 +12,10 @@ python3 MockServer/server.py --tiles 16
 
 The fixture listens only on localhost. It generates moving pictures and test tones, serves direct streams and strip previews, and supplies an MP4 export. It has no real cameras, notifications or account database. Its changes last until restart. Use the 16-tile configuration for scrolling measurements.
 
+For Timeline, use `python3 MockServer/server.py --timeline` instead. This mode sets three cameras and two days of history. The most recent 24 hours contain 26 events per camera, a 20-minute recording gap ending one hour before startup and a quiet stretch over five hours long. Add `--delay 100 --rate 5` to simulate 100 ms per request and a shared 5 Mbit/s downlink. Reopen the app after signing out for a cold cache.
+
+On an iPhone simulator Release build with `SWIFT_ACTIVE_COMPILATION_CONDITIONS=JIRIS_METRICS`, read the `JIris` subsystem. Compare `first scrub previews` with the first `review seek`. For each gesture the display link records frame intervals, those above 16.7 and 33 ms and the longest interval in microseconds. `lag` counts callbacks where the assigned picture has differed from the closest decoded sample for more than 100 ms. `held` counts callbacks where time is moving but the preview has stayed unchanged for over 100 ms. `distant` compares the sample’s source timestamp with the playhead, which also includes the recorder’s sampling interval. `empty` counts callbacks without a cached image. Pair `finger lifted` with the following `review frame` for total resume latency including deceleration, and `review seek` with that same frame for playback startup.
+
 For interactive simulator use, create an ignored `Config/Local.xcconfig` with the following value. Remove the override before a distribution build.
 
 ```xcconfig

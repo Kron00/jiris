@@ -130,7 +130,6 @@ private struct StartingWall: View {
                 Spacer()
             } else {
                 VStack(spacing: 24) {
-                    Image("Mark").resizable().frame(width: 60, height: 60).accessibilityLabel(L.brand)
                     ProgressView(L.connecting).tint(.white).foregroundStyle(.white)
                 }
             }
@@ -162,11 +161,6 @@ private final class PrivacyCover: UIView {
             let cover = PrivacyCover(frame: window.bounds)
             cover.backgroundColor = .black
             cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            let mark = UIImageView(image: UIImage(named: "Mark"))
-            mark.frame.size = CGSize(width: 60, height: 60)
-            mark.center = CGPoint(x: cover.bounds.midX, y: cover.bounds.midY)
-            mark.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]
-            cover.addSubview(mark)
             window.addSubview(cover)
         }
     }
@@ -262,7 +256,7 @@ struct SignInView: View {
                 Button(L.signIn) {
                     field = nil
                     Task { await store.signIn(server: server, username: username, password: password) }
-                }.buttonStyle(PrimaryAction()).disabled(username.isEmpty || password.isEmpty)
+                }.buttonStyle(PrimaryAction(signIn: true)).disabled(username.isEmpty || password.isEmpty)
                     .accessibilityIdentifier("login")
                 Button(L.invitationAction) { useCode = true }.font(.headline)
             } else {

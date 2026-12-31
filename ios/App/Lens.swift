@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum Iris {
-    static let accent = Color("Iris")
+    static let accent = Color.white
+    static let inset: CGFloat = 16
     static let canvas = Color("Canvas")
     static let black = Color("LensBlack")
     static let orange = Color(red: 244 / 255, green: 81 / 255, blue: 25 / 255)
-    static let videoWarning = Color(red: 1, green: 0.56, blue: 0.32)
+    static let videoWarning = Color.white
     static let radius: CGFloat = 14
 
     static func prompt(_ label: String) -> Text {
@@ -18,15 +19,12 @@ extension View {
         navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 9) {
-                        Image(decorative: "Mark").resizable().frame(width: 32, height: 32).accessibilityHidden(true)
-                        Text(title).font(.title.bold()).tracking(-0.8)
-                            .lineLimit(1).minimumScaleFactor(0.68)
-                    }
-                    .fixedSize()
-                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(title).accessibilityAddTraits(.isHeader)
+                    Text(title).font(.title.bold()).tracking(-0.8)
+                        .lineLimit(1).minimumScaleFactor(0.68)
+                        .fixedSize()
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(title).accessibilityAddTraits(.isHeader)
                 }.sharedBackgroundVisibility(.hidden)
             }
     }
@@ -149,6 +147,7 @@ struct EntryField<Content: View>: View {
 
 struct PrimaryAction: ButtonStyle {
     var forward = true
+    var signIn = false
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -161,8 +160,8 @@ struct PrimaryAction: ButtonStyle {
                         true)
                 }
             }
-            .foregroundStyle(enabled ? Color.black : Iris.accent)
-            .background(enabled ? Iris.accent : Iris.orange.opacity(0.16), in: .capsule)
+            .foregroundStyle(enabled ? Color.black : Color.white.opacity(0.6))
+            .background(enabled ? (signIn ? Iris.orange : Color.white) : Color.white.opacity(0.12), in: .capsule)
             .opacity(configuration.isPressed ? 0.72 : 1)
             .contentShape(.capsule)
     }
@@ -190,9 +189,10 @@ struct MediaCaption: View {
             }
             Text(name).font(expanded ? .title2.bold() : .subheadline.weight(.semibold)).lineLimit(2)
         }
-        .foregroundStyle(.white).padding(expanded ? 20 : 12)
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.9), radius: 2, y: 1)
+        .padding(expanded ? 20 : 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .top, endPoint: .bottom))
     }
 }
 

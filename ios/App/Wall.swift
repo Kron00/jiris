@@ -23,7 +23,6 @@ enum WallSize: Int {
 
 struct Wall: View {
     @Environment(Store.self) var store
-    @Environment(\.horizontalSizeClass) var width
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("wall.size") private var size = WallSize.large
     @AppStorage("wall.order") private var order = Data()
@@ -40,16 +39,16 @@ struct Wall: View {
         NavigationStack {
             ScrollView {
                 let list = ordered
-                let hero = size == .featured && width != .regular
-                let columns = type.isAccessibilitySize || size == .large ? 1 : width == .regular ? 3 : 2
-                VStack(spacing: 4) {
+                let hero = size == .featured
+                let columns = type.isAccessibilitySize || size == .large ? 1 : 2
+                VStack(spacing: 10) {
                     if hero, let first = list.first { tile(first) }
                     LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 4
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10
                     ) {
                         ForEach(list.dropFirst(hero ? 1 : 0)) { camera in tile(camera) }
                     }
-                }.padding(.top, 10)
+                }.padding(.horizontal, Iris.inset).padding(.top, 8)
             }
             .defaultScrollAnchor(store.cameras.count == 1 ? .center : .top, for: .alignment)
             .onScrollPhaseChange { _, phase in
@@ -168,7 +167,7 @@ struct WallTile: View {
         } label: {
             PictureView(camera: camera, stream: stream, preview: preview, showVideo: active)
                 .aspectRatio(16 / 9, contentMode: .fit)
-                .clipped()
+                .clipShape(.rect(cornerRadius: Iris.radius))
         }
         .buttonStyle(.plain).accessibilityIdentifier("camera." + camera.id)
         .onGeometryChange(for: Int.self) { [scale] proxy in

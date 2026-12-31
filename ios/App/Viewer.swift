@@ -166,7 +166,7 @@ struct CameraView: View {
             VStack(alignment: .leading, spacing: 0) {
                 if cameras.count > 1 {
                     Text(L.otherCameras).font(.headline).accessibilityAddTraits(.isHeader)
-                        .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 12)
+                        .padding(.horizontal, Iris.inset).padding(.top, 14).padding(.bottom, 12)
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(cameras.filter { $0.id != currentID }) { other in
@@ -175,19 +175,19 @@ struct CameraView: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 7) {
                                         Thumbnail(path: "cameras/\(other.id)/snapshot")
-                                            .clipShape(.rect(cornerRadius: 10))
+                                            .clipShape(.rect(cornerRadius: Iris.radius))
                                         Text(other.title).font(.subheadline).lineLimit(2)
                                     }.frame(width: type.isAccessibilitySize ? 196 : 136)
                                 }.accessibilityIdentifier("camera.switch." + other.id)
                             }
-                        }.padding(.horizontal, 18)
+                        }.padding(.horizontal, Iris.inset)
                     }.scrollIndicators(.hidden).padding(.bottom, 14)
                 }
                 RecentEvents(camera: currentID, event: $event) {
                     store.eventsCamera = currentID
                     dismiss()
                     store.tab = 1
-                }.id(currentID).padding(.horizontal, 18)
+                }.id(currentID).padding(.horizontal, Iris.inset)
             }
         }.buttonStyle(.plain)
     }
@@ -251,7 +251,7 @@ private struct RecentEvents: View {
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                             : AnyLayout(HStackLayout(spacing: 14))
                         layout {
-                            photo.frame(width: 100).clipShape(.rect(cornerRadius: 10))
+                            photo.frame(width: 100).clipShape(.rect(cornerRadius: Iris.radius))
                             Text(L.label(item.label)).font(.body.weight(.medium))
                             if !type.isAccessibilitySize { Spacer(minLength: 0) }
                             Text(
@@ -397,7 +397,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
             if !full { Spacer(minLength: 0) }
             status()
         }
-        .padding(.leading, full ? 0 : 6).padding(.trailing, 18)
+        .padding(.leading, full ? 0 : 6).padding(.trailing, Iris.inset)
         .background(full ? Color.black.opacity(0.68) : .clear, in: Capsule())
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
