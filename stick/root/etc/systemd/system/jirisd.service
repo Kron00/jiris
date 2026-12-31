@@ -13,6 +13,8 @@ ExecStart=/opt/jiris/current/bin/jirisd
 Environment=JIRIS_DATA=/srv/jiris/data JIRIS_RECORDINGS=/srv/jiris/recordings
 # cloudflared (jiris-tunnel.service) brings the phones that are not at home to this socket.
 Environment=JIRIS_TUNNEL_SOCKET=/run/jiris/tunnel.sock
+# The command jiris uses this one. Only root and the recorder can open it.
+Environment=JIRIS_LOCAL_SOCKET=/run/jiris/local.sock
 RuntimeDirectory=jiris
 RuntimeDirectoryMode=0750
 Restart=always

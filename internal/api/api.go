@@ -103,6 +103,8 @@ func (a *Server) Handler() http.Handler {
 	viewer("GET /api/v1/cameras", a.listCameras)
 	admin("POST /api/v1/cameras", a.createCamera)
 	admin("PUT /api/v1/cameras/order", a.orderCameras)
+	admin("POST /api/v1/cameras/discover", a.discoverCameras)
+	admin("POST /api/v1/cameras/probe", a.probeCamera)
 	viewer("GET /api/v1/cameras/{id}", a.getCamera)
 	admin("PATCH /api/v1/cameras/{id}", a.updateCamera)
 	admin("DELETE /api/v1/cameras/{id}", a.deleteCamera)

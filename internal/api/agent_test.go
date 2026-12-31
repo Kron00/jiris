@@ -173,11 +173,10 @@ func TestTheContractIsTrue(t *testing.T) {
 	if err := yaml.Unmarshal(contract.YAML, &all); err != nil {
 		t.Fatal(err)
 	}
-	missing := map[string]bool{"/cameras/discover": true, "/cameras/probe": true} // the next change adds them
 	count := 0
 	for path, methods := range all.Paths {
 		for method := range methods {
-			if !slices.Contains([]string{"get", "post", "put", "patch", "delete"}, method) || missing[path] {
+			if !slices.Contains([]string{"get", "post", "put", "patch", "delete"}, method) {
 				continue
 			}
 			count++
@@ -195,7 +194,7 @@ func TestTheContractIsTrue(t *testing.T) {
 			}
 		}
 	}
-	if count < 55 {
+	if count < 57 {
 		t.Error("only", count)
 	}
 }
