@@ -979,6 +979,21 @@ private final class StreamWorker: @unchecked Sendable {
         }
     }
 
+    // AVFoundation can wait for a media-service reply when the synchronizer
+    // is released. Hold the worker through this final queue turn so eviction
+    // of a wall tile never performs that teardown on the scrolling thread.
+    func retire() {
+        queue.async { [self] in
+            generation = UUID()
+            mode = nil
+            cancelConnections(removeImage: false)
+            if let flushObserver { NotificationCenter.default.removeObserver(flushObserver) }
+            flushObserver = nil
+            _synchronizer = nil
+            audioRenderer = nil
+        }
+    }
+
     private func cancelConnections(removeImage: Bool) {
         retryTimer?.cancel()
         retryTimer = nil
@@ -1726,6 +1741,8 @@ private final class StreamWorker: @unchecked Sendable {
             )
         )
     }
+
+    deinit { worker?.retire() }
 
     /// Live. main: the large picture, else the small one.
     func live(_ api: API, camera: String, main: Bool) {
