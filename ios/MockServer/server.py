@@ -47,6 +47,9 @@ state = {
     'profiles': [dict(id=str(i), name=name, active=i == 0) for i, name in enumerate(['Home', 'Away', 'Night'])],
     'alert-rules': [dict(id='0', name='Garden activity', enabled=True, labels=['cat', 'dog'],
                          actions=[dict(kind='push', picture=True)])],
+    'settings': dict(name='Cedar', timezone='UTC', storage=dict(keep_free_percent=5),
+                     updates=dict(mode='automatic', from_hour=3, to_hour=5),
+                     remote=dict(enabled=False, address='', stun=''), email=None, mqtt=None),
     'system': dict(name='Cedar', version='0.1.0', cpu_percent=12, memory_percent=24, temperature=42,
                    days_of_recording=18.5, disks=[dict(path='/video', total_gb=4000, used_gb=2140, health='good')]),
     'update': dict(version='0.1.0', newest='0.1.1', notes='Example release', state='idle', can_roll_back=True),
@@ -108,12 +111,12 @@ class Handler(BaseHTTPRequestHandler):
         else:
             begin = 0
             count = max(1, math.ceil((date(query['to'][0]) - date(query['from'][0])).total_seconds() / 2))
-        lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:2',
+        lines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-MAP:URI="init.mp4?access_token=watch"', '#EXT-X-TARGETDURATION:2',
                  f'#EXT-X-MEDIA-SEQUENCE:{begin}', f'#EXT-X-DISCONTINUITY-SEQUENCE:{begin // 6}']
         for n in range(begin, begin + count):
             if n != begin and n % 6 == 0:
                 lines.append('#EXT-X-DISCONTINUITY')
-            lines += ['#EXTINF:2.000000,', f'video{n % 6}.ts?access_token=watch&n={n}']
+            lines += ['#EXTINF:2.000000,', f'video{n % 6}.m4s?access_token=watch&n={n}']
         if not live:
             lines.append('#EXT-X-ENDLIST')
         self.reply(('\n'.join(lines) + '\n').encode(), mime='application/vnd.apple.mpegurl')
@@ -141,8 +144,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail('unauthorized', 401)
             if parts[3] == 'index.m3u8':
                 return self.playlist(parts[2] == 'live', query)
-            if parts[3] in [f'video{i}.ts' for i in range(6)]:
-                return self.reply((self.folder(parts[1]) / parts[3]).read_bytes(), mime='video/mp2t')
+            if parts[3] == 'init.mp4' or parts[3] in [f'video{i}.m4s' for i in range(6)]:
+                return self.reply((self.folder(parts[1]) / parts[3]).read_bytes(), mime='video/mp4')
         role = self.headers.get('Authorization', '').removeprefix('Bearer ')
         if role not in ['admin', 'operator', 'viewer']:
             return self.fail('unauthorized', 401)
@@ -150,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(item('users', role))
         if path == 'media-token':
             return self.reply(dict(token='watch', expires_at=iso(43200)))
-        if path in ['logout', 'me/password'] or path.endswith('/ptz'):
+        if path in ['logout', 'me/password', 'me/push'] or path.endswith('/ptz'):
             return self.reply(status=204)
         if path == 'stream':
             return self.stream()
@@ -159,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
             invites[code] = item('users', body['user_id'])['role']
             return self.reply(dict(code=code, link=f'jiris://pair?host=localhost&code={code}', expires_at=iso(604800)), 201)
         if path.endswith('/whep'):
-            return self.fail('unavailable', 503)
+            return self.fail('use_hls', 406)
         if path.endswith(('/snapshot', '/thumbnail')):
             camera = parts[1] if kind == 'cameras' else item('events', parts[1])['camera_id']
             return self.reply((self.folder(camera) / 'still.jpg').read_bytes(), mime='image/jpeg')
@@ -222,6 +225,11 @@ class Handler(BaseHTTPRequestHandler):
         if method == 'PATCH':
             target = state[kind] if len(parts) == 1 else item(kind, parts[1])
             body.pop('password', None)
+            if kind == 'settings':
+                for section in ('email', 'mqtt', 'remote'):
+                    if body.get(section):
+                        body[section].pop('password', None)
+                        body[section].pop('tunnel_token', None)
             target.update(body)
             changed()
             return self.reply(target)

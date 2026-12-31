@@ -67,3 +67,22 @@ import Testing
     let camera = try API.decoder.decode(Camera.self,from:Data(#"{"id":"a","status":{"state":"offline"}}"#.utf8))
     #expect(camera.title == "a")
 }
+
+@Test func pinnedInvitationRejectsMalformedOrChangedCertificate() throws {
+    let pin = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    let link = "jiris://pair?host=192.0.2.5:8481&code=demo&fp="
+    let valid = try #require(URL(string:link+pin))
+    #expect(PairLink(valid)?.fingerprint == pin)
+    for suffix in ["", "123", String(repeating:"z",count:64), pin+"&fp="+pin] {
+        let url = try #require(URL(string:link+suffix))
+        #expect(PairLink(url) == nil)
+    }
+    #expect(NoRedirect.matches(Data("abc".utf8),pin:pin.uppercased()))
+    #expect(!NoRedirect.matches(Data("abd".utf8),pin:pin))
+}
+
+@Test func aacOrRejectedAudioRequiresHLS() {
+    #expect(!Peer.hasIncomingAudio("m=video 9 RTP\r\na=sendonly\r\nm=audio 0 RTP\r\na=inactive"))
+    #expect(!Peer.hasIncomingAudio("m=audio 9 RTP\na=recvonly"))
+    #expect(Peer.hasIncomingAudio("m=audio 9 RTP\r\na=sendonly"))
+}
