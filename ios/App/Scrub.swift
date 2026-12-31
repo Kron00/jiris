@@ -232,9 +232,9 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         #endif
         deck.settle()
     }
-    private var filmHeight: Double { bounds.height < 120 ? 0 : (bounds.height < 160 ? 32 : 44) }
+    private var filmHeight: Double { bounds.height < 120 ? 0 : min(78, max(32, (bounds.height - 59) * 0.43)) }
     private var barY: Double { filmHeight + (bounds.height < 120 ? 22 : 29) }
-    private var eventSide: Double { bounds.height < 120 ? 48 : (bounds.height < 160 ? 52 : 72) }
+    private var eventSide: Double { bounds.height < 120 ? 48 : min(106, bounds.height - barY - 32) }
 
     @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
         switch gesture.state {
@@ -414,11 +414,11 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             let right = size.x(range.to, at: date)
             trimLayers.put(0, 0, max(0, left), height, shade)
             trimLayers.put(right, 0, max(0, bounds.width - right), height, shade)
-            for y in [0, height - 3] { trimLayers.put(left, y, right - left, 3, orange) }
+            for y in [0, height - 1.5] { trimLayers.put(left, y, right - left, 1.5, .white) }
             for i in 0...1 {
                 let x = i == 0 ? left : right
-                let grip = x + (i == 0 ? -7 : 7)
-                trimLayers.put(grip - 8, 0, 16, height, orange, radius: 5)
+                let grip = x + (i == 0 ? -3 : 3)
+                trimLayers.put(grip - 4, 0, 8, height, .white, radius: 3)
                 trimLayers.put(grip - 1, height / 2 - 11, 2, 22, .black, radius: 1)
                 handles[i].frame = CGRect(x: i == 0 ? left - 44 : right, y: 0, width: 44, height: height)
             }

@@ -15,19 +15,22 @@ struct Admin: View {
         NavigationStack {
             if store.admin {
                 List {
-                    NavigationLink(L.cameras) { Cameras() }
-                    NavigationLink(L.profiles) { Profiles() }
-                    NavigationLink(L.rules) { Rules() }
-                    NavigationLink(L.users) { Users() }
-                    NavigationLink(L.settings) { SettingsView() }
-                        .accessibilityIdentifier("admin.settings")
-                    NavigationLink(L.health) { Health() }
-                    DisclosureGroup(L.more) {
-                        NavigationLink(L.detection) { Detectors() }
-                        NavigationLink(L.tokens) { Tokens() }
-                        NavigationLink(L.updates) { Updates() }
-                        NavigationLink(L.history) { History() }
+                    Group {
+                        NavigationLink(L.cameras) { Cameras() }
+                        NavigationLink(L.profiles) { Profiles() }
+                        NavigationLink(L.rules) { Rules() }
+                        NavigationLink(L.users) { Users() }
+                        NavigationLink(L.settings) { SettingsView() }
+                            .accessibilityIdentifier("admin.settings")
+                        NavigationLink(L.health) { Health() }
+                        DisclosureGroup(L.more) {
+                            NavigationLink(L.detection) { Detectors() }
+                            NavigationLink(L.tokens) { Tokens() }
+                            NavigationLink(L.updates) { Updates() }
+                            NavigationLink(L.history) { History() }
+                        }
                     }
+                    .listRowSeparator(.hidden)
                 }
                 .listStyle(.plain)
                 .environment(\.defaultMinListRowHeight, 56)

@@ -502,6 +502,7 @@ private struct Still: UIViewRepresentable {
     func makeUIView(context: Context) -> ReviewImage {
         let view = ReviewImage()
         if let id {
+            view.layer.contentsGravity = .resizeAspectFill
             view.id = id
             deck.miniatures.add(view)
             if let result = deck.nearest(id, deck.position) {
@@ -611,19 +612,16 @@ struct Review: View {
                     } else {
                         VStack(spacing: 0) {
                             Color.clear.frame(height: pictureHeight).allowsHitTesting(false)
-                            HStack(spacing: 4) {
-                                sound.frame(width: 44, height: 44)
-                                cameraRow.frame(height: compact ? 42 : 62)
-                                actions.frame(width: 44, height: 44)
-                            }
-                            .buttonStyle(.plain).font(.title3)
-                            .padding(.horizontal, 8).padding(.top, compact ? 6 : 12)
-                            Spacer(minLength: 4)
-                            day.frame(height: 44)
-                            Spacer(minLength: 4)
-                            rail.frame(height: compact ? 144 : 182)
-                            Spacer(minLength: 2)
-                            transport.padding(.bottom, compact ? 4 : 14)
+                            let available = height - pictureHeight
+                            let row: CGFloat = compact ? 44 : 76
+                            let railHeight = min(246, max(140, available - row - 100 - (compact ? 24 : 64)))
+                            let space = max(4, (available - row - 100 - railHeight) / 5)
+                            cameraRow.frame(height: row)
+                                .padding(.horizontal, Iris.inset)
+                                .padding(.top, space)
+                            day.frame(height: 44).padding(.vertical, space)
+                            rail.frame(height: railHeight)
+                            transport.padding(.vertical, space)
                         }
                     }
                 }
@@ -736,7 +734,7 @@ struct Review: View {
                             let selected = camera.id == deck.camera
                             VStack(spacing: 4) {
                                 Color.black.overlay { Still(deck: deck, id: camera.id) }
-                                    .frame(height: 40)
+                                    .frame(height: proxy.size.height >= 60 ? 52 : 42)
                                     .clipShape(.rect(cornerRadius: Iris.radius))
                                     .overlay {
                                         RoundedRectangle(cornerRadius: Iris.radius)
@@ -747,7 +745,7 @@ struct Review: View {
                                         .lineLimit(1).foregroundStyle(.white)
                                 }
                             }
-                            .frame(width: min(78, max(66, (proxy.size.width - 16) / 3)))
+                            .frame(width: min(110, max(76, (proxy.size.width - 16) / 3)))
                         }.buttonStyle(.plain)
                             .accessibilityLabel(camera.title)
                             .accessibilityIdentifier("review.camera." + camera.id)
@@ -780,20 +778,22 @@ struct Review: View {
     }()
 
     private var day: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 0) {
             dayButton(-1)
-            Spacer(minLength: 0)
-            Button { calendar = true } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "calendar")
-                    Text(Self.shortDate.string(from: deck.date))
-                        .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                }.frame(height: 44)
-            }.accessibilityIdentifier("review.calendar")
-            Readout(deck: deck).frame(maxWidth: 174, maxHeight: 42)
-            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Button { calendar = true } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Image(systemName: "calendar")
+                        Text(Self.shortDate.string(from: deck.date))
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                    }.font(.headline).frame(height: 44).contentShape(.rect)
+                }.accessibilityIdentifier("review.calendar")
+                Readout(deck: deck).frame(maxWidth: 176, maxHeight: 42)
+            }
             dayButton(1).disabled(Calendar.current.isDateInToday(deck.date))
+            actions.font(.title3).frame(width: 44, height: 44)
         }.buttonStyle(.plain).foregroundStyle(.white)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     private func dayButton(_ distance: Int) -> some View {
@@ -903,8 +903,9 @@ struct Review: View {
                     .accessibilityIdentifier("review.export")
             }.padding(.horizontal, 16).frame(minHeight: 56)
         } else {
-            HStack {
+            HStack(spacing: 0) {
                 speed
+                if !landscape { sound }
                 Spacer(minLength: 0)
                 Button(L.previousEvent, systemImage: "backward.end.fill") {
                     if let event = deck.event(false) { deck.jumpEvent(event) }
@@ -1005,7 +1006,7 @@ private struct TransportButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            .frame(width: 56, height: 56)
+            .frame(width: primary ? 56 : 48, height: 56)
             .foregroundStyle(Color.white)
             .background(primary ? Color(white: 0.19) : .clear, in: .circle)
             .contentShape(.circle)
