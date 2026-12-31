@@ -1177,18 +1177,6 @@
         }
       }
     },
-    "jiris.files": {
-      "comment": "Timeline and export. Save to Files. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save to Files"
-          }
-        }
-      }
-    },
     "jiris.filters": {
       "comment": "Event list and clip. Filters. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2037,18 +2025,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Can’t save to Photos. Allow access in iPhone Settings."
-          }
-        }
-      }
-    },
-    "jiris.photos": {
-      "comment": "Timeline and export. Save to Photos. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save to Photos"
           }
         }
       }

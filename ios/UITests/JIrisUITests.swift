@@ -114,9 +114,7 @@ final class JIrisUITests: XCTestCase {
         point(0.62, 0.4).press(forDuration: 0.2, thenDragTo: point(0.54, 0.4))
         XCTAssertNotEqual(end.label, last)
         app.buttons["review.export"].tap()
-        let makeFile = app.buttons["review.makeFile"]
-        XCTAssertTrue(makeFile.waitForExistence(timeout: 4))
-        makeFile.tap()
-        XCTAssertTrue(app.buttons["review.files"].waitForExistence(timeout: 8))
+        let sheet = app.descendants(matching: .any)["review.share"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 12))
     }
 }

@@ -137,7 +137,6 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.exportsFull` | Export alert | Exports reached their storage budget. Delete old exports before trying again | 90 | — |
 | `jiris.failed` | API status or error | Couldn’t complete this request | 64 | — |
 | `jiris.featured` | Live wall and camera | Featured | 30 | — |
-| `jiris.files` | Timeline and export | Save to Files | 30 | — |
 | `jiris.filters` | Event list and clip | Filters | 30 | — |
 | `jiris.forbidden` | API status or error | You don’t have access | 64 | — |
 | `jiris.fri` | Profile weekday button | Fri | 5 | — |
@@ -212,7 +211,6 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.pause` | Timeline and export | Pause | 30 | — |
 | `jiris.person` | Event label and filters | Person | 30 | — |
 | `jiris.photoAccess` | Error alert | Allow adding to Photos in Settings | 64 | — |
-| `jiris.photos` | Timeline and export | Save to Photos | 30 | — |
 | `jiris.picture` | Rules, detection and profiles | Picture | 30 | — |
 | `jiris.pinError` | Error alert | Could not verify this recorder | 64 | — |
 | `jiris.pip` | Live wall and camera | Picture in picture | 30 | — |

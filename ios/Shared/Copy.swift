@@ -98,7 +98,6 @@ enum L {
     static var export: String { String(localized: "jiris.export") }
     static var failed: String { String(localized: "jiris.failed") }
     static var featured: String { String(localized: "jiris.featured") }
-    static var files: String { String(localized: "jiris.files") }
     static var filters: String { String(localized: "jiris.filters") }
     static var forbidden: String { String(localized: "jiris.forbidden") }
     static var fri: String { String(localized: "jiris.fri") }
@@ -170,7 +169,6 @@ enum L {
     static var pause: String { String(localized: "jiris.pause") }
     static var person: String { String(localized: "jiris.person") }
     static var photoAccess: String { String(localized: "jiris.photoAccess") }
-    static var photos: String { String(localized: "jiris.photos") }
     static var picture: String { String(localized: "jiris.picture") }
     static var pinError: String { String(localized: "jiris.pinError") }
     static var pip: String { String(localized: "jiris.pip") }

@@ -546,14 +546,16 @@ struct Review: View {
     @Environment(\.verticalSizeClass) private var vertical
     @State private var deck = ReviewDeck()
     @State private var calendar = false
-    @State private var exporting = false
+    @State private var exportRequest: ExportInput?
+    @State private var clip: SharedClip?
+    @State private var progress: Double?
     @State private var hidden = false
     @State private var wide = false
     @State private var panY: CGFloat = 0
     @GestureState private var dragY: CGFloat = 0
     private var landscape: Bool { vertical == .compact || wide }
     private var ids: [String] { store.cameras.map(\.id) }
-    private var active: Bool { phase == .active && store.tab == 2 && !exporting && !calendar }
+    private var active: Bool { phase == .active && store.tab == 2 && clip == nil && !calendar }
     private struct Session: Equatable {
         let api: API
         let active: Bool
@@ -666,11 +668,14 @@ struct Review: View {
                     calendar = false
                 }.presentationDetents([.height(440), .large]).presentationDragIndicator(.visible)
             }
-            .sheet(isPresented: $exporting) {
-                if let range = deck.selection {
-                    ExportView(camera: deck.camera, span: range).modifier(Feedback())
+            .task(id: exportRequest != nil) {
+                guard let request = exportRequest else { return }
+                defer { exportRequest = nil; progress = nil }
+                await store.perform {
+                    clip = try await SharedClip.prepare(request, api: store.api) { progress = $0 }
                 }
             }
+            .sheet(item: $clip) { ClipShare(clip: $0) }
         }
     }
 
@@ -893,8 +898,15 @@ struct Review: View {
                         }
                 }
                 Spacer(minLength: 0)
-                Button(L.export) { exporting = true }.buttonStyle(.plain).font(.headline).foregroundStyle(.white)
+                if exportRequest != nil {
+                    ExportProgress(value: progress)
+                } else {
+                    Button(L.export) {
+                        exportRequest = ExportInput(cameraId: deck.camera, from: range.from, to: range.to)
+                    }
+                    .buttonStyle(.plain).font(.headline).foregroundStyle(.white)
                     .accessibilityIdentifier("review.export")
+                }
             }.padding(.horizontal, 16).frame(minHeight: 56)
         } else {
             HStack(spacing: 0) {
@@ -1012,78 +1024,88 @@ private struct TransportButton: ButtonStyle {
     }
 }
 
-struct ExportView: View {
-    @Environment(Store.self) var store
-    @Environment(\.dismiss) var dismiss
-    let camera: String
-    private let start: Date
-    private let end: Date
-    @State private var file: URL?
-    @State private var busy = false
-    @State private var progress = 0.0
-    @State private var showPicker = false
-    @State private var job: Task<Void, Never>?
-    init(camera: String, span: Span) {
-        self.camera = camera
-        start = span.from
-        end = span.to
-    }
-    var body: some View {
-        NavigationStack {
-            List {
-                if let file {
-                    Button(L.photos, systemImage: "photo") {
-                        Task {
-                            await store.perform {
-                                try await Photos.save(file: file)
-                                store.notice = L.saved
-                            }
-                        }
-                    }
-                    Button(L.files, systemImage: "folder") { showPicker = true }
-                        .accessibilityIdentifier("review.files")
-                        .sheet(isPresented: $showPicker) { FilesPicker(file: file) }
-                } else {
-                    LabeledContent(L.start, value: start.formatted(date: .abbreviated, time: .standard))
-                    LabeledContent(L.end, value: end.formatted(date: .abbreviated, time: .standard))
-                    if busy { ProgressView(value: progress) }
-                    Button(L.export) { job = Task { await makeFile() } }.disabled(start >= end || busy)
-                        .accessibilityIdentifier("review.makeFile")
-                }
-            }.recorderList().navigationTitle(L.export).toolbar { Button(L.done) { dismiss() } }
-        }.onDisappear {
-            job?.cancel()
-            if let file { try? FileManager.default.removeItem(at: file) }
-        }
-    }
-    func makeFile() async {
-        busy = true
-        defer { busy = false }
-        await store.perform {
-            let request = ExportInput(cameraId: camera, from: start, to: end)
-            #if JIRIS_METRICS && targetEnvironment(simulator)
-                Diagnostics.mark("export request")
-            #endif
+/// Keep the file alive through the activity controller's dismissal, even if the
+/// original selection changed while it was being prepared.
+private final class SharedClip: Identifiable, Sendable {
+    let file: URL
+    init(_ file: URL) { self.file = file }
+    deinit { try? FileManager.default.removeItem(at: file) }
 
-            var export = try await store.api.send(Route<Export>("exports", "POST", request))
-            while export.state == "working" {
-                progress = export.progress ?? 0
-                try await Task.sleep(for: .seconds(1))
-                export = try await store.api.send(Route<Export>("exports/\(export.id)"))
-            }
-            guard export.state == "ready" else { throw APIError(export.problem ?? "failed") }
-            file = try await store.api.export(export.id)
-            #if JIRIS_METRICS && targetEnvironment(simulator)
-                Diagnostics.mark("export ready")
-            #endif
-
+    @MainActor static func prepare(
+        _ request: ExportInput, api: API, progress: (Double?) -> Void
+    ) async throws -> SharedClip {
+        guard request.from < request.to else { throw APIError("no_recording") }
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.mark("export request")
+        #endif
+        var export = try await api.send(Route<Export>("exports", "POST", request))
+        while export.state == "working" {
+            progress(export.progress)
+            try await Task.sleep(for: .seconds(1))
+            export = try await api.send(Route<Export>("exports/\(export.id)"))
         }
+        guard export.state == "ready" else { throw APIError(export.problem ?? "failed") }
+        progress(nil)
+        let clip = SharedClip(try await api.export(export.id))
+        try Task.checkCancellation()
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.mark("export ready")
+        #endif
+        return clip
     }
 }
-struct FilesPicker: UIViewControllerRepresentable {
-    let file: URL
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        UIDocumentPickerViewController(forExporting: [file], asCopy: true)
+
+private struct ClipShare: UIViewControllerRepresentable {
+    let clip: SharedClip
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [clip.file], applicationActivities: nil)
+        controller.view.accessibilityIdentifier = "review.share"
+        controller.completionWithItemsHandler = { [clip] _, _, _, _ in
+            withExtendedLifetime(clip) { dismiss() }
+        }
+        return controller
     }
-    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private struct ExportProgress: View {
+    let value: Double?
+    var body: some View {
+        Group {
+            if let value { ProgressView(value: value).frame(width: 76) }
+            else { ProgressView() }
+        }
+        .accessibilityLabel(L.export)
+        .accessibilityIdentifier("review.progress")
+    }
+}
+
+/// The event viewer presents this sheet with an already determined clip.
+struct ExportView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let camera: String
+    let span: Span
+    @State private var clip: SharedClip?
+    @State private var progress: Double?
+    var body: some View {
+        Group {
+            if let clip { ClipShare(clip: clip) }
+            else { ExportProgress(value: progress) }
+        }
+        .task {
+            guard clip == nil else { return }
+            do {
+                let request = ExportInput(cameraId: camera, from: span.from, to: span.to)
+                clip = try await SharedClip.prepare(request, api: store.api) { progress = $0 }
+            } catch {
+                guard !Task.isCancelled else { return }
+                dismiss()
+                store.explain(error)
+            }
+        }
+    }
 }
