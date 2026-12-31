@@ -35,7 +35,8 @@ camera_password=${camera_login#*:}
 # A person, from the COCO pictures (CC BY). It is not in this repo.
 picture=http://images.cocodataset.org/val2017/000000374369.jpg
 picture_sha256=96c613c64bc275eabd73b24f2ffccc4b022c85df8c9384054d54d3af4e7f11a5
-api=http://127.0.0.1:$api_port/api/v1
+# The certificate is the recorder's own. A phone knows its fingerprint, and check_pc compares it.
+api=https://127.0.0.1:$api_port/api/v1
 version=$(sed -n 's/^version=//p' "$root/VERSION")
 next() { echo "${version%.*}.$((${version##*.} + $1))"; } # the version after this one, and so on
 say() { printf '%3d:%02d  %s\n' $((SECONDS / 60)) $((SECONDS % 60)) "$*"; }
@@ -64,7 +65,7 @@ start_vm() { # <disk> [<qemu option>...]
     -drive if=pflash,format=raw,file="$work/vars.fd" \
     -drive if=none,id=disk,format=qcow2,discard=unmap,file="$disk" \
     -device nvme,drive=disk,serial=jiristest,bootindex=1 \
-    -netdev user,id=lan,hostfwd=tcp:127.0.0.1:"$ssh_port"-:22,hostfwd=tcp:127.0.0.1:"$api_port"-:8480 \
+    -netdev user,id=lan,hostfwd=tcp:127.0.0.1:"$ssh_port"-:22,hostfwd=tcp:127.0.0.1:"$api_port"-:8481 \
     -device virtio-net-pci,netdev=lan \
     -serial file:"$work/serial.log" -monitor unix:"$work/monitor",server=on,wait=off "$@" &
   vm=$!
@@ -97,7 +98,7 @@ power_cut() {
   wait $vm 2>/dev/null || true
   vm=
 }
-health() { curl -fsS -m 5 "$api/health" 2>/dev/null; }
+health() { curl -kfsS -m 5 "$api/health" 2>/dev/null; }
 wait_healthy() { # <version> <seconds>
   local deadline=$((SECONDS + $2)) now=''
   until now=$(health) && [[ $(jq -r '"\(.ok) \(.version)"' <<<"$now") == "true $1" ]]; do
@@ -127,6 +128,20 @@ from datetime import datetime
 parts = sorted((datetime.fromisoformat(r["from"]), datetime.fromisoformat(r["to"])) for t in json.load(sys.stdin) for r in t["recorded"])
 gaps = [(b[0] - a[1]).total_seconds() for a, b in zip(parts, parts[1:])]
 print(f"{sum((b - a).total_seconds() for a, b in parts):.0f} s recorded, the longest gap has {max(gaps, default=0):.1f} s")'
+}
+
+export_video() { # <times as fast>: the last 20 seconds as a file
+  local id file=$work/export-$1.mp4 deadline=$((SECONDS + 60)) state=working
+  id=$(jq -n --argjson fast "$1" '{camera_id: "door", timelapse: $fast, from: (now - 25 | todate), to: (now - 5 | todate)}' |
+    ask -d @- "$api/exports" | jq -r .id)
+  while [[ $state == working ]] && ((SECONDS < deadline)); do
+    sleep 1
+    state=$(ask "$api/exports/$id" | jq -r .state)
+  done
+  [[ $state == ready ]] || fail "the export with $1x is $state: $(ask "$api/exports/$id" | jq -c .)"
+  ask -o "$file" "$api/exports/$id/file"
+  say "export with $1x: $(ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of csv=p=0 "$file" | paste -sd' ')"
+  ffmpeg -v error -i "$file" -f null - || fail "the export with $1x does not play"
 }
 
 # Makes another release from one: new number, one new system file, and with "broken" a recorder, with
@@ -338,12 +353,16 @@ check_pc() {
   echo "== pairing"
   local code token
   code=$(sed 's/.*code=//' "$work/jiris.pairing-link")
-  [[ $(curl -sS -o /dev/null -w '%{http_code}' -d '{"code":"AAAA-AAAA-AAAA-AAAA","device_name":"x"}' "$api/pair") == 401 ]] || fail "a wrong code works"
-  token=$(curl -fsS -d "{\"code\":\"$code\",\"device_name\":\"test phone\"}" "$api/pair" | tee "$work/pair.json" | jq -r .token)
+  [[ $(curl -ksS -o /dev/null -w '%{http_code}' -d '{"code":"AAAA-AAAA-AAAA-AAAA","device_name":"x"}' "$api/pair") == 401 ]] || fail "a wrong code works"
+  token=$(curl -kfsS -d "{\"code\":\"$code\",\"device_name\":\"test phone\"}" "$api/pair" | tee "$work/pair.json" | jq -r .token)
   jq -c '.token = "..."' "$work/pair.json"
   [[ $token == jiris_* ]] || fail "the code of the stick does not work"
-  [[ $(curl -sS -o /dev/null -w '%{http_code}' -d "{\"code\":\"$code\",\"device_name\":\"x\"}" "$api/pair") == 401 ]] || fail "the code works twice"
-  ask() { curl -fsS -H "Authorization: Bearer $token" "$@"; }
+  used_code() { [[ $(curl -ksS -o /dev/null -w '%{http_code}' -d "{\"code\":\"$1\",\"device_name\":\"x\"}" "$api/pair") == 401 ]]; }
+  used_code "$code" || fail "the code works twice"
+  ask() { curl -kfsS -H "Authorization: Bearer $token" "$@"; }
+  [[ $(ask "$api/local" | jq -r .fingerprint) == "$(openssl s_client -connect "127.0.0.1:$api_port" </dev/null 2>/dev/null | openssl x509 -outform DER | sha256sum | cut -d' ' -f1)" ]] ||
+    fail "the recorder says another fingerprint than its certificate has"
+  [[ $(box 'curl -sS "http://$(hostname -I | cut -d" " -f1):8480/api/v1/health"' | jq -r .code) == use_https ]] || fail "somebody on the network can read along"
   ask "$api/settings" | jq -c '{name, timezone, remote}' | tee "$work/settings.json"
   [[ $(jq -r '.name + " " + .timezone' "$work/settings.json") == "Test Box America/Los_Angeles" ]] || fail "the first settings are wrong"
   [[ $(box 'timedatectl show -p Timezone --value') == America/Los_Angeles ]] || fail "the PC has another time zone"
@@ -354,7 +373,8 @@ check_pc() {
 
   echo "== the command jiris"
   box 'readlink -f /usr/local/bin/jiris; sudo jiris getHealth && sudo jiris getSystem' || fail "sudo jiris does not work"
-  box 'jiris getSystem' 2>&1 | tee "$work/no-sudo" | grep -q "use sudo" || fail "everybody can use the API without a token: $(<"$work/no-sudo")"
+  ! box 'jiris getSystem' >"$work/no-sudo" 2>&1 || fail "everybody can use the API without a token"
+  grep "use sudo" "$work/no-sudo" || fail "jiris without sudo says: $(<"$work/no-sudo")"
   box 'sudo -u jiris cat /var/lib/jiris/update.json >/dev/null && sudo jiris getUpdate; for p in ffmpeg nice tailscale; do sudo -u jiris sh -c "command -v $p"; done
     ls /usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so' || fail "the recorder misses something"
 
@@ -369,6 +389,16 @@ check_pc() {
   box 'sudo jiris listEvents label=person' | jq -c '.events[] | {label, score, box, started_at, has_recording}' | head -n 1
   local first=$(($(date +%s) - 60))
   say "$(recorded $first)"
+
+  echo "== pictures and exports, with the limits of jirisd.service"
+  ask -o "$work/live.jpg" "$api/cameras/door/snapshot"
+  ask -o "$work/past.jpg" "$api/cameras/door/snapshot?at=$(date -u -d '15 seconds ago' +%Y-%m-%dT%H:%M:%SZ)"
+  file "$work/live.jpg" "$work/past.jpg" | sed 's|.*/||'
+  [[ $(file -b --mime-type "$work/live.jpg" "$work/past.jpg" | sort -u) == image/jpeg ]] || fail "there is no picture"
+  export_video 1
+  export_video 10
+  # What a unit may not do shows here, also when ffmpeg goes on without it.
+  box 'sudo journalctl -b -u jirisd -o cat --no-pager | grep -i "not permitted\|permission denied\|not supported" | sort | uniq -c' || true
   box 'sudo systemctl show -p MemoryCurrent,CPUUsageNSec jirisd jiris-detect | paste -sd" "; uptime'
 
   echo "== the tunnel is off until the owner turns it on"
@@ -393,6 +423,8 @@ check_pc() {
   tunnel
 
   echo "== power cut"
+  # What the recorder said yes to has to be there afterwards.
+  ask -X PATCH -d '{"name": "Changed Box"}' "$api/settings" >/dev/null
   power_cut
   say "the power is off"
   start_vm "$work/check.qcow2"
@@ -400,6 +432,9 @@ check_pc() {
   box 'findmnt -no TARGET,SOURCE /srv/jiris/recordings; journalctl -b -k -o cat --no-pager | grep -i "XFS.*recovery" || true
     timeout 120 systemctl is-system-running --wait || true'
   ask "$api/me" >/dev/null || fail "the phone has to pair again after a power cut"
+  [[ $(ask "$api/settings" | jq -r .name) == "Changed Box" ]] || fail "the change from right before the power cut is lost"
+  used_code "$code" || fail "the code works again after a power cut"
+  say "the change from right before the power cut is there"
   sleep 15
   say "with the power cut: $(recorded $first)"
   bad=$(box 'systemctl --failed --no-legend --plain' | awk '{ print $1 }' | grep -vx jiris-update.service || true)
