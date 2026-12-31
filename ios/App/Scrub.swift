@@ -590,7 +590,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
 /// blocks. Crossing into the next block must not evict the day under the finger.
 @MainActor final class ScrubPreviews {
     private struct Page: Hashable {
-        enum Kind { case start, window, day }
+        enum Kind { case start, coarse, window, day }
         let camera: String
         let kind: Kind
     }
@@ -661,7 +661,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
 
     func nearest(_ camera: String, _ time: Date) -> (image: CGImage, time: Date)? {
         var best: Sample?
-        for kind in [Page.Kind.start, .window, .day] {
+        for kind in [Page.Kind.start, .coarse, .window, .day] {
             guard let list = pages[Page(camera: camera, kind: kind)], !list.isEmpty else { continue }
             var low = 0
             var high = list.count
@@ -704,10 +704,12 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
                 let batch = await Self.fetch(api, camera: camera, from: from, to: to, step: step, pixels: pixels)
                 guard let self, !Task.isCancelled else { return }
                 self.tasks[key] = nil
-                if self.first && kind == .start { self.first = false }
+                if self.first && primary && (kind == .start || kind == .coarse) { self.first = false }
                 guard !batch.isEmpty else { return }
                 #if JIRIS_METRICS && targetEnvironment(simulator)
-                    if self.pages.isEmpty { Diagnostics.mark("first scrub previews") }
+                    if primary && !self.pages.keys.contains(where: { $0.camera == camera }) {
+                        Diagnostics.mark("first scrub previews")
+                    }
                 #endif
                 self.pages[key] = batch
                 self.revision &+= 1
@@ -716,7 +718,15 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         if pages[Page(camera: camera, kind: .start)] == nil {
             load(.start, center: time, span: primary ? 20 : 8, step: 2)
         }
-        if first { return }
+        if first {
+            // Start a low-density pass before the first touch. During a cold drag
+            // the initial few seconds alone cannot cover the width of the rail.
+            if primary {
+                let step = min(3600, max(2, Int(ceil(window / 22))))
+                load(.coarse, center: time, span: 2 * window, step: step)
+            }
+            return
+        }
         let limit = primary ? 92.0 : 38.0
         let step = max(2, Int(ceil(window / limit)))
         load(.window, center: time.addingTimeInterval(direction * window * 0.15), span: 1.4 * window, step: step)
