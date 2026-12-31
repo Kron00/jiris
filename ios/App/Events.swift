@@ -135,6 +135,8 @@ struct EventView: View {
     @Environment(\.dismiss) var dismiss
     @State var event: Event
     @State private var export = false
+    @State private var draft: String?
+    @State private var confirmDelete = false
     var range: Span {
         Span(from: event.startedAt.addingTimeInterval(-3), to: event.endedAt?.addingTimeInterval(3) ?? .now)
     }
@@ -152,19 +154,48 @@ struct EventView: View {
                         Text(event.startedAt, format: .dateTime.day().month().year().hour().minute().second())
                             .foregroundStyle(.secondary)
                         if let zones = event.zones { Text(zones.joined(separator: ", ")) }
-                        if let note = event.note { Text(note) }
-                        if store.controls {
+                        TextField(
+                            L.eventNote,
+                            text: Binding(
+                                get: { draft ?? event.note ?? "" }, set: { draft = $0 }
+                            ), axis: .vertical
+                        )
+                        .lineLimit(1...6).textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("event.note")
+                        if let draft, draft != (event.note ?? "") {
+                            Button(L.save) { edit(EventEdit(note: draft)) }
+                                .disabled(draft.unicodeScalars.count > 1000)
+                                .accessibilityIdentifier("event.save")
+                        }
+                        Group {
                             Button(
                                 event.starred == true ? L.unstar : L.star,
                                 systemImage: event.starred == true ? "star.fill" : "star"
-                            ) { edit(EventEdit(starred: event.starred != true)) }
+                            ) { edit(EventEdit(starred: event.starred != true)) }.accessibilityIdentifier(
+                                "event.star")
                             Button(
                                 event.reviewed == true ? L.markNew : L.markReviewed,
                                 systemImage: event.reviewed == true ? "checkmark.circle.fill" : "checkmark.circle"
-                            ) { edit(EventEdit(reviewed: event.reviewed != true)) }
+                            ) { edit(EventEdit(reviewed: event.reviewed != true)) }.accessibilityIdentifier(
+                                "event.review")
                         }
                         if event.hasRecording != false {
                             Button(L.export, systemImage: "square.and.arrow.up") { export = true }
+                        }
+                        if store.controls {
+                            Button(L.deleteEvent, role: .destructive) { confirmDelete = true }
+                                .accessibilityIdentifier("event.delete")
+                                .confirmationDialog(L.deleteEvent, isPresented: $confirmDelete) {
+                                    Button(L.deleteEvent, role: .destructive) {
+                                        Task {
+                                            await store.perform {
+                                                _ = try await store.api.send(.delete("events/\(event.id)"))
+                                                dismiss()
+                                                store.revision += 1
+                                            }
+                                        }
+                                    }
+                                }
                         }
                     }.padding(.horizontal).buttonStyle(.bordered)
                 }
@@ -181,6 +212,7 @@ struct EventView: View {
         Task {
             await store.perform {
                 event = try await store.api.send(Route<Event>("events/\(event.id)", "PATCH", patch))
+                if patch.note == draft { draft = nil }
                 store.revision += 1
             }
         }

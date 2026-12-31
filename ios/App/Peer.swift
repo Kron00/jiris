@@ -17,7 +17,6 @@ final class FrameCounter: NSObject, RTCVideoRenderer, Sendable {
     private let api: API
     private var peer: RTCPeerConnection?
     private var location: URL?
-    private var microphone: RTCAudioTrack?
     private(set) var receivesAudio = false
     private var speaker: RTCAudioTrack?
     private var track: RTCVideoTrack?
@@ -31,15 +30,7 @@ final class FrameCounter: NSObject, RTCVideoRenderer, Sendable {
         self.api = api
     }
     func mute(_ muted: Bool) { speaker?.isEnabled = !muted }
-    func talk(_ enabled: Bool) async -> Bool {
-        guard let microphone else { return false }
-        if enabled {
-            guard await AVAudioApplication.requestRecordPermission(), peer != nil else { return false }
-        }
-        microphone.isEnabled = enabled
-        return enabled
-    }
-    func start(_ url: URL, audio: Bool, talk: Bool, muted: Bool) async throws {
+    func start(_ url: URL, audio: Bool, muted: Bool) async throws {
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
@@ -49,12 +40,7 @@ final class FrameCounter: NSObject, RTCVideoRenderer, Sendable {
         let receive = RTCRtpTransceiverInit()
         receive.direction = .recvOnly
         _ = connection.addTransceiver(of: .video, init: receive)
-        if talk {
-            let input = Self.factory.audioTrack(withTrackId: "talk")
-            input.isEnabled = false
-            microphone = input
-            _ = connection.addTransceiver(with: input, init: RTCRtpTransceiverInit())
-        } else if audio {
+        if audio {
             _ = connection.addTransceiver(of: .audio, init: receive)
         }
         let offer = try await connection.offer(for: constraints)
@@ -100,7 +86,6 @@ final class FrameCounter: NSObject, RTCVideoRenderer, Sendable {
         return false
     }
     func stop() {
-        microphone?.isEnabled = false
         track?.remove(view)
         track?.remove(frames)
         peer?.close()

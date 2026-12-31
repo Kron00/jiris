@@ -151,8 +151,8 @@ import UserNotifications
         // Apply role changes immediately. On first launch retain the still
         // until both responses are available, avoiding an empty wall.
         if user != nil { user = me }
+        if !me.role.controls { profiles = [] }
         if !me.role.manages {
-            profiles = []
             if tab == 3 { tab = 0 }
         }
         let list = try await camerasRequest
@@ -162,12 +162,12 @@ import UserNotifications
         initialStill = nil
         offline = false
         revision += 1
-        if me.role.manages {
+        if me.role.controls {
             let modes: [Profile]
             do { modes = try await client.send(Route<[Profile]>("profiles")) } catch let error as APIError
                 where error.status == 404
             { modes = [] }
-            if client == api, admin { profiles = modes }
+            if client == api, controls { profiles = modes }
         }
     }
     var notificationsEnabled = UserDefaults.standard.bool(forKey: "notifications")

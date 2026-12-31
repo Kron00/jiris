@@ -352,7 +352,7 @@ struct ExportView: View {
                 try await Task.sleep(for: .seconds(1))
                 export = try await store.api.send(Route<Export>("exports/\(export.id)"))
             }
-            guard export.state == "ready" else { throw APIError("export") }
+            guard export.state == "ready" else { throw APIError(export.problem ?? "failed") }
             file = try await store.api.export(export.id)
         }
     }

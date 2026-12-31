@@ -66,10 +66,8 @@ struct Camera: Decodable, Identifiable {
         let width, height: Int?
     }
     struct Ability: Decodable {
-        let ptz, talk, audio: Bool?
-        let presets: [Preset]?
+        let audio: Bool?
     }
-    struct Preset: Decodable, Identifiable { let id, name: String }
     let id: String
     let name: String?
     let status: Status
@@ -141,12 +139,6 @@ struct Probe: Decodable {
     let onvifUrl, model: String?
     let streams: [Stream]?
 }
-struct PTZ: Encodable {
-    var action = "move"
-    var pan, tilt, zoom: Double?
-    var ms = 350
-    var presetId: String?
-}
 struct Event: Decodable, Identifiable {
     let id, cameraId, label: String
     let startedAt: Date
@@ -195,7 +187,9 @@ struct Export: Decodable, Identifiable {
     let id, state: String
     let progress: Double?
     let cameraId: String?
-    let from: Date?
+    let from, createdAt: Date?
+    let timelapse: Int?
+    let userId, problem: String?
 }
 struct Detector: Decodable, Identifiable {
     let id, kind, name, state: String
@@ -205,7 +199,6 @@ struct Detector: Decodable, Identifiable {
 struct Hardware: Codable {
     var order: [String]
     var model: String?
-    var plates: Bool?
 }
 struct Schedule: Codable {
     var days: [String]
@@ -232,7 +225,7 @@ struct Rule: Decodable, Identifiable {
 struct Delivery: Codable {
     var kind: String
     var userIds, to: [String]?
-    var url, method, topic, cameraId, presetId: String?
+    var url, method, topic: String?
     var picture: Bool?
 }
 struct RuleInput: Encodable {
@@ -250,7 +243,7 @@ struct Outcome: Decodable {
 }
 struct SystemInfo: Decodable {
     struct Disk: Decodable {
-        let path, health: String
+        let path: String
         let totalGb, usedGb: Double
     }
     struct Problem: Decodable {

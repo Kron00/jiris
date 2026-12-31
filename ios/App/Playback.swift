@@ -41,7 +41,6 @@ struct Watchdog {
             peer?.mute(muted)
         }
     }
-    var talking = false
     var pip: AVPictureInPictureController?
     private(set) var hasItem = false
     private var generation = UUID()
@@ -51,7 +50,7 @@ struct Watchdog {
     func startTile(api: API, camera: Camera) {
         guard wallTask == nil else { return }
         wallTask = Task {
-            await live(api: api, camera: camera, main: false, preferHLS: false, talk: false)
+            await live(api: api, camera: camera, main: false, preferHLS: false)
         }
     }
     func stopTile() {
@@ -66,7 +65,6 @@ struct Watchdog {
         state = .offline
         peer?.stop()
         peer = nil
-        talking = false
         pip?.stopPictureInPicture()
         pip = nil
         if hasItem {
@@ -75,7 +73,7 @@ struct Watchdog {
             hasItem = false
         }
     }
-    func live(api: API, camera: Camera, main: Bool, preferHLS: Bool, talk: Bool) async {
+    func live(api: API, camera: Camera, main: Bool, preferHLS: Bool) async {
         stop()
         guard camera.status.state == "online" else { return }
         state = .connecting
@@ -87,9 +85,8 @@ struct Watchdog {
             peer = rtc
             do {
                 try await rtc.start(
-                    api.url(path + "whep", query), audio: main && camera.can?.audio != false, talk: talk,
+                    api.url(path + "whep", query), audio: main && camera.can?.audio != false,
                     muted: muted)
-                if talk { talking = await rtc.talk(true) }
                 var monitor = Watchdog(whep: true, now: CACurrentMediaTime())
                 while !Task.isCancelled && generation == ticket {
                     if !muted && !rtc.receivesAudio { break }
@@ -104,7 +101,6 @@ struct Watchdog {
             guard ticket == generation, !Task.isCancelled else { return }
             if state == .live { state = .stale }
             peer = nil
-            talking = false
         }
         while !Task.isCancelled && ticket == generation {
             do {

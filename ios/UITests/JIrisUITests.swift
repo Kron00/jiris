@@ -34,7 +34,13 @@ final class JIrisUITests: XCTestCase {
         let app = login("viewer")
         XCTAssertEqual(app.tabBars.buttons.count, 3)
         selectTab(1, in: app)
-        XCTAssertTrue(app.buttons["event.0"].waitForExistence(timeout: 8))
+        let event = app.buttons["event.0"]
+        XCTAssertTrue(event.waitForExistence(timeout: 8))
+        event.tap()
+        XCTAssertTrue(app.buttons["event.star"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["event.review"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["event.note"].exists)
+        XCTAssertFalse(app.buttons["event.delete"].exists)
     }
 
     @MainActor

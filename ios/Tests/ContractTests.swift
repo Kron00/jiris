@@ -90,3 +90,27 @@ import Testing
     #expect(!Peer.hasIncomingAudio("m=audio 9 RTP\na=recvonly"))
     #expect(Peer.hasIncomingAudio("m=audio 9 RTP\r\na=sendonly"))
 }
+
+@Test func notificationsAreBoundToOneEventAndKnownCopy() throws {
+    let server = try #require(URL(string: "https://jiris.example.com"))
+    let path = "/api/v1/events/one/thumbnail?access_token=watch"
+    #expect(PushInfo.thumbnail(path, event: "one", server: server)?.host == server.host)
+    #expect(PushInfo.thumbnail(path, event: "two", server: server) == nil)
+    #expect(PushInfo.thumbnail("https://other.example.com" + path, event: "one", server: server) == nil)
+    #expect(PushInfo.known("push.motion.body", title: "push.motion.title"))
+    #expect(PushInfo.known("push.disk.body", title: "push.disk.title"))
+    #expect(!PushInfo.known("push.new.body", title: "push.new.title"))
+}
+
+@Test func latestRecorderPayloads() throws {
+    let health = Data(
+        #"{"disks":[{"path":"/video","total_gb":400,"used_gb":120}],"problems":[{"code":"no_detector"}]}"#.utf8)
+    let system = try API.decoder.decode(SystemInfo.self, from: health)
+    #expect(system.disks?.first?.usedGb == 120)
+    #expect(system.problems?.first?.code == "no_detector")
+    let failed = Data(
+        #"{"id":"test","state":"failed","user_id":"viewer","timelapse":2,"created_at":"2026-03-22T12:00:00Z","problem":"no_recording"}"#
+            .utf8)
+    let job = try API.decoder.decode(Export.self, from: failed)
+    #expect(job.problem == "no_recording" && job.userId == "viewer" && job.timelapse == 2)
+}

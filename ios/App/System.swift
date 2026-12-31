@@ -26,7 +26,7 @@ struct Health: View {
                 Section(L.disks) {
                     ForEach(system.disks ?? [], id: \.path) { disk in
                         VStack(alignment: .leading) {
-                            LabeledContent(disk.path, value: L.term(disk.health))
+                            Text(disk.path)
                             ProgressView(
                                 value: min(disk.usedGb, max(1, disk.totalGb)), total: max(1, disk.totalGb)
                             ).accessibilityLabel(L.used)
@@ -35,8 +35,13 @@ struct Health: View {
                         }
                     }
                 }
-                ForEach(system.problems ?? [], id: \.code) { problem in
-                    Label(L.failure(APIError(problem.code)), systemImage: "exclamationmark.triangle")
+                ForEach(Array((system.problems ?? []).enumerated()), id: \.offset) { _, problem in
+                    VStack(alignment: .leading) {
+                        Label(L.failure(APIError(problem.code)), systemImage: "exclamationmark.triangle")
+                        if let camera = problem.cameraId.flatMap(store.camera) {
+                            Text(camera.title).foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
         }.navigationTitle(L.health).task(id: store.revision) { await load() }.refreshable { await load() }

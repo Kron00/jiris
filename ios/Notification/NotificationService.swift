@@ -16,11 +16,18 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             handler(request.content)
             return
         }
+        if let aps = content.userInfo["aps"] as? [String: Any],
+            let alert = aps["alert"] as? [String: Any],
+            let key = alert["loc-key"] as? String,
+            !PushInfo.known(key, title: alert["title-loc-key"] as? String)
+        {
+            content.title = L.activity
+            content.body = L.alertFallback
+        }
         pending.withLock { $0 = Pending(content: content, send: handler) }
         guard let id = content.userInfo["event_id"] as? String, id.isIdentifier,
             let path = content.userInfo["picture"] as? String, let session = Vault.read(),
-            let url = URL(string: path, relativeTo: session.server)?.absoluteURL,
-            url.sameOrigin(session.server), url.path == "/api/v1/events/\(id)/picture"
+            let url = PushInfo.thumbnail(path, event: id, server: session.server)
         else {
             finish()
             return

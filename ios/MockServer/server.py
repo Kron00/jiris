@@ -28,7 +28,7 @@ cameras = [
          main=dict(url='rtsp://camera.example.com/main'),
          sub=dict(url='rtsp://camera.example.com/sub'),
          status=dict(state='online' if i != 4 else 'offline', recording=i != 4, width=640, height=360),
-         can=dict(ptz=i == 0, talk=i == 0, audio=True, presets=[dict(id='gate', name='Gate')]),
+         can=dict(audio=True),
          zones=[dict(name='Path', area=[[.2, .9], [.4, .7], [.6, .7], [.8, .9]])],
          motion=dict(enabled=True, sensitivity=55, masks=[]))
     for i, name in enumerate(names)]
@@ -43,7 +43,7 @@ state = {
                dict(id='agent', name='Automation', role='operator', last_used_at=iso(-420))],
     'detectors': [dict(id='1', kind='coral_usb', name='Coral USB', state='active'),
                   dict(id='2', kind='cpu', name='CPU', state='ready')],
-    'detection': dict(order=['coral_usb', 'cpu'], model='Example', plates=False),
+    'detection': dict(order=['coral_usb', 'cpu'], model='Example'),
     'profiles': [dict(id=str(i), name=name, active=i == 0) for i, name in enumerate(['Home', 'Away', 'Night'])],
     'alert-rules': [dict(id='0', name='Garden activity', enabled=True, labels=['cat', 'dog'],
                          actions=[dict(kind='push', picture=True)])],
@@ -51,7 +51,7 @@ state = {
                      updates=dict(mode='automatic', from_hour=3, to_hour=5),
                      remote=dict(enabled=False, address='', stun=''), email=None, mqtt=None),
     'system': dict(name='Cedar', version='0.1.0', cpu_percent=12, memory_percent=24, temperature=42,
-                   days_of_recording=18.5, disks=[dict(path='/video', total_gb=4000, used_gb=2140, health='good')]),
+                   days_of_recording=18.5, disks=[dict(path='/video', total_gb=4000, used_gb=2140)]),
     'update': dict(version='0.1.0', newest='0.1.1', notes='Example release', state='idle', can_roll_back=True),
     'changes': [dict(id='0', by='Automation', by_agent=True, operation='updateCamera', target_id='0',
                      at=iso(-840), can_undo=True), dict(id='1', by='admin', by_agent=False,
@@ -127,7 +127,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.split('/')
         kind = parts[0]
         query = parse_qs(url.query)
-        body = json.loads(self.rfile.read(int(self.headers['Content-Length']))) if self.headers.get_content_type() == 'application/json' else {}
+        length = int(self.headers.get('Content-Length', '0'))
+        body = json.loads(self.rfile.read(length)) if length and self.headers.get_content_type() == 'application/json' else {}
         method = self.command
         if path == 'login':
             role = body.get('username')
@@ -146,14 +147,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.playlist(parts[2] == 'live', query)
             if parts[3] == 'init.mp4' or parts[3] in [f'video{i}.m4s' for i in range(6)]:
                 return self.reply((self.folder(parts[1]) / parts[3]).read_bytes(), mime='video/mp4')
+        if method == 'GET' and kind == 'events' and len(parts) == 3 and parts[2] == 'thumbnail' and query.get('access_token') == ['watch']:
+            return self.reply((self.folder(item('events', parts[1])['camera_id']) / 'still.jpg').read_bytes(), mime='image/jpeg')
         role = self.headers.get('Authorization', '').removeprefix('Bearer ')
         if role not in ['admin', 'operator', 'viewer']:
             return self.fail('unauthorized', 401)
+        if role != 'admin' and kind in ['settings', 'system', 'update', 'users', 'tokens', 'changes', 'detectors', 'detection', 'alert-rules']:
+            return self.fail('forbidden', 403)
+        if role == 'viewer' and (path.endswith('/activate') or (method == 'DELETE' and kind == 'events')):
+            return self.fail('forbidden', 403)
         if path == 'me':
             return self.reply(item('users', role))
         if path == 'media-token':
             return self.reply(dict(token='watch', expires_at=iso(43200)))
-        if path in ['logout', 'me/password', 'me/push'] or path.endswith('/ptz'):
+        if path in ['logout', 'me/password', 'me/push']:
             return self.reply(status=204)
         if path == 'stream':
             return self.stream()
@@ -215,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             if kind == 'cameras':
                 body['status'] = dict(state='online')
             if kind == 'exports':
-                body['state'] = 'ready'
+                body.update(state='ready', user_id=role, timelapse=1, created_at=iso(0))
             body.pop('password', None)
             state[kind].append(body)
             changed()

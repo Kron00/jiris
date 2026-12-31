@@ -817,18 +817,6 @@
         }
       }
     },
-    "jiris.down": {
-      "comment": "Live wall and camera. Down. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Down"
-          }
-        }
-      }
-    },
     "jiris.drawHint": {
       "comment": "Camera setup. Tap three or more corners on the snapshot, add shape, then save camera. Maximum 120 characters. No arguments.",
       "extractionState": "manual",
@@ -985,18 +973,6 @@
         }
       }
     },
-    "jiris.failing": {
-      "comment": "API status or error. Failing. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Failing"
-          }
-        }
-      }
-    },
     "jiris.featured": {
       "comment": "Live wall and camera. Featured. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -1069,18 +1045,6 @@
         }
       }
     },
-    "jiris.good": {
-      "comment": "API status or error. Good. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Good"
-          }
-        }
-      }
-    },
     "jiris.grid": {
       "comment": "Live wall and camera. Grid. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -1125,18 +1089,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Change history"
-          }
-        }
-      }
-    },
-    "jiris.home": {
-      "comment": "Live wall and camera. Return PTZ camera to home position. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Home"
           }
         }
       }
@@ -1285,18 +1237,6 @@
         }
       }
     },
-    "jiris.left": {
-      "comment": "Live wall and camera. Left. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Left"
-          }
-        }
-      }
-    },
     "jiris.limit": {
       "comment": "API status or error. Try again later. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -1405,18 +1345,6 @@
         }
       }
     },
-    "jiris.microphone": {
-      "comment": "Live wall and camera. Allow microphone access in Settings. Maximum 64 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Allow microphone access in Settings."
-          }
-        }
-      }
-    },
     "jiris.minimum": {
       "comment": "Sign-in and account. At least 10 characters for a new password. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
@@ -1437,18 +1365,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Minimum score"
-          }
-        }
-      }
-    },
-    "jiris.missing": {
-      "comment": "API status or error. Missing. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Missing"
           }
         }
       }
@@ -1533,18 +1449,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Motorcycle"
-          }
-        }
-      }
-    },
-    "jiris.move": {
-      "comment": "Live wall and camera. Move. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Move"
           }
         }
       }
@@ -1837,18 +1741,6 @@
         }
       }
     },
-    "jiris.openvino": {
-      "comment": "API status or error. OpenVINO. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "OpenVINO"
-          }
-        }
-      }
-    },
     "jiris.operatorRole": {
       "comment": "User and token role. Operator. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2029,18 +1921,6 @@
         }
       }
     },
-    "jiris.plates": {
-      "comment": "Rules, detection and profiles. Plates. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Plates"
-          }
-        }
-      }
-    },
     "jiris.play": {
       "comment": "Timeline and export. Play. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2073,18 +1953,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Topic prefix"
-          }
-        }
-      }
-    },
-    "jiris.preset": {
-      "comment": "Rules, detection and profiles. Preset. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Preset"
           }
         }
       }
@@ -2145,18 +2013,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Profiles"
-          }
-        }
-      }
-    },
-    "jiris.ptzpreset": {
-      "comment": "API status or error. PTZ preset. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "PTZ preset"
           }
         }
       }
@@ -2425,18 +2281,6 @@
         }
       }
     },
-    "jiris.right": {
-      "comment": "Live wall and camera. Right. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Right"
-          }
-        }
-      }
-    },
     "jiris.role": {
       "comment": "Users and tokens. Role. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2641,18 +2485,6 @@
         }
       }
     },
-    "jiris.siren": {
-      "comment": "API status or error. Siren. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Siren"
-          }
-        }
-      }
-    },
     "jiris.size": {
       "comment": "Live wall and camera. Size. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2761,18 +2593,6 @@
         }
       }
     },
-    "jiris.stopTalk": {
-      "comment": "Live wall and camera. Stop talk. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Stop talk"
-          }
-        }
-      }
-    },
     "jiris.storage": {
       "comment": "API status or error. Couldn’t save sign-in details. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
@@ -2817,18 +2637,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Sun"
-          }
-        }
-      }
-    },
-    "jiris.talk": {
-      "comment": "Live wall and camera. Talk. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Talk"
           }
         }
       }
@@ -3037,18 +2845,6 @@
         }
       }
     },
-    "jiris.up": {
-      "comment": "Live wall and camera. Up. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Up"
-          }
-        }
-      }
-    },
     "jiris.updateAlertRule": {
       "comment": "Change history operation. Update alert rule. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -3241,18 +3037,6 @@
         }
       }
     },
-    "jiris.warning": {
-      "comment": "API status or error. Warning. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Warning"
-          }
-        }
-      }
-    },
     "jiris.webhook": {
       "comment": "Rules, detection and profiles, API status or error. Webhook. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -3309,30 +3093,6 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Zones"
-          }
-        }
-      }
-    },
-    "jiris.zoomIn": {
-      "comment": "Live wall and camera. Zoom in. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Zoom in"
-          }
-        }
-      }
-    },
-    "jiris.zoomOut": {
-      "comment": "Live wall and camera. Zoom out. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Zoom out"
           }
         }
       }
@@ -3625,14 +3385,158 @@
         }
       }
     },
-    "push.update": {
-      "comment": "APNs system alert. Recorder update. Maximum 80 characters. No arguments.",
+    "jiris.openvinoGPU": {
+      "comment": "Detector priority. Intel GPU via OpenVINO. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "needs_review",
-            "value": "Recorder update"
+            "value": "OpenVINO GPU"
+          }
+        }
+      }
+    },
+    "jiris.openvinoNPU": {
+      "comment": "Detector priority. Intel NPU via OpenVINO. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "OpenVINO NPU"
+          }
+        }
+      }
+    },
+    "jiris.cameraOffline": {
+      "comment": "System problem. Camera offline. Maximum 40 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera offline"
+          }
+        }
+      }
+    },
+    "jiris.diskProblem": {
+      "comment": "System problem. Recording disk problem. Maximum 40 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Disk problem"
+          }
+        }
+      }
+    },
+    "jiris.noDetector": {
+      "comment": "System problem. No working detector. Maximum 40 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "No detector"
+          }
+        }
+      }
+    },
+    "jiris.tooManyExports": {
+      "comment": "Export error. Wait for running exports before starting another. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Wait for exports to finish"
+          }
+        }
+      }
+    },
+    "jiris.eventNote": {
+      "comment": "Event detail. Optional note on this event, editable by viewers. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Event note"
+          }
+        }
+      }
+    },
+    "jiris.deleteEvent": {
+      "comment": "Event detail. Confirm removal of this event. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Delete event"
+          }
+        }
+      }
+    },
+    "jiris.alertFallback": {
+      "comment": "Unknown notification body. General alert for an unknown event label. Maximum 60 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "New activity"
+          }
+        }
+      }
+    },
+    "push.camera_offline.title": {
+      "comment": "APNs alert title. Camera offline. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera offline"
+          }
+        }
+      }
+    },
+    "push.camera_offline.body": {
+      "comment": "APNs alert body. Camera that went offline. Maximum 90 characters. One %@ camera name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@ is offline"
+          }
+        }
+      }
+    },
+    "push.disk.title": {
+      "comment": "APNs alert title. Recording disk problem. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Disk problem"
+          }
+        }
+      }
+    },
+    "push.disk.body": {
+      "comment": "APNs alert body. Check the recording disk. Maximum 90 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Check disk"
           }
         }
       }

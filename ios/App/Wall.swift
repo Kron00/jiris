@@ -60,7 +60,7 @@ struct Wall: View {
                         Label(L.account, systemImage: "person.crop.circle")
                     }
                 }
-                if store.admin && !store.profiles.isEmpty {
+                if store.controls && !store.profiles.isEmpty {
                     ToolbarItem {
                         Menu(
                             store.profiles.first(where: { $0.active == true })?.name ?? L.profiles,
@@ -242,16 +242,14 @@ struct CameraView: View {
     let sub: Playback
     @Environment(\.scenePhase) var phase
     private struct Request: Equatable {
-        let active, hls, talk: Bool
+        let active, hls: Bool
         let state: String
         let server: URL
     }
     @State private var playback = Playback()
     @State private var zoom: CGFloat = 1
     @GestureState private var magnification: CGFloat = 1
-    @State private var controls = false
     @State private var hls = false
-    @State private var talk = false
     @State private var pipRequested = false
     var body: some View {
         ZStack {
@@ -268,14 +266,14 @@ struct CameraView: View {
             }
             .task(
                 id: Request(
-                    active: active, hls: hls, talk: talk, state: camera.status.state, server: store.api.server)
+                    active: active, hls: hls, state: camera.status.state, server: store.api.server)
             ) {
                 if !active || camera.status.state != "online" {
                     releaseSub()
                     playback.stop()
                     return
                 }
-                await playback.live(api: store.api, camera: camera, main: true, preferHLS: hls, talk: talk)
+                await playback.live(api: store.api, camera: camera, main: true, preferHLS: hls)
             }
             .onChange(of: playback.state) { _, state in
                 if state == .live { releaseSub() }
@@ -313,25 +311,6 @@ struct CameraView: View {
                                 systemImage: playback.muted ? "speaker.slash.fill" : "speaker.wave.2.fill"
                             ) { playback.muted.toggle() }
                         }
-                        if store.controls && camera.can?.ptz == true {
-                            Button(L.move, systemImage: "move.3d") { controls = true }
-                        }
-                        if store.controls && camera.can?.talk == true && playback.peer != nil {
-                            Button(
-                                playback.talking ? L.stopTalk : L.talk,
-                                systemImage: playback.talking ? "mic.fill" : "mic"
-                            ) {
-                                Task {
-                                    if talk {
-                                        talk = false
-                                    } else if await AVAudioApplication.requestRecordPermission() {
-                                        talk = true
-                                    } else {
-                                        store.notice = L.microphone
-                                    }
-                                }
-                            }.tint(playback.talking ? .red : .white)
-                        }
                         Button(L.snapshot, systemImage: "camera.fill") { Task { await saveImage() } }
                         if AVPictureInPictureController.isPictureInPictureSupported() {
                             Button(L.pip, systemImage: "pip.enter") {
@@ -345,9 +324,6 @@ struct CameraView: View {
             .padding().buttonStyle(.glass).controlSize(.large).labelStyle(.iconOnly)
         }
         .preferredColorScheme(.dark).tint(.white)
-        .sheet(isPresented: $controls) {
-            Movement(camera: camera).presentationDetents([.medium, .large]).modifier(Feedback())
-        }
         .task(id: pipRequested) {
             guard pipRequested else { return }
             defer { pipRequested = false }
@@ -384,40 +360,6 @@ enum Photos {
         try await PHPhotoLibrary.shared().performChanges {
             if let data { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil) }
             if let file { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: file) }
-        }
-    }
-}
-struct Movement: View {
-    @Environment(Store.self) var store
-    let camera: Camera
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                move(L.up, "chevron.up", PTZ(tilt: 0.6))
-                HStack {
-                    move(L.left, "chevron.left", PTZ(pan: -0.6))
-                    move(L.home, "house", PTZ(action: "home"))
-                    move(L.right, "chevron.right", PTZ(pan: 0.6))
-                }
-                move(L.down, "chevron.down", PTZ(tilt: -0.6))
-                HStack {
-                    move(L.zoomOut, "minus.magnifyingglass", PTZ(zoom: -0.5))
-                    move(L.zoomIn, "plus.magnifyingglass", PTZ(zoom: 0.5))
-                }
-                ForEach(camera.can?.presets ?? []) { preset in
-                    move(preset.name, "scope", PTZ(action: "preset", presetId: preset.id)).labelStyle(
-                        .titleAndIcon)
-                }
-            }.padding().labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.large)
-        }
-    }
-    func move(_ title: String, _ icon: String, _ command: PTZ) -> some View {
-        Button(title, systemImage: icon) {
-            Task {
-                await store.perform {
-                    _ = try await store.api.send(Route<Empty>("cameras/\(camera.id)/ptz", "POST", command))
-                }
-            }
         }
     }
 }

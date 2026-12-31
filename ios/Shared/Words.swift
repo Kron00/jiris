@@ -1,3 +1,5 @@
+import Foundation
+
 extension L {
     static func failure(_ error: APIError) -> String {
         switch error.code {
@@ -13,7 +15,11 @@ extension L {
         case "forbidden": L.forbidden
         case "wrong_login": L.credentials
         case "too_many_tries": L.limit
-        case "camera_offline": L.notLive
+        case "camera_offline": L.cameraOffline
+        case "disk": L.diskProblem
+        case "no_detector": L.noDetector
+        case "too_many_exports": L.tooManyExports
+        case "failed": L.failed
         case "last_admin": L.lastAdmin
         case "no_recording": L.noRecording
         case "cannot_undo": L.cannotUndo
@@ -68,11 +74,11 @@ extension L {
         case "off": L.off
         case "active": L.active
         case "ready": L.ready
-        case "missing": L.missing
         case "failed": L.statusFailed
         case "coral_usb": L.coralusb
         case "coral_pcie": L.coralpcie
-        case "openvino": L.openvino
+        case "openvino_gpu": L.openvinoGPU
+        case "openvino_npu": L.openvinoNPU
         case "nvidia": L.nvidia
         case "cpu": L.cpu
         case "mon": L.mon
@@ -86,14 +92,9 @@ extension L {
         case "email": L.email
         case "webhook": L.webhook
         case "mqtt": L.mqtt
-        case "ptz_preset": L.ptzpreset
-        case "siren": L.siren
         case "viewer": L.viewer
         case "operator": L.operatorRole
         case "admin": L.admin
-        case "good": L.good
-        case "warning": L.warning
-        case "failing": L.failing
         case "unknown": L.unknown
         case "idle": L.idle
         case "checking": L.checking
@@ -122,5 +123,24 @@ extension L {
         case "undoChange": L.undoChange
         default: L.unknown
         }
+    }
+}
+
+enum PushInfo {
+    static func known(_ key: String, title: String?) -> Bool {
+        if key == "push.camera_offline" || key == "push.disk" { return title == nil }
+        return (L.labels + ["camera_offline", "disk"]).contains { label in
+            key == "push.\(label).body" && (title == nil || title == "push.\(label).title")
+        }
+    }
+
+    static func thumbnail(_ path: String, event: String, server: URL) -> URL? {
+        guard event.isIdentifier, let url = URL(string: path, relativeTo: server)?.absoluteURL,
+            url.sameOrigin(server), url.path == "/api/v1/events/\(event)/thumbnail",
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+            query.count == 1, query.first?.name == "access_token",
+            let token = query.first?.value, !token.isEmpty
+        else { return nil }
+        return url
     }
 }

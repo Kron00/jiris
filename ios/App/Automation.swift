@@ -19,7 +19,6 @@ struct Detectors: View {
                 ForEach(settings.order, id: \.self) { Text(L.term($0)) }
                     .onMove { settings.order.move(fromOffsets: $0, toOffset: $1) }
             }
-            Toggle(L.plates, isOn: $settings.plates.or(false))
             TextField(L.model, text: $settings.model.or(""))
         }.environment(\.editMode, .constant(.active)).navigationTitle(L.detection).toolbar {
             Button(L.save) {
@@ -244,7 +243,7 @@ struct DeliveryEditor: View {
     @Binding var action: Delivery
     var body: some View {
         Picker(L.action, selection: $action.kind) {
-            ForEach(["push", "email", "webhook", "mqtt", "ptz_preset", "siren"], id: \.self) {
+            ForEach(["push", "email", "webhook", "mqtt"], id: \.self) {
                 Text(L.term($0)).tag($0)
             }
         }
@@ -259,15 +258,6 @@ struct DeliveryEditor: View {
             ).textInputAutocapitalization(.never)
         case "webhook": TextField(L.webhook, text: $action.url.or("")).textInputAutocapitalization(.never)
         case "mqtt": TextField(L.topic, text: $action.topic.or(""))
-        case "ptz_preset":
-            Picker(L.camera, selection: $action.cameraId.or("")) {
-                Text(L.choose).tag("")
-                ForEach(store.cameras) { Text($0.title).tag($0.id) }
-            }
-            Picker(L.preset, selection: $action.presetId.or("")) {
-                Text(L.choose).tag("")
-                ForEach(store.camera(action.cameraId ?? "")?.can?.presets ?? []) { Text($0.name).tag($0.id) }
-            }
         default: EmptyView()
         }
     }
