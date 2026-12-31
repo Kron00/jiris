@@ -19,6 +19,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -158,6 +160,15 @@ func TestPush(t *testing.T) {
 	case <-time.After(time.Second):
 	}
 
+	// A label that the app has no words for.
+	h.rule(t, `{"name":"Else","labels":["unicorn"],"cooldown_seconds":0,"actions":[{"kind":"push"}]}`)
+	odd := person(h)
+	odd.Label = "unicorn"
+	h.Add("started", odd)
+	if n := <-got; n.body.Aps.Alert.Title != "push.other.title" || n.body.Aps.Alert.Body != "push.other.body" {
+		t.Fatalf("%+v", n)
+	}
+
 	// Apple says that the app was deleted.
 	refuse.Store(true)
 	h.rule(t, `{"name":"Again","cooldown_seconds":0,"actions":[{"kind":"push"}]}`)
@@ -170,6 +181,42 @@ func TestPush(t *testing.T) {
 			t.Fatal("the phone is still in the list", list)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// Whatever the detector can find and the recorder can send has words in the app.
+func TestTheAppHasTheWords(t *testing.T) {
+	var app struct {
+		Strings map[string]any
+	}
+	data, err := os.ReadFile("../../ios/Shared/Localizable.xcstrings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &app); err != nil {
+		t.Fatal(err)
+	}
+	for _, label := range append([]string{"other"}, inApp...) {
+		for _, end := range []string{".title", ".body"} {
+			if app.Strings["push."+label+end] == nil {
+				t.Errorf("the app has no push.%s%s", label, end)
+			}
+		}
+	}
+	models, err := os.ReadFile("../../detector/jiris_detect/models.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(models), "\nLABELS = [")
+	list, _, _ = strings.Cut(list, "]")
+	labels := regexp.MustCompile(`"([a-z]+)"`).FindAllStringSubmatch(list, -1)
+	if len(labels) < 10 {
+		t.Fatal("cannot read the labels of the detector", labels)
+	}
+	for _, label := range labels {
+		if !slices.Contains(inApp, label[1]) {
+			t.Errorf("the detector finds %s, but the app has no word for it", label[1])
+		}
 	}
 }
 

@@ -69,7 +69,9 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	file.Close()
-	db, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate&_pragma=journal_mode(wal)&_pragma=synchronous(normal)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)")
+	// full: a change is on the disk when its call returns. With normal, a power cut took the last minute
+	// back, and with it a sign-out, or that a pairing code was used. There are only a few writes a minute.
+	db, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate&_pragma=journal_mode(wal)&_pragma=synchronous(full)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)")
 	if err != nil {
 		return nil, err
 	}

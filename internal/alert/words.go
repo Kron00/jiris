@@ -3,6 +3,11 @@ package alert
 // Text that people read in emails. The words are Gemini Neon's, see AGENTS.md. Notifications on the
 // phone have their words in the app.
 
+// inApp are the labels that the app has words for. A phone shows the bare key of a text that it does
+// not have, so any other label is sent as "other".
+var inApp = []string{"person", "car", "truck", "bus", "bicycle", "motorcycle", "dog", "cat", "bird", "horse", "sheep", "cow",
+	"bear", "package", "motion", "camera_offline", "disk", "archive"}
+
 // subjects by label. %s is the name of the camera.
 var subjects = map[string]string{
 	"person":         "Person at %s",
