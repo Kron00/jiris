@@ -15,11 +15,13 @@ xcodebuild archive -project JIris.xcodeproj -scheme JIris -configuration Release
   AppIdentifierPrefix="$TEAM_ID." CODE_SIGNING_ALLOWED=NO >archive.log 2>&1 || { say archive.log; exit 1; }
 app=$(echo JIris.xcarchive/Products/Applications/*.app)
 id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+server=$(plutil -extract JIrisServer raw "$app/Info.plist")
+[[ $server =~ ^https://[A-Za-z0-9.-]+$ ]] || { echo "JIRIS_SERVER is not an https address: '$server'" >&2; exit 1; }
 
 # An app without a signature has no entitlements either, and then Apple's signature has none: no
 # notifications, and no login that the extension can read. So write them in with an empty signature.
 entitle() { # app or extension, its file, its id
-  sed -e "s/\$(AppIdentifierPrefix)/$TEAM_ID./g" -e "s/\$(JIRIS_BUNDLE_ID)/$id/g" -e 's/$(JIRIS_APNS)/production/g' "$2" >"$key/entitlements"
+  sed -e "s/\$(AppIdentifierPrefix)/$TEAM_ID./g" -e "s/\$(JIRIS_BUNDLE_ID)/$id/g" -e 's/$(JIRIS_APNS)/production/g' -e "s/\$(JIRIS_HOST)/${server#https://}/g" "$2" >"$key/entitlements"
   plutil -insert application-identifier -string "$TEAM_ID.$3" "$key/entitlements"
   plutil -insert 'com\.apple\.developer\.team-identifier' -string "$TEAM_ID" "$key/entitlements"
   codesign --force --sign - --entitlements "$key/entitlements" --generate-entitlement-der "$1"
@@ -48,8 +50,7 @@ rights=$(codesign -d --entitlements - --xml "$signed" 2>/dev/null | plutil -conv
 extension=$(codesign -d --entitlements - --xml "$signed"/PlugIns/*.appex 2>/dev/null | plutil -convert json -o - -)
 [[ $rights == *'"aps-environment":"production"'* ]] || { echo "The app would get no notifications: $rights" >&2; exit 1; }
 [[ $rights == *"$id.session"* && $extension == *"$id.session"* ]] || { echo "The extension could not read the login: $rights $extension" >&2; exit 1; }
-server=$(plutil -extract JIrisServer raw "$signed/Info.plist")
-[[ $server == https://* ]] || { echo "JIRIS_SERVER is not an https address: '$server'" >&2; exit 1; }
+[[ $rights == *"webcredentials:${server#https://}"* ]] || { echo "Password managers would not know the app: $rights" >&2; exit 1; }
 echo "JIris $(plutil -extract CFBundleShortVersionString raw "$signed/Info.plist") ($NUMBER), signed, $(du -h build/out/*.ipa | cut -f1)"
 [[ -z $CHECK ]] || exit 0
 API_PRIVATE_KEYS_DIR=$key xcrun altool --upload-app -f build/out/*.ipa -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID" >upload.log 2>&1 || { say upload.log; tail -5 upload.log; exit 1; }
