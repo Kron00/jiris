@@ -1,16 +1,16 @@
 # iOS verification for agents
 
-Use the committed Xcode project. If the target layout changes, regenerate it with XcodeGen 2.44.1 from `project.yml`. The only runtime package is WebRTC, pinned in the project and SwiftPM lockfile.
+Use the committed Xcode project. If the target layout changes, regenerate it with XcodeGen 2.44.1 from `project.yml`. Live video, recording playback and strip previews use the recorder's direct streams. No third-party runtime package is required.
 
 ## Recorder fixture
 
-Run from this directory with Python 3.10 or later and ffmpeg with libx264.
+Run from this directory with Python 3.10 or later and ffmpeg with libx264 and libx265.
 
 ```sh
 python3 MockServer/server.py --tiles 16
 ```
 
-The fixture listens only on localhost. It generates synthetic fMP4 HLS, thumbnails and an MP4 export in a temporary directory and returns HTTP 406 to WHEP offers. It has no real cameras, audio, notifications or account database. Its changes last until restart. Use the 16-tile configuration for scrolling measurements.
+The fixture listens only on localhost. It generates moving pictures and test tones, serves direct streams and strip previews, and supplies an MP4 export. It has no real cameras, notifications or account database. Its changes last until restart. Use the 16-tile configuration for scrolling measurements.
 
 For interactive simulator use, create an ignored `Config/Local.xcconfig` with the following value. Remove the override before a distribution build.
 
@@ -43,18 +43,18 @@ UI tests use the Debug simulator argument `-mock` for an isolated session. This 
 
 The Debug simulator argument `-measure-wall` logs measurements to the `JIris` subsystem in category `Simulator`. Combined with `-mock` it restores a fixture admin session. Without `-mock` it uses the ordinary sign-in and Keychain path.
 
-For Release measurements, use the Release build command above with `SWIFT_ACTIVE_COMPILATION_CONDITIONS=JIRIS_METRICS` in place of `CODE_SIGNING_ALLOWED=NO`. This explicitly enables simulator counters, localhost and the optional `-main-hls` argument for exercising the main HLS route. A normal Release build excludes them. Install only on the chosen simulator, sign in through the fixture and keep the same session between runs. Use the device tools for input and launch. Read only the JIris subsystem in the simulator log.
+For Release measurements, use the Release build command above with `SWIFT_ACTIVE_COMPILATION_CONDITIONS=JIRIS_METRICS` in place of `CODE_SIGNING_ALLOWED=NO`. This explicitly enables simulator counters, localhost and isolated test sign-in. A normal Release build excludes them. Install only on the chosen simulator, sign in through the fixture and keep the same session between runs. Use the device tools for input and launch. Read only the JIris subsystem in the simulator log.
 
 Use both `--tiles 4` and `--tiles 16` with the single-column wall so both scroll. Take the median of three process launches per configuration. Pan up and back 200 points over 1.15 seconds each way. Then fling 440 points up and back. Count the first pair and a warmed pair separately. Wait for deceleration before reading the counters.
 
 - Warm the snapshot cache with one visit, then relaunch the app process with the device tools. The startup interval is process creation to the second display-link callback after the cached still is assigned. This is a display estimate. XCTest launches also include automation startup.
 - The scrolling test uses XCTest's scrolling and deceleration signpost metric. The simulator can report duration alone. A display link separately counts gaps longer than the nearest 60 Hz interval while scrolling. This measures main-thread callback timing. It cannot count frames actually presented by a physical display.
 - The open/close test waits for the main stream to decode a frame on each of 20 visits. Compare process physical footprint 800 ms after each close. Compare warmed iterations separately from initial decoder and UI allocation.
-- For a stall check, suspend only the local mock process long enough to drain the HLS buffer. The video must lose the live indicator and show the localized stale warning, then reconnect after the fixture resumes.
+- For a stall check, suspend only the local mock process until the live picture stops advancing. The video must lose the live indicator and show the localized stale warning, then reconnect after the fixture resumes.
 
 Run the root private check before pushing. Keep local configurations, screenshots, recordings, generated video, certificates, logs and build products out of version control.
 
-### Release reference run
+### Historical reference run before the direct stream engine
 
 iPhone 17 simulator, 60 Hz display link, one column, optimized Swift, fixture signed in via Keychain. The baseline was 395ce64 with the same timing probes and exact fixture tile counts. Time values below are medians of three new processes using a warm disk cache. The layout checkpoint is the first task on the launch view. Only the first camera's cached image is shown during launch, marked stale.
 
