@@ -116,7 +116,7 @@ private struct WallHeader<Trailing: View>: View {
             trailing()
         }
         .foregroundStyle(.white)
-        .frame(height: 54)
+        .frame(height: 54, alignment: .top)
         .padding(.horizontal, Iris.inset)
         .background(.black)
     }

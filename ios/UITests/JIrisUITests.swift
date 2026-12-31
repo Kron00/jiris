@@ -63,7 +63,9 @@ final class JIrisUITests: XCTestCase {
         let app = login("admin")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home.tab.'")).count, 4)
         selectTab(2, in: app)
-        XCTAssertTrue(app.buttons["review.playing"].waitForExistence(timeout: 18))
+        let playback = app.buttons["review.playing"]
+        XCTAssertTrue(playback.waitForExistence(timeout: 18))
+        XCTAssertLessThanOrEqual(playback.frame.maxY, app.buttons["home.tab.2"].frame.minY)
         selectTab(3, in: app)
         XCTAssertTrue(app.descendants(matching: .any)["admin.settings"].waitForExistence(timeout: 5))
         app.descendants(matching: .any)["admin.settings"].tap()
@@ -256,6 +258,8 @@ extension JIrisUITests {
         XCTAssertTrue(picture.wait(for: \.label, toEqual: first, timeout: 10))
         picture.swipeDown()
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        selectTab(1, in: app)
+        XCTAssertTrue(app.buttons["event.0"].waitForExistence(timeout: 8))
     }
 }
 

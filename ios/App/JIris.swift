@@ -226,6 +226,8 @@ enum HomeTab: Int, CaseIterable {
 }
 
 struct HomeBar: View {
+    nonisolated static let rowHeight: CGFloat = 52
+
     let tabs: [HomeTab]
     let selection: Int
     let select: (HomeTab) -> Void
@@ -245,7 +247,7 @@ struct HomeBar: View {
                             .lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .foregroundStyle(selected ? Color.white : Color(white: 0.62))
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: Self.rowHeight)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -272,23 +274,23 @@ struct Home: View {
     var body: some View {
         @Bindable var store = store
         let tabs = HomeTab.available(admin: store.admin)
-        // Keep the native tab stacks and their scroll positions. The opaque
-        // inset also covers the home indicator when video scrolls underneath.
-        TabView(selection: $store.tab) {
-            ForEach(tabs, id: \.rawValue) { tab in
-                Tab(tab.title, systemImage: tab.icon, value: tab.rawValue) {
-                    Group {
-                        if mountedTabs.contains(tab.rawValue) || store.tab == tab.rawValue {
-                            tab.screen(reselection: reselections[tab, default: 0])
-                        } else {
-                            Iris.canvas.ignoresSafeArea()
+        // Reserve the bar's height in layout. A safe-area inset alone lets
+        // the Timeline's geometry reader place playback controls behind it.
+        VStack(spacing: 0) {
+            TabView(selection: $store.tab) {
+                ForEach(tabs, id: \.rawValue) { tab in
+                    Tab(tab.title, systemImage: tab.icon, value: tab.rawValue) {
+                        Group {
+                            if mountedTabs.contains(tab.rawValue) || store.tab == tab.rawValue {
+                                tab.screen(reselection: reselections[tab, default: 0])
+                            } else {
+                                Iris.canvas.ignoresSafeArea()
+                            }
                         }
+                        .toolbar(.hidden, for: .tabBar)
                     }
-                    .toolbar(.hidden, for: .tabBar)
                 }
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
             if !keyboardVisible && (store.tab != HomeTab.timeline.rawValue || vertical != .compact) {
                 HomeBar(tabs: tabs, selection: store.tab) { tab in
                     if store.tab == tab.rawValue {
@@ -299,13 +301,12 @@ struct Home: View {
                 }
             }
         }
-        // Remove only the tab inset while the keyboard covers it. Forms
-        // still receive the keyboard safe area and can scroll to the field.
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            keyboardVisible = true
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
-            keyboardVisible = false
+        // Rotation can send an unmatched keyboardWillShow while a camera
+        // covers the tabs. Use the actual space reserved beneath this view.
+        .onGeometryChange(for: Bool.self) { geometry in
+            geometry.safeAreaInsets.bottom > HomeBar.rowHeight
+        } action: { covered in
+            keyboardVisible = covered
         }
         .onChange(of: store.tab, initial: true) { _, next in mountedTabs.insert(next) }
         .safeAreaInset(edge: .top, spacing: 0) {

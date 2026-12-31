@@ -96,6 +96,9 @@ struct EventsView: View {
             .scrollPosition($scroll)
             .onChange(of: reselection) { scroll.scrollTo(edge: .top) }
             .background(Iris.canvas).irisTitle(L.events)
+            .toolbarBackground(.black, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .scrollEdgeEffectHidden(true, for: .top)
             .overlay {
                 if rows.isEmpty {
                     if loaded {
