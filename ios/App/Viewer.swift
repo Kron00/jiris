@@ -159,7 +159,7 @@ struct CameraView: View {
                     try? AVAudioSession.sharedInstance().setActive(true)
                 }
                 mainStream?.muted = muted
-            }.disabled(offline || camera.can?.audio == false).foregroundStyle(.white)
+            }.disabled(offline || camera.can?.audio == false)
             PlayerButton(L.snapshot, "camera", "camera.snapshot") { Task { await saveImage() } }.disabled(offline)
             if !full {
                 PlayerButton(L.pip, "pip.enter", "camera.pip") { pipRequested = true }
