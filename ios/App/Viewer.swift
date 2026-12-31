@@ -340,7 +340,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
     @ViewBuilder let details: () -> Details
 
     private func reveal() {
-        hidden = false
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { hidden = false }
         lastTouch = .now
     }
 
@@ -395,7 +395,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .overlay {
-                if full {
+                if full && (!hidden || voiceOver) {
                     HStack(spacing: 8) {
                         header(true)
                         transport(true, expand(true))
@@ -411,10 +411,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
                             .frame(height: 90)
                             .ignoresSafeArea(edges: [.horizontal, .top]).allowsHitTesting(false)
                     }
-                    .opacity(hidden && !voiceOver ? 0 : 1)
-                    .allowsHitTesting(!hidden || voiceOver)
-                    .accessibilityHidden(hidden && !voiceOver)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: hidden)
+                    .transition(.opacity)
                     .simultaneousGesture(TapGesture().onEnded { reveal() })
                 }
             }
@@ -434,7 +431,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
         .task(id: lastTouch) {
             guard fullscreen, !voiceOver else { return }
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            hidden = true
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { hidden = true }
         }
         .onDisappear { rotation.restore() }
         // The system zoom transition also accepts rightward drags for dismissal.

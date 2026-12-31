@@ -146,8 +146,11 @@ extension JIrisUITests {
         expand.tap()
         XCTAssertTrue(expand.wait(for: \.label, toEqual: "Exit full screen", timeout: 5))
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        let closeFrame = close.frame
         XCTAssertTrue(close.waitForNonExistence(timeout: 6))
-        picture.tap()
+        // The former close target must now reveal controls, never dismiss.
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: closeFrame.midX, dy: closeFrame.midY)).tap()
         XCTAssertTrue(close.waitForExistence(timeout: 3))
         expand.tap()
         XCTAssertTrue(app.buttons["camera.switch.1"].waitForExistence(timeout: 5))
