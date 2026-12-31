@@ -24,6 +24,21 @@ struct ScrubScale {
 }
 
 extension Array where Element == Timeline.Mark {
+    // A jump lands three seconds before the event. Skip that same event in
+    // both directions until playback passes it, including keyframe rounding.
+    func adjacent(to position: Date, selected: Timeline.Mark?, forward: Bool) -> Timeline.Mark? {
+        let pivot: Date
+        if let selected, position >= selected.from.addingTimeInterval(-5),
+            position <= (selected.to ?? selected.from.addingTimeInterval(5))
+        {
+            pivot = selected.from
+        } else {
+            pivot = position
+        }
+        let i = lowerBound(pivot.addingTimeInterval(forward ? 0.001 : 0)) + (forward ? 0 : -1)
+        return indices.contains(i) ? self[i] : nil
+    }
+
     func lowerBound(_ date: Date) -> Int {
         var low = 0
         var high = count
@@ -69,6 +84,9 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     private var visibleMarks = [Timeline.Mark]()
     private var badgeStep = 0.0
     private var lastHaptic = 0.0
+    #if JIRIS_METRICS && targetEnvironment(simulator)
+        private var trace = DragTrace()
+    #endif
     private var pinchActive = false
     private var suppress = false
     private let extent = 1_000_000.0
@@ -77,9 +95,9 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     private var lastEvent: String?
     private(set) var version = -1
     private var scale: ScrubScale { ScrubScale(window: deck.window, width: bounds.width) }
-    private let orange = UIColor(Iris.accent)
+    private let orange = UIColor(Iris.orange)
     private let minor = UIColor.white.withAlphaComponent(0.27)
-    private let steel = UIColor(red: 0.39, green: 0.49, blue: 0.56, alpha: 1)
+    private let steel = UIColor(white: 0.56, alpha: 1)
     private let railColor = UIColor(white: 0.12, alpha: 1)
     private let activityColor = UIColor.white.withAlphaComponent(0.65)
     private let shade = UIColor.black.withAlphaComponent(0.58)
@@ -136,6 +154,12 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     }
     @objc private func tick() {
         deck.frame()
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            if deck.moving, let display {
+                trace.sample(display.timestamp, time: deck.position, shown: deck.cover?.image,
+                    nearest: deck.nearest(deck.camera, deck.position))
+            }
+        #endif
         if let i = adjusting, let pan = handles[i].gestureRecognizers?.first as? UIPanGestureRecognizer {
             let x = pan.location(in: self).x
             let edge = max(0, x - bounds.width + 22) - max(0, 22 - x)
@@ -189,6 +213,9 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         lastEvent = event
     }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.mark("finger lifted")
+        #endif
         if !decelerate && !pinchActive { finish() }
     }
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
@@ -196,6 +223,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     }
     private func finish() {
         #if JIRIS_METRICS && targetEnvironment(simulator)
+            trace.finish()
             Diagnostics.scroll.end()
             Diagnostics.sample()
         #endif
@@ -209,7 +237,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             scaleAtStart = deck.window
             // Use the nearest tile center as the local origin. Scaling a fractional
             // stride from the Unix epoch would reshuffle all thumbnails on every frame.
-            let interval = max(58, (bounds.height - 86) * 16 / 9) * scale.seconds
+            let interval = max(58, (bounds.height - (bounds.height >= 120 ? 99 : 83)) * 16 / 9) * scale.seconds
             let time = deck.position.timeIntervalSince1970
             filmAnchor += ((time - filmAnchor) / interval).rounded() * interval
             deck.begin()
@@ -227,9 +255,9 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     @objc private func tap(_ gesture: UITapGestureRecognizer) {
         let p = gesture.location(in: self)
         if p.y > bounds.height - 53, let hit = hits.min(by: { abs($0.0 - p.x) < abs($1.0 - p.x) }),
-            abs(hit.0 - p.x) < 24
+            abs(hit.0 - p.x) < 34
         {
-            deck.seek(hit.1.from, play: deck.selection == nil)
+            deck.jumpEvent(hit.1)
         } else {
             deck.seek(scale.date(p.x, at: deck.position), play: deck.selection == nil)
         }
@@ -267,8 +295,8 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         let date = deck.position
         let end = min(bounds.width, size.x(.now, at: date))
         let height = bounds.height
-        let bar = height - 40
-        let tileHeight = bar - 46
+        let bar = height - (height >= 120 ? 56 : 40)
+        let tileHeight = max(0, bar - 43)
         let tileWidth = max(58, tileHeight * 16 / 9)
         let zero = date.timeIntervalSince1970
         let center = bounds.midX
@@ -345,17 +373,21 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             while index < all.count {
                 let mark = all[index]
                 visibleMarks.append(mark)
-                index = max(index + 1, all.lowerBound(mark.from.addingTimeInterval(40 * seconds)))
+                index = max(index + 1, all.lowerBound(mark.from.addingTimeInterval(72 * seconds)))
             }
         }
         let marks = visibleMarks
-        var i = marks.lowerBound(start.addingTimeInterval(-15 * seconds))
+        var i = marks.lowerBound(start.addingTimeInterval(-35 * seconds))
         while i < marks.count, marks[i].from <= last {
             let mark = marks[i]
             let x = size.x(mark.from, at: date)
             let icon = icon(mark.label)
-            badges.put(x - 1.5, bar - 1, 3, 10, .white, radius: 1)
-            badges.put(x - 13, bar + 12, 26, 26, .clear, icon.cgImage)
+            let w = height >= 120 ? 62.0 : 44.0
+            let h = height >= 120 ? 38.0 : 26.0
+            let photo = deck.previews.event(mark.id) ?? deck.nearest(deck.camera, mark.from)?.image
+            badges.put(x - 2, bar - 1, 4, 12, .white, radius: 2)
+            badges.put(x - w / 2, bar + 10, w, h, railColor, photo, radius: 6)
+            badges.put(x - w / 2 - 2, bar + h - 9, 24, 24, .black, icon.cgImage, radius: 12)
             hits.append((x, mark))
             i += 1
         }
@@ -398,23 +430,18 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
 
     private func icon(_ word: String) -> UIImage {
         let symbol: String
-        let color: UIColor
+        let color = UIColor.white
         switch word {
         case "person":
             symbol = "figure.walk"
-            color = orange
         case "car", "bus", "truck", "motorcycle", "bicycle":
             symbol = "car.fill"
-            color = .systemTeal
         case "dog", "cat", "bird", "horse", "sheep", "cow", "bear":
             symbol = "pawprint.fill"
-            color = .systemPurple
         case "package":
             symbol = "shippingbox.fill"
-            color = .systemYellow
         default:
             symbol = "waveform"
-            color = .lightGray
         }
         if let image = icons[symbol] { return image }
         let image = UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { context in
@@ -465,3 +492,190 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         count = 0
     }
 }
+
+/// Keep an inexpensive overview independent of the engine's full-size strip
+/// blocks. Crossing into the next block must not evict the day under the finger.
+@MainActor final class ScrubPreviews {
+    private struct Page: Hashable {
+        enum Kind { case start, window, day }
+        let camera: String
+        let kind: Kind
+    }
+    private typealias Sample = (image: CGImage, time: Date)
+    private var pages: [Page: [Sample]] = [:]
+    private var tasks: [Page: Task<Void, Never>] = [:]
+    private var centers: [Page: (at: Date, span: Double, pixels: Int)] = [:]
+    private var eventTasks: [String: Task<Void, Never>] = [:]
+    private let pictures = NSCache<NSString, UIImage>()
+    private(set) var revision = 0
+    private(set) var first = true
+    private var retry: [String: Date] = [:]
+
+    init() { pictures.countLimit = 40 }
+
+    func clear() {
+        tasks.values.forEach { $0.cancel() }
+        eventTasks.values.forEach { $0.cancel() }
+        tasks.removeAll()
+        eventTasks.removeAll()
+        centers.removeAll()
+        pages.removeAll()
+        pictures.removeAllObjects()
+        retry.removeAll()
+        first = true
+    }
+
+    func event(_ id: String) -> CGImage? { pictures.object(forKey: id as NSString)?.cgImage }
+
+    func loadEvents(_ api: API, marks: [Timeline.Mark], at time: Date, window: Double) {
+        let start = marks.lowerBound(time.addingTimeInterval(-window * 0.6))
+        var i = start
+        while i < marks.count, marks[i].from <= time.addingTimeInterval(window * 0.6), eventTasks.count < 4 {
+            let mark = marks[i]
+            i = max(i + 1, marks.lowerBound(mark.from.addingTimeInterval(window / 24)))
+            let id = mark.id
+            guard id.isIdentifier, event(id) == nil, eventTasks[id] == nil,
+                retry[id, default: .distantPast] <= .now else { continue }
+            eventTasks[id] = Task { [weak self] in
+                let image = try? await Frames.thumbnail(api, path: "events/\(id)/thumbnail", width: 180)
+                guard let self, !Task.isCancelled else { return }
+                self.eventTasks[id] = nil
+                if let image {
+                    self.pictures.setObject(image, forKey: id as NSString)
+                    self.revision &+= 1
+                } else {
+                    self.retry = self.retry.filter { $0.value > .now }
+                    self.retry[id] = Date.now.addingTimeInterval(60)
+                }
+            }
+        }
+    }
+
+    func nearest(_ camera: String, _ time: Date) -> (image: CGImage, time: Date)? {
+        var best: Sample?
+        for kind in [Page.Kind.start, .window, .day] {
+            guard let list = pages[Page(camera: camera, kind: kind)], !list.isEmpty else { continue }
+            var low = 0
+            var high = list.count
+            while low < high {
+                let i = (low + high) / 2
+                if list[i].time < time { low = i + 1 } else { high = i }
+            }
+            for i in max(0, low - 1)...min(list.count - 1, low) {
+                if let best, abs(best.time.timeIntervalSince(time)) <= abs(list[i].time.timeIntervalSince(time)) {
+                    continue
+                }
+                best = list[i]
+            }
+        }
+        return best
+    }
+
+    func retain(_ cameras: Set<String>) {
+        for key in Array(centers.keys) where !cameras.contains(key.camera) {
+            tasks.removeValue(forKey: key)?.cancel()
+            centers[key] = nil
+            pages[key] = nil
+        }
+    }
+
+    func prepare(_ api: API, camera: String, primary: Bool, time: Date, window: Double, direction: Double) {
+        let pixels = primary ? 192 : 96
+        func load(_ kind: Page.Kind, center: Date, span: Double, step: Int) {
+            let key = Page(camera: camera, kind: kind)
+            if let old = centers[key], old.pixels >= pixels, abs(old.at.timeIntervalSince(center)) < span * 0.22,
+                abs(old.span - span) < span * 0.3 { return }
+            // Supersede an in-flight page after a jump, retaining its decoded
+            // predecessor until the replacement is ready.
+            tasks[key]?.cancel()
+            let to = min(Date.now, center.addingTimeInterval(span / 2))
+            let from = max(to.addingTimeInterval(-span), center.addingTimeInterval(-span / 2))
+            guard to.timeIntervalSince(from) >= 1 else { return }
+            centers[key] = (center, span, pixels)
+            tasks[key] = Task { [weak self] in
+                let batch = await Self.fetch(api, camera: camera, from: from, to: to, step: step, pixels: pixels)
+                guard let self, !Task.isCancelled else { return }
+                self.tasks[key] = nil
+                if self.first && kind == .start { self.first = false }
+                guard !batch.isEmpty else { return }
+                #if JIRIS_METRICS && targetEnvironment(simulator)
+                    if self.pages.isEmpty { Diagnostics.mark("first scrub previews") }
+                #endif
+                self.pages[key] = batch
+                self.revision &+= 1
+            }
+        }
+        if pages[Page(camera: camera, kind: .start)] == nil {
+            load(.start, center: time, span: primary ? 20 : 8, step: 2)
+        }
+        if first { return }
+        let limit = primary ? 92.0 : 38.0
+        let step = max(2, Int(ceil(window / limit)))
+        load(.window, center: time.addingTimeInterval(direction * window * 0.15), span: 1.4 * window, step: step)
+        let end = min(Date.now, time.addingTimeInterval(43200))
+        load(.day, center: end.addingTimeInterval(-43200), span: 86400, step: primary ? 662 : 1702)
+    }
+
+    @concurrent private static func fetch(_ api: API, camera: String, from: Date, to: Date, step: Int, pixels: Int)
+        async -> [Sample]
+    {
+        guard camera.isIdentifier else { return [] }
+        let query = Span(from: from, to: to).query + [URLQueryItem(name: "every", value: String(step))]
+        do {
+            let request = try api.request(api.url("cameras/\(camera)/recording/strip", query))
+            let (data, _) = try await api.data(request)
+            var samples: [Sample] = []
+            var parser = StreamParser()
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: pixels
+            ]
+            try parser.feed(data) { record in
+                try Task.checkCancellation()
+                guard record.kind == StreamRecordKind.jpeg.rawValue, samples.count < 160,
+                    let source = CGImageSourceCreateWithData(record.payload as CFData, nil),
+                    let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return }
+                samples.append((image, Date(timeIntervalSince1970: Double(record.timestampUs) / 1e6)))
+            }
+            try parser.finish()
+            return samples
+        } catch { return [] }
+    }
+}
+
+#if JIRIS_METRICS && targetEnvironment(simulator)
+    /// Compare the assigned preview with the closest decoded sample available
+    /// at the display callback. Source spacing and UI delay are separate.
+    @MainActor private struct DragTrace {
+        var frames = 0, late = 0, over33 = 0, lag = 0, empty = 0, held = 0, distant = 0
+        var previous = 0.0, worst = 0.0, changed = 0.0
+        var mismatch: Double?
+        var lastImage: CGImage?
+        var lastTime: Date?
+
+        mutating func sample(_ now: Double, time: Date, shown: CGImage?, nearest: ReviewDeck.Preview?) {
+            defer { previous = now }
+            if previous > 0 {
+                let ms = 1000 * (now - previous)
+                frames += 1
+                worst = max(worst, ms)
+                if ms > 16.7 { late += 1 }
+                if ms > 33 { over33 += 1 }
+            }
+            guard let nearest else { empty += 1; return }
+            if nearest.image !== shown {
+                if let mismatch { if now - mismatch > 0.1 { lag += 1 } } else { mismatch = now }
+            } else { mismatch = nil }
+            if abs(nearest.time.timeIntervalSince(time)) > 0.1 { distant += 1 }
+            if lastImage !== shown || time == lastTime { changed = now }
+            else if now - changed > 0.1 { held += 1 }
+            lastImage = shown
+            lastTime = time
+        }
+        mutating func finish() {
+            Diagnostics.mark("scrub frames \(frames) late \(late) over33 \(over33) worstUs \(Int(worst * 1000)) lag \(lag) empty \(empty) held \(held) distant \(distant)")
+            self = DragTrace()
+        }
+    }
+#endif

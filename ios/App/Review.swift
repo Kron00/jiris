@@ -114,14 +114,30 @@ import UIKit
 @MainActor @Observable final class ReviewDeck {
     let video = VideoStream()
     let days = ReviewDays()
+    let previews = ScrubPreviews()
+    var speed = 1.0
+
+    func jumpDay(_ distance: Int) {
+        guard let target = Calendar.current.date(byAdding: .day, value: distance, to: position) else { return }
+        selection = nil
+        seek(min(target, .now))
+    }
+
+    private var selectedEvent: Timeline.Mark?
+
+    func jumpEvent(_ mark: Timeline.Mark) {
+        seek(mark.from.addingTimeInterval(-3), play: selection == nil)
+        selectedEvent = mark
+    }
+
     // A new wish replaces all outstanding blocks for that camera. Keep the wide pass
     // independent so a two-second detail request cannot cancel the rest of the film.
     private let overview: Strips
     private let detail: Strips
 
     init(
-        overview: Strips = Strips(memoryLimitBytes: 24 * 1024 * 1024),
-        detail: Strips = Strips(memoryLimitBytes: 10 * 1024 * 1024)
+        overview: Strips = Strips(memoryLimitBytes: 8 * 1024 * 1024),
+        detail: Strips = Strips(memoryLimitBytes: 7 * 1024 * 1024)
     ) {
         self.overview = overview
         self.detail = detail
@@ -140,6 +156,7 @@ import UIKit
                 abs(current.time.timeIntervalSince(at)) <= abs(sample.time.timeIntervalSince(at)) { return }
             choice = sample
         }
+        consider(previews.nearest(id, at))
         consider(overview.nearest(id, at))
         consider(detail.nearest(id, at))
         if retain, displayed[id]?.time != choice?.time {
@@ -175,11 +192,8 @@ import UIKit
         @ObservationIgnored private var ready = 0
         @ObservationIgnored private var worst = 0.0
     #endif
-    @ObservationIgnored private var lastMove = 0.0
-    @ObservationIgnored private var requestedStill = false
     @ObservationIgnored private var awaiting = false
     @ObservationIgnored private var lastFrame: Date?
-    @ObservationIgnored private var oldTime: Date?
     @ObservationIgnored private var second = Int.min
     @ObservationIgnored private var lastRevision = -1
     @ObservationIgnored private var lastLoad = 0.0
@@ -204,6 +218,7 @@ import UIKit
         if self.api != api {
             days.reset()
             displayed.removeAll()
+            previews.clear()
             overview.clear()
             detail.clear()
             previousCamera = ""
@@ -239,6 +254,7 @@ import UIKit
         displayed.removeAll()
         cover?.clear()
         for miniature in miniatures.allObjects { miniature.clear() }
+        previews.clear()
         overview.clear(token: token)
         detail.clear(token: token)
     }
@@ -253,6 +269,7 @@ import UIKit
     func seek(_ target: Date, play: Bool = true) {
         guard active, let api else { return }
         let now = Date.now
+        selectedEvent = nil
         moving = false
         playing = play
         trimTarget = nil
@@ -267,7 +284,6 @@ import UIKit
         rail?.resetScroll()
         days.center(position, api: api, camera: camera)
         updatePreview()
-        oldTime = video.time
         awaiting = true
         #if JIRIS_METRICS && targetEnvironment(simulator)
             Diagnostics.mark("review seek")
@@ -275,7 +291,7 @@ import UIKit
         if live {
             video.live(api, camera: camera, main: true)
         } else if play {
-            video.play(api, camera: camera, from: position)
+            video.play(api, camera: camera, from: position, speed: speed)
         } else {
             video.still(api, camera: camera, at: position)
         }
@@ -312,9 +328,9 @@ import UIKit
         let next = min(target, .now)
         if next != position { direction = next > position ? 1 : -1 }
         position = next
-        lastMove = CACurrentMediaTime()
-        if requestedStill { video.pause() }
-        requestedStill = false
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            let lastMove = CACurrentMediaTime()
+        #endif
         awaiting = false
         let hit = updatePreview()
         refresh()
@@ -333,13 +349,12 @@ import UIKit
             ready = 0
             worst = 0
         #endif
-        requestedStill = false
         seek(position, play: selection == nil)
     }
 
     func refresh() {
         let seconds = Int(position.timeIntervalSince1970)
-        if moving && (seconds != second || rail?.version != days.version) {
+        if !live && (moving || !playing || awaiting || gap) {
             let missing = days.recording(at: position) == false
             if gap != missing { gap = missing }
         }
@@ -366,27 +381,20 @@ import UIKit
 
     func frame() {
         guard active, let api else { return }
-        let revision = overview.revision &+ detail.revision
+        let revision = overview.revision &+ detail.revision &+ previews.revision
         let changed = lastRevision != revision
         lastRevision = revision
         let now = CACurrentMediaTime()
-        if moving && trimTarget == nil && !requestedStill && now - lastMove >= 0.12 {
-            requestedStill = true
-            oldTime = video.time
-            awaiting = true
-            video.still(api, camera: camera, at: position)
-        }
         let time = video.time
-        if awaiting, let time, video.hasPicture,
-            video.state == (playing && !moving ? .playing : .idle),
-            time != oldTime || abs(time.timeIntervalSince(position)) < 0.75
+        if awaiting, time != nil, video.hasPicture,
+            video.state == (playing ? .playing : .idle)
         {
             awaiting = false
             cover?.reveal(animated: !reduceMotion)
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 Diagnostics.mark("review frame")
             #endif
-        } else if changed && (awaiting || moving && !requestedStill) {
+        } else if changed && (awaiting || moving) {
             updatePreview()
         }
         if !moving && playing && !awaiting, let time, time != lastFrame {
@@ -409,8 +417,9 @@ import UIKit
             playing = false
         }
         if changed || rail?.version != days.version { refresh() }
-        if now - lastLoad > 0.13 {
+        if !moving && now - lastLoad > 0.13 {
             days.center(position, api: api, camera: camera)
+            previews.loadEvents(api, marks: days.marks, at: position, window: window)
             load()
         }
     }
@@ -418,44 +427,31 @@ import UIKit
     private func load(force: Bool = false) {
         guard let api else { return }
         lastLoad = CACurrentMediaTime()
-        let scale = ScrubScale(window: window, width: Double(rail?.bounds.width ?? 390))
-        let stride = max(scale.every, min(3600, Int(ceil(window / 80)) * 2))
-        let nearby = min(60.0, window / 8)
-        let wide =
-            force || abs(position.timeIntervalSince(lastWide)) >= window * 0.12
-            || abs(lastSpan - window) > window * 0.2
-        let fine =
-            (force || abs(position.timeIntervalSince(lastFine)) >= nearby / 2)
-            && (!moving || CACurrentMediaTime() - lastMove > 0.10)
-        guard wide || fine else { return }
-        let origin = position.addingTimeInterval(direction * window * 0.12)
-        func want(_ id: String, _ middle: Date, radius: Double, step: Int) {
-            let from = middle.addingTimeInterval(-radius)
-            let to = min(.now, middle.addingTimeInterval(radius))
-            if to.timeIntervalSince(from) >= 1 {
-                (step == 2 ? detail : overview).want(api, camera: id, from: from, to: to, every: step)
-            }
-        }
-        if wide {
-            lastWide = position
+        if force || abs(position.timeIntervalSince(lastWide)) > window * 0.13 || abs(lastSpan - window) > window * 0.18 {
+            lastWide = previews.first ? .distantPast : position
             lastSpan = window
-            lastFine = .distantPast
-            for id in ids where id != camera {
-                want(id, origin, radius: window * 0.64, step: min(3600, stride * 3))
+            previews.retain(Set(ids.prefix(6)).union([camera]))
+            previews.prepare(api, camera: camera, primary: true, time: position, window: window, direction: direction)
+            for id in ids.prefix(6) where id != camera {
+                previews.prepare(api, camera: id, primary: false, time: position, window: window, direction: direction)
             }
-            want(camera, origin, radius: window * 0.64, step: stride)
         }
-        if fine && !wide {
-            lastFine = position
-            for id in ids where id != camera { want(id, position, radius: nearby / 2, step: 2) }
-            want(camera, position, radius: nearby, step: 2)
+        // All drag reads are synchronous lookups. Only issue the larger, disk-backed
+        // engine requests once the gesture has settled and the coarse pass arrived.
+        guard !moving, previews.revision > 0,
+            force || abs(position.timeIntervalSince(lastFine)) >= 24 else { return }
+        lastFine = position
+        let from = position.addingTimeInterval(-48)
+        let to = min(Date.now, position.addingTimeInterval(48))
+        detail.want(api, camera: camera, from: from, to: to, every: 2)
+        for id in ids.prefix(6) where id != camera {
+            overview.want(api, camera: id, from: from, to: to, every: 6)
         }
     }
 
     func event(_ forward: Bool) -> Timeline.Mark? {
         let marks = days.marks
-        let i = marks.lowerBound(accessibilityTime.addingTimeInterval(forward ? 0.2 : -0.5)) + (forward ? 0 : -1)
-        return marks.indices.contains(i) ? marks[i] : nil
+        return marks.adjacent(to: position, selected: selectedEvent, forward: forward)
     }
 
     func select() {
@@ -557,7 +553,7 @@ struct Review: View {
             GeometryReader { geometry in
                 let height = geometry.size.height
                 let compact = height < 630
-                let pictureHeight = min(geometry.size.width * 9 / 16, height * 0.41)
+                let pictureHeight = min(geometry.size.width * 9 / 16, max(144, height - 307))
                 ZStack(alignment: .top) {
                     // Keep the display layer attached across orientation changes.
                     // A paused stream has no next frame to repaint a new surface.
@@ -580,11 +576,11 @@ struct Review: View {
                                 Spacer()
                                 Readout(deck: deck).frame(maxWidth: 240, maxHeight: 46)
                                 Spacer()
+                                sound
                                 actions
                             }
                             Spacer(minLength: 0)
-                            if height > 520 && ids.count > 1 { cameraRow.frame(height: 82) }
-                            rail.frame(height: height > 520 ? 136 : 91)
+                            rail.frame(height: 96)
                             transport
                         }
                         .background(
@@ -600,18 +596,14 @@ struct Review: View {
                         VStack(spacing: 0) {
                             Color.clear.frame(height: pictureHeight).allowsHitTesting(false)
                             if ids.count > 1 {
-                                cameraRow.frame(height: min(98, max(54, height * 0.115)))
-                                    .padding(.top, 10)
+                                cameraRow.frame(height: compact ? 51 : min(94, height * 0.13))
+                                    .padding(.top, compact ? 6 : 10)
                             }
                             Spacer(minLength: 4)
-                            HStack {
-                                Spacer()
-                                day
-                                Spacer()
-                            }
+                            day
                             Readout(deck: deck).frame(height: compact ? 38 : 50)
                             Spacer(minLength: 6)
-                            rail.frame(height: min(154, max(90, height * 0.215)))
+                            rail.frame(height: compact ? 96 : min(176, max(126, height * 0.24)))
                             Spacer(minLength: 6)
                             transport.padding(.bottom, compact ? 4 : 14)
                         }
@@ -627,7 +619,12 @@ struct Review: View {
             }
             .background(landscape ? Color.black : Iris.canvas)
             .irisTitle(L.review)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { actions } }
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    sound
+                    actions
+                }
+            }
             .toolbar(landscape ? .hidden : .visible, for: .navigationBar)
             .toolbar(landscape && (vertical == .compact || hidden) ? .hidden : .visible, for: .tabBar)
             .statusBarHidden(landscape && hidden)
@@ -677,12 +674,6 @@ struct Review: View {
         Color.black.overlay {
             VideoSurface(stream: deck.video)
             Still(deck: deck)
-        }.overlay(alignment: .bottomLeading) {
-            if !landscape || !hidden {
-                MediaCaption(
-                    name: store.camera(deck.camera)?.title ?? deck.camera,
-                    live: deck.live && !deck.video.stalled && !deck.stale && deck.video.state == .playing)
-            }
         }.overlay {
             if deck.gap
                 || !deck.moving
@@ -703,31 +694,24 @@ struct Review: View {
                         Button {
                             deck.choose(camera.id)
                         } label: {
-                            Color.black.overlay { Still(deck: deck, id: camera.id) }
-                                .overlay(alignment: .bottomLeading) {
-                                    Text(camera.title).font(.caption.bold()).lineLimit(1)
-                                        .padding(7).frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(
-                                            LinearGradient(
-                                                colors: [.clear, .black.opacity(0.84)],
-                                                startPoint: .top, endPoint: .bottom))
-                                }
-                                .clipShape(.rect(cornerRadius: 10))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(
-                                            camera.id == deck.camera ? Iris.accent : .white.opacity(0.13),
-                                            lineWidth: camera.id == deck.camera ? 2 : 1)
-                                )
-                                .frame(
-                                    width: min(
-                                        proxy.size.height * 1.85,
-                                        max(98, (proxy.size.width - 40) / 3)))
+                            let selected = camera.id == deck.camera
+                            VStack(spacing: 4) {
+                                Color.black.overlay { Still(deck: deck, id: camera.id) }
+                                    .frame(maxWidth: max(48, (proxy.size.height - 18) * 16 / 9))
+                                    .clipShape(.rect(cornerRadius: Iris.radius))
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: Iris.radius)
+                                            .strokeBorder(.white.opacity(selected ? 1 : 0.14), lineWidth: selected ? 2 : 1)
+                                    }
+                                Text(camera.title).font(.caption.weight(selected ? .bold : .regular))
+                                    .lineLimit(1).foregroundStyle(.white)
+                            }
+                            .frame(width: max(92, (proxy.size.width - 2 * Iris.inset - 16) / 3))
                         }.buttonStyle(.plain)
                             .accessibilityIdentifier("review.camera." + camera.id)
                             .accessibilityAddTraits(camera.id == deck.camera ? .isSelected : [])
                     }
-                }.padding(.horizontal, 12)
+                }.padding(.horizontal, Iris.inset)
             }.scrollIndicators(.hidden)
         }
     }
@@ -739,15 +723,54 @@ struct Review: View {
         }.labelStyle(.iconOnly).buttonStyle(.glass)
     }
 
+    private var sound: some View {
+        Button(deck.video.muted ? L.listen : L.mute,
+            systemImage: deck.video.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+            deck.video.muted.toggle()
+        }.labelStyle(.iconOnly).disabled(ids.isEmpty)
+    }
+
     private var day: some View {
-        Button {
-            calendar = true
+        HStack(spacing: 4) {
+            dayButton(-1)
+            Button { calendar = true } label: {
+                HStack(spacing: 6) {
+                    Text(deck.date, format: .dateTime.weekday(.abbreviated).month().day())
+                    Image(systemName: "chevron.down").font(.caption2.bold())
+                }.font(.body.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }.accessibilityIdentifier("review.calendar")
+            dayButton(1).disabled(Calendar.current.isDateInToday(deck.date))
+        }.buttonStyle(.plain).foregroundStyle(.secondary)
+    }
+
+    private func dayButton(_ distance: Int) -> some View {
+        let date = Calendar.current.date(byAdding: .day, value: distance, to: deck.date) ?? deck.date
+        return Button { deck.jumpDay(distance) } label: {
+            Image(systemName: distance < 0 ? "chevron.left" : "chevron.right")
+                .font(.subheadline.bold()).frame(width: 48, height: 40).contentShape(.rect)
+        }
+        .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
+        .accessibilityIdentifier(distance < 0 ? "review.yesterday" : "review.tomorrow")
+    }
+
+    private func rate(_ number: Double) -> String { number.formatted() + "×" }
+
+    private var speed: some View {
+        Menu {
+            ForEach([1.0, 2, 4, 8, 16], id: \.self) { value in
+                Button {
+                    deck.speed = value
+                    if deck.playing && !deck.live { deck.seek(deck.position) }
+                } label: {
+                    if deck.speed == value {
+                        Label(rate(value), systemImage: "checkmark")
+                    } else { Text(rate(value)) }
+                }
+            }
         } label: {
-            HStack(spacing: 6) {
-                Text(deck.date, format: .dateTime.weekday(.wide).month().day())
-                Image(systemName: "chevron.down").font(.caption2.bold())
-            }.foregroundStyle(.secondary).font(.subheadline.weight(.semibold)).frame(minHeight: 36)
-        }.buttonStyle(.plain).accessibilityIdentifier("review.calendar")
+            Text(rate(deck.speed)).font(.headline.monospacedDigit()).lineLimit(1)
+                .minimumScaleFactor(0.65).frame(width: 52, height: 48).contentShape(.rect)
+        }.accessibilityIdentifier("review.speed")
     }
 
     private var actions: some View {
@@ -823,29 +846,28 @@ struct Review: View {
             }.padding(.horizontal, 16).frame(minHeight: 56)
         } else {
             HStack {
-                Button(
-                    deck.video.muted ? L.listen : L.mute,
-                    systemImage: deck.video.muted ? "speaker.slash.fill" : "speaker.wave.2.fill"
-                ) {
-                    deck.video.muted.toggle()
-                }
+                speed
                 Spacer(minLength: 0)
                 Button(L.previousEvent, systemImage: "backward.end.fill") {
-                    if let event = deck.event(false) { deck.seek(event.from) }
+                    if let event = deck.event(false) { deck.jumpEvent(event) }
                 }.disabled(deck.event(false) == nil).accessibilityIdentifier("review.previous")
                 Button(deck.playing ? L.pause : L.play, systemImage: deck.playing ? "pause.fill" : "play.fill") {
                     deck.toggle()
                 }.accessibilityIdentifier(deck.playing ? "review.playing" : "review.paused")
                     .buttonStyle(TransportButton(primary: true))
                 Button(L.nextEvent, systemImage: "forward.end.fill") {
-                    if let event = deck.event(true) { deck.seek(event.from) }
+                    if let event = deck.event(true) { deck.jumpEvent(event) }
                 }.disabled(deck.event(true) == nil).accessibilityIdentifier("review.next")
                 Spacer(minLength: 0)
-                Button(L.goNow, systemImage: "clock.arrow.circlepath") { deck.seek(.now) }
-                    .foregroundStyle(deck.live ? Iris.accent : .primary).accessibilityIdentifier("review.now")
+                Button { deck.seek(.now) } label: {
+                    HStack(spacing: 4) {
+                        Circle().fill(deck.live && !deck.stale && !deck.video.stalled && deck.video.state == .playing ? Iris.orange : Color.secondary).frame(width: 7, height: 7)
+                        Text(L.live).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }.accessibilityLabel(L.goNow).accessibilityIdentifier("review.now")
             }
             .font(.title3.bold()).labelStyle(.iconOnly).buttonStyle(TransportButton())
-            .padding(.horizontal, 18).frame(maxWidth: 520)
+            .padding(.horizontal, Iris.inset).frame(maxWidth: 520)
         }
     }
 }
@@ -869,6 +891,7 @@ private struct RecordingCalendar: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UICalendarViewDelegate, UICalendarSelectionSingleDateDelegate {
         let parent: RecordingCalendar
         var recorded: [Date: Date] = [:]
+        var events: Set<Date> = []
         var task: Task<Void, Never>?
         let calendar = Calendar.current
         init(_ parent: RecordingCalendar) { self.parent = parent }
@@ -887,6 +910,7 @@ private struct RecordingCalendar: UIViewRepresentable {
                 guard let row = try? await parent.api.send(Route<[Timeline]>("timeline", query: query)).first,
                     !Task.isCancelled
                 else { return }
+                for mark in row.events ?? [] { events.insert(calendar.startOfDay(for: mark.from)) }
                 var day = month.start
                 var dates = [DateComponents]()
                 while day < range.to, let end = calendar.date(byAdding: .day, value: 1, to: day) {
@@ -905,7 +929,10 @@ private struct RecordingCalendar: UIViewRepresentable {
             guard let date = calendar.date(from: components), recorded[calendar.startOfDay(for: date)] != nil else {
                 return nil
             }
-            return .default(color: UIColor(Iris.accent), size: .small)
+            if events.contains(calendar.startOfDay(for: date)) {
+                return .image(UIImage(systemName: "bell.fill"), color: UIColor(Iris.accent), size: .small)
+            }
+            return .default(color: .secondaryLabel, size: .small)
         }
         func dateSelection(_ selection: UICalendarSelectionSingleDate, didSelectDate components: DateComponents?) {
             guard let components, let date = calendar.date(from: components) else { return }
@@ -921,8 +948,8 @@ private struct TransportButton: ButtonStyle {
         configuration.label
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .frame(width: 56, height: 56)
-            .foregroundStyle(primary ? Color.black : Color.primary)
-            .background(primary ? Iris.accent : .clear, in: .circle)
+            .foregroundStyle(Color.white)
+            .background(primary ? Color.white.opacity(0.17) : .clear, in: .circle)
             .contentShape(.circle)
             .opacity(!enabled ? 0.33 : configuration.isPressed ? 0.65 : 1)
     }
