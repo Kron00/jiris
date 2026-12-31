@@ -50,6 +50,9 @@ For agents. Update it when you finish a part.
 - The same through the Cloudflare Tunnel, with seven streams at once: the first live picture after 0.1 to
   0.7 s, small pictures after 0.1 s, a recording after 0.7 s. Cloudflare passes the stream on without
   keeping it back.
+- With `bbr` instead of `cubic` as the way of sending, through the tunnel, median and worst of 15 jumps into 4K
+  recordings: 0.56 and 0.85 s until the sharp picture, before 0.80 and 1.61 s. Its key frame has 660 kB. The PC
+  itself needs 3 ms for it, so the rest is the line.
 - The picture of an event carries the box of the object in the same file, so both always fit
   (`internal/watch/box.go`). Phones draw it.
 - After a security audit: ffmpeg runs in a jail, the tunnel reaches only the recorder, a PC whose kernel
@@ -95,6 +98,9 @@ For agents. Update it when you finish a part.
   back to HLS and tried again and again, until the limit for open views was reached. Cloudflare's terms
   restrict much video on normal plans. So the app takes the small stream away from home until somebody
   opens one camera, and it hangs up when nobody looks.
+- **The PC sends with `bbr`** (`sysctl.d/91-jiris-network.conf`). One connection of the tunnel got 11 Mbit/s of a line
+  that carries 42, because `cubic` slows down at each lost packet and starts slowly again after each pause. QUIC
+  between cloudflared and Cloudflare was slower than HTTP/2: 24 instead of 38 Mbit/s for six requests at once.
 - **A phone that is slow gets fewer pictures, not later ones.** Each viewer has a short queue, and the kernel
   may hold only 128 KB for it. When that is full, the phone gets the next key frame and goes on from there.
 - **Small pictures for scrubbing are made while recording,** one every two seconds, from the small stream. A

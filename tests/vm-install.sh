@@ -407,12 +407,14 @@ check_pc() {
   tunnel() { box 'systemctl is-enabled jiris-tunnel; systemctl is-active jiris-tunnel; sudo stat -c "%a %U" /etc/jiris/tunnel-token' 2>/dev/null | paste -sd' ' || true; }
   tunnel
   [[ $(tunnel) == "disabled inactive" ]] || fail "the tunnel is on"
+  box 'sudo sysctl -q net.ipv4.tcp_congestion_control=cubic' # as on a PC that has not restarted since the update
   # The token is made up, so cloudflared starts and Cloudflare refuses it.
   jq -n --rawfile t "$work/tunnel-token" '{remote: {enabled: true, address: "cams.example.com", tunnel_token: $t}}' |
     ask -X PATCH -d @- "$api/settings" | jq -c .remote
   sleep 5
   tunnel
   [[ $(tunnel) == "enabled "*" 600 root" ]] || fail "the owner cannot turn the tunnel on"
+  [[ $(box 'sysctl -n net.ipv4.tcp_congestion_control') == bbr ]] || fail "the tunnel sends the slow way"
   box 'sudo journalctl -u jiris-tunnel -o cat --no-pager | tail -n 4'
   # The same sandbox, with curl in place of cloudflared: can it reach the recorder, and nothing else?
   box 'sudo sh -c "systemctl stop jiris-tunnel; mkdir -p /run/systemd/system/jiris-tunnel.service.d
