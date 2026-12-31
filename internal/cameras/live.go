@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Kron00/jiris/internal/jail"
 	"github.com/Kron00/jiris/internal/media"
 	"github.com/Kron00/jiris/internal/store"
 	"github.com/bluenviron/gohlslib/v2"
@@ -500,7 +501,11 @@ func decode(ctx context.Context, format string, in []byte, width int, skip time.
 	cmd := exec.CommandContext(ctx, "nice", append(args, "-f", "mjpeg", "-q:v", "4", "pipe:1")...)
 	var out, problem bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(in), &out, &problem
-	if err := cmd.Run(); err != nil && out.Len() == 0 {
+	err := jail.Start(cmd, jail.Files{})
+	if err == nil {
+		err = cmd.Wait()
+	}
+	if err != nil && out.Len() == 0 {
 		return nil, fmt.Errorf("cannot make a picture: %w: %s", err, problem.String())
 	}
 	return out.Bytes(), nil

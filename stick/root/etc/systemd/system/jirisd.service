@@ -17,6 +17,8 @@ Environment=JIRIS_TUNNEL_SOCKET=/run/jiris/tunnel.sock
 Environment=JIRIS_LOCAL_SOCKET=/run/jiris/local.sock
 RuntimeDirectory=jiris
 RuntimeDirectoryMode=0750
+# jiris-tunnel.service sees only this folder. A new one after each restart would be another folder.
+RuntimeDirectoryPreserve=yes
 Restart=always
 RestartSec=2
 # Let running recordings end their file.
@@ -44,7 +46,8 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
-SystemCallFilter=@system-service
+# sandbox: the recorder takes nearly all rights from ffmpeg (internal/jail).
+SystemCallFilter=@system-service @sandbox
 SystemCallErrorNumber=EPERM
 
 [Install]
