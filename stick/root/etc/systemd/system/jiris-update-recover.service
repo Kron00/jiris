@@ -1,0 +1,11 @@
+[Unit]
+Description=Finish or undo a JIris update that a power cut stopped
+After=jirisd.service
+ConditionPathExists=/var/lib/jiris/update.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/jiris-update recover
+
+[Install]
+WantedBy=multi-user.target

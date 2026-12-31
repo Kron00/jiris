@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the package layer: the packages of t3os, already installed. With it in the installer,
+# Builds the package layer: the packages of jiris, already installed. With it in the installer,
 # first boot downloads much less.
 #
 #   stick/layer.sh
-#   T3OS_LAYER=stick/.cache/t3os-packages.squashfs stick/build.sh
+#   JIRIS_LAYER=stick/.cache/jiris-packages.squashfs stick/build.sh
 #
 # build.sh downloads the layer of a release. You need this script only to change the layer.
 #
@@ -12,10 +12,10 @@
 # packs only what changed. So a layer fits only the Ubuntu ISO that it was made with.
 #
 # Output, in stick/.cache/:
-#   t3os-packages.squashfs   the layer. It has no secrets, no host keys and nothing from this
-#                            computer. Chrome, Claude Code, Codex and T3 Code are not in it:
-#                            first boot gets them from their makers
-#   t3os-packages.txt        the packages in it: package, version, source, source version
+#   jiris-packages.squashfs   the layer. It has no secrets, no host keys and nothing from this
+#                            computer. The recorder is not in it: build.sh
+#                            puts that on the stick by itself
+#   jiris-packages.txt        the packages in it: package, version, source, source version
 #
 # Needs Linux, sudo, squashfs-tools, the tools of build.sh, and about 15 GB of disk.
 # BASE_ISO names an Ubuntu ISO, instead of the one that build.sh downloads.
@@ -23,8 +23,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cache=$here/.cache
 work=$cache/layer
-layer=$cache/t3os-packages.squashfs
-manifest=$cache/t3os-packages.txt
+layer=$cache/jiris-packages.squashfs
+manifest=$cache/jiris-packages.txt
 max_size=2147483648 # GitHub takes files of less than 2 GiB in a release
 fail() { echo "layer: $*" >&2; exit 1; }
 
@@ -33,7 +33,7 @@ if [[ ${1:-} != --as-root ]]; then
   for tool in mksquashfs unshare sudo; do
     command -v "$tool" >/dev/null || fail "install $tool first: sudo apt install squashfs-tools util-linux"
   done
-  T3OS_LAYER=none "$here/build.sh" fetch
+  JIRIS_LAYER=none "$here/build.sh" fetch
   iso=$(realpath "${BASE_ISO:-$cache/ubuntu-26.04-live-server-amd64.iso}")
   rm -f "$layer" "$manifest"
   # The second half runs as root in its own namespaces. Its mounts exist only there and
@@ -85,7 +85,7 @@ enter() {
   mkdir -m 1777 root/run/lock # /var/lock links here. dpkg makes a folder of a link to nothing
   cp /etc/resolv.conf root/run/systemd/resolve/stub-resolv.conf
   mount --bind iso root/cdrom
-  cp "$here/root/usr/local/lib/t3os/packages.sh" root/run/
+  cp "$here/root/usr/local/lib/jiris/packages.sh" root/run/
   # No service may start in the chroot.
   printf '#!/bin/sh\nexit 101\n' >root/usr/sbin/policy-rc.d
   chmod 755 root/usr/sbin/policy-rc.d
@@ -107,7 +107,6 @@ in_root bash -euo pipefail <<'EOS'
 . /run/packages.sh
 apt=(apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 "${apt[@]}" purge --auto-remove "${unwanted_packages[@]}"
-add_github_source
 "${apt[@]}" update
 # The installer has no network. For a PC with UEFI it takes GRUB from the ISO, because that
 # package cannot be installed next to the one for old BIOS PCs, which is here. So keep the
@@ -117,8 +116,7 @@ apt-mark hold "${grub[@]}"
 "${apt[@]}" full-upgrade
 # openssh-server and wpasupplicant are for the installer. It would take them from the ISO, and
 # that openssh-server does not fit the newer openssh-client here.
-"${apt[@]}" install "${base_packages[@]}" "$kernel_package" "${screen_packages[@]}" "${electron_packages[@]}" \
-  "${rust_packages[@]}" "${browser_packages[@]}" openssh-server wpasupplicant
+"${apt[@]}" install "${base_packages[@]}" "$kernel_package" openssh-server wpasupplicant
 curl -fsSL https://tailscale.com/install.sh | sh
 apt-mark unhold "${grub[@]}"
 # Also removes the 7.0 kernel of the ISO when there is a newer 7.0.
@@ -131,7 +129,7 @@ umount -R root
 # GitHub and Tailscale with the keys of that day. With an old key here, apt would fail before.
 rm -rf --one-file-system upper/{root,var/lib/apt/lists,var/cache/apt} upper/boot/initrd.img-* \
   upper/etc/{machine-id,ssh/ssh_host_*} upper/usr/sbin/policy-rc.d \
-  upper/etc/apt/{keyrings,sources.list.d/github-cli.list,sources.list.d/tailscale.list}
+  upper/etc/apt/{keyrings,sources.list.d/tailscale.list}
 for file in "$here"/root/etc/apt/{sources.list.d,preferences.d}/*; do
   rm -f "upper/etc/apt/${file#"$here/root/etc/apt/"}"
 done

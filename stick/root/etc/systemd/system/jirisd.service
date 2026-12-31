@@ -1,0 +1,26 @@
+[Unit]
+Description=JIris recorder
+After=network.target srv-jiris-data.mount srv-jiris-recordings.mount
+# Without its disks it would fill the system disk.
+RequiresMountsFor=/srv/jiris/data /srv/jiris/recordings
+StartLimitIntervalSec=0
+
+[Service]
+User=jiris
+# Graphics chips and USB accelerators.
+SupplementaryGroups=render video plugdev
+ExecStart=/opt/jiris/current/bin/jirisd
+Environment=JIRIS_DATA=/srv/jiris/data JIRIS_RECORDINGS=/srv/jiris/recordings
+Restart=always
+RestartSec=2
+# Let running recordings end their file.
+TimeoutStopSec=20
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/jiris
+
+[Install]
+WantedBy=multi-user.target

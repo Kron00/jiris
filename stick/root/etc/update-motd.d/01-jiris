@@ -1,0 +1,4 @@
+#!/bin/sh
+# The jiris version at each SSH login, under Ubuntu's welcome line.
+release=$(/usr/local/lib/jiris/release 2>/dev/null) && printf '\n  jiris %s\n' "$release"
+exit 0

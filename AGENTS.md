@@ -1,0 +1,83 @@
+# JIris
+
+JIris is an operating system for a camera recorder (NVR). You plug a preconfigured USB stick
+into a PC. It installs itself, joins the owner's tailnet, finds the cameras, records them, and
+detects people, cars and animals on a Google Coral or whatever accelerator the PC has. The owner
+watches live video and events in the web app and the phone app. An agent can change every setting.
+Blue Iris is the feature benchmark: what it can do, JIris should do.
+
+It is built on t3os (Ubuntu 26.04 with an unattended installer). This file is for agents that
+change this repo.
+
+## Who does what
+
+- **Front-end work goes to GPT-6.3 Astra.** That means anything a person looks at: the web app,
+  the phone app, layouts, styles and components. In T3 Code, use `delegate_task` with
+  `providerInstanceId: "codex"` and `model: "gpt-6.3-astra"`. Give it the API contract and the
+  screens to build. If Astra is not available, say so and stop. Do not use another model instead.
+- **All words that a person will see are written by Gemini Neon.** That means text in the web app and
+  the phone app, notifications, emails, error messages, the installer's screens, the README, release
+  notes and the website. Use `delegate_task` with `providerInstanceId: "antigravity"` and
+  `model: "gemini-4-neon"`. Give it the place, the facts and the space that the text has. Astra builds
+  the screens, and Neon writes the words on them. Do not write such text yourself, and do not reword
+  what Neon wrote. If a fact in it is wrong, send it back. If Neon is not available, say so, and mark
+  the text as a placeholder in the PR. Code comments, commit messages, logs and docs for agents are not
+  part of this.
+- Everything else (installer, recorder, detection, API, updates) can be done by any agent.
+
+## Never
+
+- **This repo is public.** Never commit camera addresses or passwords, tailnet names, IP addresses,
+  Tailscale keys, Wi-Fi passwords, footage, or details about the owner's homes and PCs. Use
+  `192.0.2.x`, `example.com` and made-up names in tests and docs. `tests/private-check.sh` finds
+  some of it.
+- **Never run a script from `stick/` on the computer that you work on.** `flash.sh` erases a drive,
+  and the others change the PC that they run on. Use the tests or a VM.
+- **Never write a built ISO anywhere public.** It holds the Tailscale key, the Wi-Fi password and
+  the SSH host key of its owner.
+- **Never change a live camera system** (such as an existing Blue Iris PC) without a yes from the
+  user. Reading its settings is fine when the user gave access.
+
+## Rules for the product
+
+- **Everything goes through the API.** The web app, the phone app, the `jiris` command and the MCP
+  server for agents all use the same API. A setting that only a screen can change is a bug.
+- **Recording comes first.** Detection, the apps and updates may fail or restart. Recording must
+  go on. Never put work in the recording path that can block it.
+- **Updates are automatic and can be undone.** A box takes signed releases from this repo's GitHub
+  Releases, checks its own health after the switch, and goes back to the old version if that
+  fails. An update never touches recordings, and a database change must work with the version
+  before it. Every change must reach boxes that are already installed, not only new installs.
+- **No open ports to the internet.** Remote access is Tailscale.
+- **Detection hardware is optional.** Use a Coral (USB or PCIe), an Intel or NVIDIA GPU, or the CPU,
+  in the order that the owner sets. A missing or unplugged device must not stop anything else.
+- **Nothing leaves the box** unless the owner sets it up: no telemetry, no cloud account.
+
+## Layout
+
+| Folder | What it is |
+|---|---|
+| `stick/` | Builds the installer. `stick/root/` is copied to `/` on the PC |
+| `bin/` | Release and support tools |
+| `tests/` | Tests of the installer and the system files |
+| `LICENSES/` | Licenses of code that we took over. Keep the t3os notice |
+
+`docs/plan.md` says what exists, what is next, and why the main choices were made. Update it when
+you finish a part. Add new top-level folders to the table above.
+
+## Check your change
+
+```sh
+python3 -m unittest discover tests
+git grep -lIE '^(#!.*(/|[[:space:]])(ba|da)?sh([[:space:]]|$)|# shellcheck shell=)' | xargs shellcheck --severity=warning --exclude=SC2010
+tests/private-check.sh
+```
+
+`tests/vm-install.sh` installs the whole system in a VM. Run it when you change the installer or
+first boot. It needs about 30 GB of disk and most of the RAM of a 16 GB PC, so check
+`free -h` first. A passing unit test does not prove that a stick works.
+
+## Pull requests
+
+Work on a branch and open a PR. Merge only when the user says so. Write in the PR what you ran,
+what you saw, and what you could not check.

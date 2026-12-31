@@ -1,0 +1,11 @@
+[Unit]
+Description=jiris Wi-Fi: the stick's networks for this box's Wi-Fi card
+Wants=systemd-networkd.service
+After=systemd-networkd.service systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/jiris-wifi
+
+[Install]
+WantedBy=multi-user.target

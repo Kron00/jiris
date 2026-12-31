@@ -1,0 +1,218 @@
+"""The updater, with a fake GitHub, a fake recorder and a real signature."""
+import hashlib
+import http.server
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import unittest
+from datetime import datetime
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+SCRIPT = Path(__file__).parent.parent / "stick/root/usr/local/sbin/jiris-update"
+UNIT = "etc/systemd/system/jirisd.service"
+
+
+class Box:
+    """A PC in a temporary folder. `works` says which versions of the recorder are healthy."""
+
+    def __init__(self, folder):
+        self.root, self.web = Path(folder, "pc"), Path(folder, "web")
+        self.root.mkdir()
+        self.web.mkdir()
+        self.works = {"0.1.0", "0.2.0", "0.3.0"}
+        box = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/health":
+                    version = box.version()
+                    body = json.dumps({"version": version, "ok": version in box.works, "problem": "no cameras"}).encode()
+                else:
+                    file = box.web / self.path.strip("/")
+                    if not file.is_file():
+                        return self.send_error(404)
+                    body = file.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.key = Path(folder, "key")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", self.key], check=True)
+        signers = self.root / "etc/jiris/release-signers"
+        signers.parent.mkdir(parents=True)
+        signers.write_text("jiris-release " + self.key.with_suffix(".pub").read_text())
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def version(self):
+        link = self.root / "opt/jiris/current"
+        return os.readlink(link).split("/")[-1] if link.is_symlink() else None
+
+    def bundle(self, version, files=None, folder=None):
+        top = Path(tempfile.mkdtemp(dir=self.web.parent))
+        (top / "bin").mkdir()
+        (top / "bin/jirisd").write_text(version)
+        (top / "manifest.json").write_text(json.dumps({"version": version, "commit": "c" * 40, "stage": "alpha"}))
+        for name, text in (files or {}).items():
+            path = top / "system" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        out = Path(folder or top.parent, "app.tar.zst")
+        subprocess.run(["tar", "--zstd", "-cf", out, "-C", top, "."], check=True)
+        return out
+
+    def release(self, version, files=None, key=None):
+        out = self.bundle(version, files, self.web)
+        out.with_suffix(".zst.sig").unlink(missing_ok=True)
+        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", key or self.key, "-n", "jiris-release", out],
+                       check=True, capture_output=True)
+        digest = hashlib.sha256(out.read_bytes()).hexdigest()
+        (self.web / "release.json").write_text(json.dumps({"version": version, "sha256": digest, "notes": "n"}))
+
+    def run(self, *args):
+        env = {**os.environ, "JIRIS_ROOT": str(self.root), "JIRIS_RELEASES_URL": self.url,
+               "JIRIS_HEALTH_URL": self.url + "/health", "JIRIS_HEALTH_SECONDS": "2"}
+        return subprocess.run(["python3", str(SCRIPT), *args], env=env, text=True, capture_output=True)
+
+    def state(self):
+        return json.loads(self.run("status").stdout)
+
+    def file(self, name):
+        path = self.root / name
+        return path.read_text() if path.exists() else None
+
+    def history(self):
+        return [json.loads(line) for line in self.file("var/lib/jiris/history.jsonl").splitlines()]
+
+
+class UpdateTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.box = Box(folder.name)
+        self.addCleanup(self.box.close)
+        first = self.box.run("install", str(self.box.bundle("0.1.0", {UNIT: "one\n", "etc/old": "old\n"})))
+        self.assertEqual(first.returncode, 0, first.stderr)
+
+    def test_the_stick_installs_the_first_release(self):
+        self.assertEqual(self.box.version(), "0.1.0")
+        self.assertEqual(self.box.file(UNIT), "one\n")
+
+    def test_an_update_replaces_the_system_files_and_keeps_one_old_release(self):
+        for version in ("0.2.0", "0.3.0"):
+            self.box.release(version, {UNIT: version, "etc/new": "new\n"})
+            done = self.box.run("now")
+            self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.box.version(), "0.3.0")
+        self.assertEqual((self.box.file(UNIT), self.box.file("etc/new"), self.box.file("etc/old")), ("0.3.0", "new\n", None))
+        self.assertEqual(sorted(p.name for p in (self.box.root / "opt/jiris/releases").iterdir()), ["0.2.0", "0.3.0"])
+        self.assertEqual([(l["kind"], l["version"], l["from"]) for l in self.box.history()],
+                         [("updated", "0.2.0", "0.1.0"), ("updated", "0.3.0", "0.2.0")])
+
+    def test_a_release_that_is_not_healthy_is_undone_and_never_tried_again(self):
+        self.box.works.discard("0.2.0")
+        self.box.release("0.2.0", {UNIT: "two\n", "etc/new": "new\n"})
+        self.assertNotEqual(self.box.run("now").returncode, 0)
+        self.assertEqual(self.box.version(), "0.1.0")
+        self.assertEqual((self.box.file(UNIT), self.box.file("etc/new"), self.box.file("etc/old")), ("one\n", None, "old\n"))
+        self.assertEqual(self.box.state()["bad"], {"0.2.0": "no cameras"})
+        self.assertIn("did not work here before", self.box.run("now").stdout)
+        self.box.release("0.3.0", {UNIT: "three\n"})
+        self.assertEqual(self.box.run("now").returncode, 0)
+        self.assertEqual(self.box.version(), "0.3.0")
+
+    def test_a_wrong_signature_installs_nothing(self):
+        other = self.box.key.with_name("other")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", other], check=True)
+        self.box.release("0.2.0", {UNIT: "bad\n"}, key=other)
+        done = self.box.run("now")
+        self.assertIn("signature", done.stderr)
+        self.assertEqual((self.box.version(), self.box.file(UNIT)), ("0.1.0", "one\n"))
+        self.assertIn("signature", self.box.state()["problem"])
+
+    def test_a_changed_download_installs_nothing(self):
+        self.box.release("0.2.0")
+        with open(self.box.web / "app.tar.zst", "ab") as file:
+            file.write(b"x")
+        self.assertNotEqual(self.box.run("now").returncode, 0)
+        self.assertEqual(self.box.version(), "0.1.0")
+
+    def test_an_older_release_is_not_an_update(self):
+        self.box.release("0.0.9")
+        self.assertIn("0.1.0 is the newest", self.box.run("now").stdout)
+        self.assertEqual(self.box.version(), "0.1.0")
+
+    def test_a_file_that_somebody_edited_stays(self):
+        (self.box.root / UNIT).write_text("mine\n")
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        self.assertIn("kept your change", self.box.run("now").stdout)
+        self.assertEqual((self.box.version(), self.box.file(UNIT)), ("0.2.0", "mine\n"))
+
+    def test_the_owner_can_go_back(self):
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        self.box.run("now")
+        self.assertEqual(self.box.run("rollback").returncode, 0)
+        self.assertEqual((self.box.version(), self.box.file(UNIT)), ("0.1.0", "one\n"))
+        self.assertIn("did not work here before", self.box.run("now").stdout)
+
+    def power_cut(self, switched, works):
+        """An update that stopped after the system files, before or after the switch."""
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        self.box.run("now")
+        pending = {"from": "0.1.0", "to": "0.2.0", "write": [UNIT], "delete": ["etc/old"], "since": 0}
+        (self.box.root / "var/lib/jiris/update.json").write_text(json.dumps({"pending": pending}))
+        if not switched:
+            link = self.box.root / "opt/jiris/current"
+            link.unlink()
+            link.symlink_to("releases/0.1.0")
+        if not works:
+            self.box.works.discard("0.2.0")
+        done = self.box.run("recover")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("pending", self.box.state())
+        return self.box.version(), self.box.file(UNIT), self.box.file("etc/old")
+
+    def test_a_power_cut_before_the_switch_goes_back(self):
+        self.assertEqual(self.power_cut(False, True), ("0.1.0", "one\n", "old\n"))
+
+    def test_a_power_cut_after_the_switch_finishes_the_update(self):
+        self.assertEqual(self.power_cut(True, True), ("0.2.0", "two\n", None))
+
+    def test_a_power_cut_after_the_switch_to_a_broken_release_goes_back(self):
+        self.assertEqual(self.power_cut(True, False), ("0.1.0", "one\n", "old\n"))
+
+    def test_the_settings_are_copied_first(self):
+        data = self.box.root / "srv/jiris/data"
+        data.mkdir(parents=True)
+        subprocess.run(["sqlite3", data / "jiris.db", "create table t (x); insert into t values (7)"], check=True)
+        self.box.release("0.2.0")
+        self.box.run("now")
+        copy = subprocess.run(["sqlite3", data / "backup/before-0.2.0.db", "select x from t"], text=True, capture_output=True)
+        self.assertEqual(copy.stdout, "7\n")
+
+    def test_the_owner_picks_when_updates_install(self):
+        loader = SourceFileLoader("jiris_update", str(SCRIPT))
+        module = module_from_spec(spec_from_loader("jiris_update", loader))
+        loader.exec_module(module)
+        at = lambda hour, **policy: module.allowed_now(policy, datetime(2027, 1, 1, hour))
+        self.assertEqual([at(2), at(3), at(4), at(5)], [False, True, True, False])
+        self.assertEqual([at(23, from_hour=22, to_hour=2), at(1, from_hour=22, to_hour=2), at(12, from_hour=22, to_hour=2)],
+                         [True, True, False])
+        self.assertEqual([at(3, mode="notify"), at(3, mode="off")], [False, False])
+
+
+if __name__ == "__main__":
+    unittest.main()

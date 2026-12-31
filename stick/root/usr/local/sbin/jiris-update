@@ -1,0 +1,480 @@
+#!/usr/bin/python3
+"""Keeps JIris up to date, as root. jiris-update.timer runs `jiris-update auto`.
+
+  jiris-update auto              install a newer release if the owner's settings allow it now
+  jiris-update check             say which release is the newest. Changes nothing
+  jiris-update now               install the newest release now
+  jiris-update install FILE      install a bundle from this computer, such as the one on the stick
+  jiris-update rollback          go back to the release before this one
+  jiris-update recover           finish or undo an update that a power cut stopped (at each boot)
+  jiris-update status            print the state as JSON
+
+A release is a bundle, app.tar.zst, with a signature. It holds the recorder and the system files
+of JIris. Each release has its own folder, and /opt/jiris/current points to the one that runs:
+
+  1. Download the bundle and check its signature against /etc/jiris/release-signers.
+  2. Copy the settings database.
+  3. Install the system files that changed. Files that somebody edited here stay as they are.
+  4. Point `current` to the new release, and restart the recorder.
+  5. Ask the recorder if it is healthy. If it is not, undo 3 and 4, and never try that release again.
+
+Recordings are never touched. It uses only the standard library.
+"""
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+# The tests set JIRIS_ROOT to a temporary folder.
+ROOT = Path(os.environ.get("JIRIS_ROOT", "/"))
+RELEASES_URL = os.environ.get("JIRIS_RELEASES_URL", "https://github.com/Kron00/jiris/releases/latest/download")
+HEALTH_URL = os.environ.get("JIRIS_HEALTH_URL", "http://127.0.0.1:8480/api/v1/health")
+HEALTH_SECONDS = int(os.environ.get("JIRIS_HEALTH_SECONDS", "120"))
+APP = ROOT / "opt/jiris"
+RELEASES = APP / "releases"
+CURRENT = APP / "current"
+STATE = ROOT / "var/lib/jiris/update.json"
+HISTORY = ROOT / "var/lib/jiris/history.jsonl"
+DATA = ROOT / "srv/jiris/data"
+POLICY = DATA / "update-policy.json"  # the recorder writes the owner's choice here
+SIGNERS = ROOT / "etc/jiris/release-signers"
+VERSION = re.compile(r"\d+\.\d+\.\d+")
+MAX_BUNDLE = 1 << 30
+
+
+class Stop(Exception):
+    """Something the owner has to know. The message is for them."""
+
+
+def say(text):
+    print(f"jiris-update: {text}", flush=True)
+
+
+def number(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+def read_json(path, default):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def write_file(path, data, mode=0o644):
+    """All of the new file or all of the old one, also after a power cut."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(data)
+            os.fchmod(file.fileno(), mode)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(name)
+        raise
+    folder = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def state():
+    return read_json(STATE, {})
+
+
+def save(**changes):
+    new = {**state(), **changes}
+    write_file(STATE, (json.dumps({k: v for k, v in new.items() if v is not None}, indent=1) + "\n").encode())
+
+
+def record(kind, **facts):
+    """One line for each thing that happened. The file can only grow (chattr +a)."""
+    HISTORY.parent.mkdir(parents=True, exist_ok=True)
+    line = {"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "kind": kind, **facts}
+    with open(HISTORY, "a", encoding="utf-8") as file:
+        file.write(json.dumps(line) + "\n")
+
+
+def running():
+    """The version that `current` points to, or None on a new PC."""
+    try:
+        return Path(os.readlink(CURRENT)).name
+    except OSError:
+        return None
+
+
+def point_to(version):
+    link = APP / ".current.new"
+    with contextlib.suppress(FileNotFoundError):
+        link.unlink()
+    link.symlink_to(Path("releases") / version)
+    os.replace(link, CURRENT)
+    os.sync()
+
+
+def systemctl(*args, check=True):
+    if ROOT != Path("/"):
+        hook = os.environ.get("JIRIS_SYSTEMCTL")
+        return subprocess.run([hook, *args], check=check) if hook else None
+    return subprocess.run(["systemctl", *args], check=check)
+
+
+# --- the release on GitHub
+
+def fetch(name, limit):
+    request = urllib.request.Request(f"{RELEASES_URL}/{name}", headers={"User-Agent": "jiris-update"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            data = reply.read(limit + 1)
+    except (OSError, urllib.error.URLError) as reason:
+        raise Stop(f"cannot download {name}: {reason}") from None
+    if len(data) > limit:
+        raise Stop(f"{name} is larger than {limit} bytes")
+    return data
+
+
+def newest():
+    """The newest release: version, sha256 and notes. Not trusted yet, the bundle is signed."""
+    try:
+        release = json.loads(fetch("release.json", 1 << 20))
+        if not VERSION.fullmatch(release["version"]) or not re.fullmatch("[0-9a-f]{64}", release["sha256"]):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise Stop("release.json of the newest release is not valid") from None
+    return release
+
+
+def check_signature(bundle, signature):
+    with open(bundle, "rb") as file:
+        done = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", SIGNERS, "-I", "jiris-release", "-n", "jiris-release",
+                               "-s", signature], stdin=file, capture_output=True)
+    if done.returncode:
+        raise Stop("the signature of the release is wrong. Nothing was installed")
+
+
+def download(release, folder):
+    bundle, signature = folder / "app.tar.zst", folder / "app.tar.zst.sig"
+    digest, size = hashlib.sha256(), 0
+    request = urllib.request.Request(f"{RELEASES_URL}/app.tar.zst", headers={"User-Agent": "jiris-update"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply, open(bundle, "wb") as file:
+            while chunk := reply.read(1 << 20):
+                size += len(chunk)
+                if size > MAX_BUNDLE:
+                    raise Stop("the release is too large")
+                digest.update(chunk)
+                file.write(chunk)
+    except (OSError, urllib.error.URLError) as reason:
+        raise Stop(f"cannot download the release: {reason}") from None
+    # A new release can come out between the two downloads. The next run gets it.
+    if digest.hexdigest() != release["sha256"]:
+        raise Stop("the download is not complete, or a newer release just came out")
+    signature.write_bytes(fetch("app.tar.zst.sig", 1 << 16))
+    check_signature(bundle, signature)
+    return bundle
+
+
+# --- install
+
+def unpack(bundle):
+    """Puts the bundle into its own folder and returns its manifest."""
+    RELEASES.mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=RELEASES, prefix=".new."))
+    try:
+        subprocess.run(["tar", "--zstd", "-xf", bundle, "-C", folder, "--no-same-owner", "--no-same-permissions"], check=True)
+        manifest = read_json(folder / "manifest.json", {})
+        version = manifest.get("version", "")
+        if not VERSION.fullmatch(version) or not (folder / "bin/jirisd").is_file():
+            raise Stop("this is not a JIris release")
+        folder.chmod(0o755)
+        target = RELEASES / version
+        if version == running():
+            raise Stop(f"{version} is installed already")
+        shutil.rmtree(target, ignore_errors=True)
+        folder.rename(target)
+    except subprocess.CalledProcessError:
+        raise Stop("the release cannot be unpacked") from None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    os.sync()
+    return manifest
+
+
+def system_files(version):
+    if not version:
+        return {}
+    top = RELEASES / version / "system"
+    return {str(path.relative_to(top)): path for path in sorted(top.rglob("*")) if path.is_file()}
+
+
+def same(a, b):
+    try:
+        return a.read_bytes() == b.read_bytes() and (a.stat().st_mode ^ b.stat().st_mode) & 0o111 == 0
+    except OSError:
+        return False
+
+
+def plan_system_files(old, new):
+    """Which files to write and to delete. A file that is not the one of the old release was
+    edited on this PC, so it stays."""
+    before, after = system_files(old), system_files(new)
+    write, delete, kept = [], [], []
+    for name, source in after.items():
+        target = ROOT / name
+        if same(target, source):
+            continue
+        if not os.path.lexists(target):
+            # Somebody deleted a file of the old release. Leave it out.
+            (kept if name in before else write).append(name)
+        elif name in before and same(target, before[name]):
+            write.append(name)
+        elif old is None:
+            write.append(name)  # a new PC: the stick has the same files, or older ones
+        else:
+            kept.append(name)
+    for name, source in before.items():
+        if name not in after and same(ROOT / name, source):
+            delete.append(name)
+    return write, delete, kept
+
+
+def apply_system_files(version, write, delete):
+    """Saves each file first, so that undo_system_files can put it back."""
+    saved = RELEASES / version / ".before"
+    for name in [*write, *delete]:
+        if (ROOT / name).is_file() and not (saved / name).exists():
+            (saved / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, saved / name)
+    os.sync()
+    for name in write:
+        source = RELEASES / version / "system" / name
+        write_file(ROOT / name, source.read_bytes(), 0o755 if source.stat().st_mode & 0o111 else 0o644)
+    for name in delete:
+        (ROOT / name).unlink(missing_ok=True)
+
+
+def undo_system_files(version, write, delete):
+    saved = RELEASES / version / ".before"
+    for name in [*write, *delete]:
+        if (saved / name).is_file():
+            write_file(ROOT / name, (saved / name).read_bytes(), (saved / name).stat().st_mode & 0o777)
+        elif name in write:
+            (ROOT / name).unlink(missing_ok=True)
+
+
+def copy_database(version):
+    """A copy of the settings and events from before the update. The last three stay."""
+    source = DATA / "jiris.db"
+    if not source.exists():
+        return
+    copies = DATA / "backup"
+    copies.mkdir(mode=0o750, exist_ok=True)
+    target = copies / f"before-{version}.db"
+    target.unlink(missing_ok=True)
+    subprocess.run(["sqlite3", source, f".backup '{target}'"], check=True)
+    for old in sorted(copies.glob("before-*.db"), key=lambda path: path.stat().st_mtime)[:-3]:
+        old.unlink()
+
+
+def healthy(version):
+    """Waits until the new recorder says that it works, and that it is the new one."""
+    deadline, last = time.monotonic() + HEALTH_SECONDS, "no answer"
+    good = 0
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(HEALTH_URL, timeout=5) as reply:
+                answer = json.loads(reply.read(1 << 20))
+            if answer.get("version") == version and answer.get("ok") is True:
+                good += 1
+                if good == 3:  # not only for a moment
+                    return True, ""
+            else:
+                good, last = 0, answer.get("problem") or f"version {answer.get('version')}"
+        except (OSError, ValueError, urllib.error.URLError) as reason:
+            good, last = 0, str(reason)
+        time.sleep(min(2, HEALTH_SECONDS / 10))
+    return False, last
+
+
+def restart():
+    systemctl("daemon-reload", check=False)
+    systemctl("restart", "jirisd.service", check=False)
+
+
+def undo(pending, why):
+    say(f"{pending['to']} does not work here ({why}). Going back to {pending['from']}")
+    undo_system_files(pending["to"], pending["write"], pending["delete"])
+    if pending["from"]:
+        point_to(pending["from"])
+    restart()
+    bad = {**state().get("bad", {}), pending["to"]: why}
+    save(pending=None, bad=bad)
+    record("rolled-back", version=pending["from"], tried=pending["to"], why=why)
+
+
+def switch(manifest):
+    """Goes to a release that is unpacked. Returns True when it works."""
+    new, old = manifest["version"], running()
+    write, delete, kept = plan_system_files(old, new)
+    copy_database(new)
+    pending = {"from": old, "to": new, "write": write, "delete": delete, "since": time.time()}
+    # From here on, `recover` can undo the update after a power cut.
+    save(pending=pending)
+    apply_system_files(new, write, delete)
+    point_to(new)
+    for name in kept:
+        say(f"kept your change in /{name}")
+    if old is None:
+        # First boot: the recorder starts after the restart, and `recover` has nothing to undo.
+        save(pending=None, previous=None)
+        return True
+    restart()
+    works, why = healthy(new)
+    if not works:
+        undo(pending, why)
+        return False
+    finish(pending, manifest, kept)
+    return True
+
+
+def finish(pending, manifest, kept):
+    save(pending=None, previous=pending["from"], updated=time.time())
+    record("updated", version=pending["to"], commit=manifest.get("commit"), stage=manifest.get("stage"),
+           modified=bool(kept), **{"from": pending["from"], "kept": kept})
+    keep = {pending["to"], pending["from"]}
+    for folder in RELEASES.iterdir():
+        if folder.name not in keep:
+            shutil.rmtree(folder, ignore_errors=True)
+    say(f"now on {pending['to']}")
+
+
+# --- commands
+
+def allowed_now(policy, now=None):
+    """The owner picks automatic (default), notify or off, and the hours for a restart."""
+    if policy.get("mode", "automatic") != "automatic":
+        return False
+    hour = (now or datetime.now()).hour
+    start, end = policy.get("from_hour", 3), policy.get("to_hour", 5)
+    return start <= hour < end if start < end else hour >= start or hour < end
+
+
+def look():
+    release = newest()
+    current = running()
+    save(checked=time.time(), newest=release["version"], notes=release.get("notes", ""))
+    return release, current is None or number(release["version"]) > number(current)
+
+
+def install_newest(release):
+    if release["version"] in state().get("bad", {}):
+        say(f"{release['version']} did not work here before. Waiting for the release after it")
+        return False
+    with tempfile.TemporaryDirectory(dir=APP, prefix=".download.") as folder:
+        manifest = unpack(download(release, Path(folder)))
+    if manifest["version"] != release["version"]:
+        shutil.rmtree(RELEASES / manifest["version"], ignore_errors=True)
+        raise Stop("the signed release has another version than release.json")
+    return switch(manifest)
+
+
+def auto():
+    release, newer = look()
+    if not newer:
+        say(f"{running()} is the newest release")
+    elif not allowed_now(read_json(POLICY, {})):
+        say(f"{release['version']} is out. The settings do not allow an update now")
+    else:
+        install_newest(release)
+
+
+def now():
+    release, newer = look()
+    if not newer:
+        say(f"{running()} is the newest release")
+    elif not install_newest(release):
+        raise Stop(f"{release['version']} was not kept. This PC still runs {running()}")
+
+
+def install(bundle):
+    if not Path(bundle).is_file():
+        raise Stop(f"there is no file {bundle}")
+    if not switch(unpack(bundle)):
+        raise Stop(f"the release does not work here. This PC still runs {running()}")
+
+
+def rollback():
+    old, previous = running(), state().get("previous")
+    if not previous or not (RELEASES / previous).is_dir():
+        raise Stop("there is no older release on this PC")
+    write, delete, _ = plan_system_files(old, previous)
+    save(pending={"from": old, "to": previous, "write": write, "delete": delete, "since": time.time()})
+    apply_system_files(previous, write, delete)
+    point_to(previous)
+    restart()
+    save(pending=None, previous=None, bad={**state().get("bad", {}), old: "the owner went back"})
+    record("rolled-back", version=previous, tried=old, why="the owner went back")
+    say(f"back on {previous}")
+
+
+def recover():
+    pending = state().get("pending")
+    if not pending:
+        return
+    # The power went off during an update. If the switch was done, the new release gets the
+    # same check as always. If not, put the old files back.
+    if running() == pending["to"]:
+        works, why = healthy(pending["to"])
+        if works:
+            finish(pending, read_json(RELEASES / pending["to"] / "manifest.json", {}), [])
+            return
+    else:
+        why = "the power went off"
+    undo(pending, why)
+
+
+def check():
+    release, newer = look()
+    say(f"{release['version']} is out, this PC runs {running()}" if newer else f"{running()} is the newest release")
+
+
+def main(args):
+    commands = {"auto": auto, "check": check, "now": now, "install": install, "rollback": rollback, "recover": recover,
+                "status": lambda: print(json.dumps({"version": running(), **state()}, indent=1))}
+    if not args or args[0] not in commands or len(args) != (2 if args[0] == "install" else 1):
+        sys.exit(__doc__)
+    if args[0] == "status":
+        return commands["status"]()
+    lock_file = ROOT / "run/jiris-update.lock"
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_file, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit("jiris-update: another update runs now")
+        try:
+            commands[args[0]](*args[1:])
+        except Stop as reason:
+            save(problem=str(reason), problem_time=time.time())
+            sys.exit(f"jiris-update: {reason}")
+        save(problem=None, problem_time=None)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
