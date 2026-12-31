@@ -45,9 +45,12 @@ extension L {
     }
 }
 extension L {
-    static let labels = [
-        "person", "car", "truck", "bus", "bicycle", "motorcycle", "dog", "cat", "bird", "package", "motion",
+    static let detectionLabels = [
+        "person", "car", "truck", "bus", "bicycle", "motorcycle", "dog", "cat", "bird",
+        "horse", "sheep", "cow", "bear", "package",
     ]
+    static let labels = detectionLabels + ["motion"]
+
     static func label(_ name: String) -> String {
         switch name {
         case "person": L.person
@@ -59,12 +62,16 @@ extension L {
         case "dog": L.dog
         case "cat": L.cat
         case "bird": L.bird
+        case "horse": L.horse
+        case "sheep": L.sheep
+        case "cow": L.cow
+        case "bear": L.bear
         case "package": L.package
         case "motion": L.motion
         case "archive": L.archive
         case "camera_offline": L.cameraOffline
         case "disk": L.diskProblem
-        default: L.activity
+        default: L.other
         }
     }
 }
@@ -135,7 +142,7 @@ extension L {
 enum PushInfo {
     static func known(_ key: String, title: String?) -> Bool {
         if key == "push.camera_offline" || key == "push.disk" || key == "push.archive" { return title == nil }
-        return (L.labels + ["camera_offline", "disk", "archive"]).contains { label in
+        return (L.labels + ["other", "camera_offline", "disk", "archive"]).contains { label in
             key == "push.\(label).body" && (title == nil || title == "push.\(label).title")
         }
     }

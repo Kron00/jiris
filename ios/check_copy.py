@@ -49,7 +49,7 @@ class CopyTests(unittest.TestCase):
             self.assertTrue(entry['localizations']['en']['stringUnit']['value'].strip(), key)
         for permission in ('Camera', 'Microphone', 'PhotoLibraryAdd', 'LocalNetwork'):
             self.assertIn(f'NS{permission}UsageDescription', PERMISSIONS)
-        for label in 'person car truck bus bicycle motorcycle dog cat bird package motion'.split():
+        for label in 'person car truck bus bicycle motorcycle dog cat bird horse sheep cow bear package motion other'.split():
             self.assertIn(f'push.{label}.title', CATALOG)
             value = CATALOG[f'push.{label}.body']['localizations']['en']['stringUnit']['value']
             self.assertEqual(len(re.findall(r'%(?:1\$)?@', value)), 1)

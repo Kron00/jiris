@@ -119,7 +119,7 @@ struct CameraEditor: View {
                     Text(L.minimumScore)
                 }
                 DisclosureGroup(L.activity) {
-                    ForEach(L.labels.filter { $0 != "motion" }, id: \.self) { name in
+                    ForEach(L.detectionLabels, id: \.self) { name in
                         Toggle(L.label(name), isOn: $draft.detect.or(Detection()).labels.or([]).includes(name))
                     }
                 }

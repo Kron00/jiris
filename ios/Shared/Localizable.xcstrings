@@ -205,6 +205,18 @@
         }
       }
     },
+    "jiris.bear": {
+      "comment": "Event label and filters. Bear. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bear"
+          }
+        }
+      }
+    },
     "jiris.before": {
       "comment": "Camera setup. Seconds recorded before event. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -489,6 +501,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Coral USB"
+          }
+        }
+      }
+    },
+    "jiris.cow": {
+      "comment": "Event label and filters. Cow. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cow"
           }
         }
       }
@@ -1053,6 +1077,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Change history"
+          }
+        }
+      }
+    },
+    "jiris.horse": {
+      "comment": "Event label and filters. Horse. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horse"
           }
         }
       }
@@ -1705,6 +1741,18 @@
         }
       }
     },
+    "jiris.other": {
+      "comment": "Event label. Unrecognized object label. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other"
+          }
+        }
+      }
+    },
     "jiris.package": {
       "comment": "Event label and filters. Package. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2341,6 +2389,18 @@
         }
       }
     },
+    "jiris.sheep": {
+      "comment": "Event label and filters. Sheep. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sheep"
+          }
+        }
+      }
+    },
     "jiris.signIn": {
       "comment": "Sign-in and account. Sign in. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -2965,6 +3025,30 @@
         }
       }
     },
+    "push.bear.body": {
+      "comment": "APNs alert body. Camera reporting bear. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.bear.title": {
+      "comment": "APNs alert title. Detected bear. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bear"
+          }
+        }
+      }
+    },
     "push.bicycle.body": {
       "comment": "APNs alert body. Camera reporting bicycle. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
@@ -3109,6 +3193,30 @@
         }
       }
     },
+    "push.cow.body": {
+      "comment": "APNs alert body. Camera reporting cow. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.cow.title": {
+      "comment": "APNs alert title. Detected cow. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cow"
+          }
+        }
+      }
+    },
     "push.dog.body": {
       "comment": "APNs alert body. Camera reporting dog. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
@@ -3129,6 +3237,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dog"
+          }
+        }
+      }
+    },
+    "push.horse.body": {
+      "comment": "APNs alert body. Camera reporting horse. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.horse.title": {
+      "comment": "APNs alert title. Detected horse. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horse"
           }
         }
       }
@@ -3181,6 +3313,30 @@
         }
       }
     },
+    "push.other.body": {
+      "comment": "APNs alert body. Camera reporting an unrecognized object. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.other.title": {
+      "comment": "APNs alert title. Detected an unrecognized object. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Object detected"
+          }
+        }
+      }
+    },
     "push.package.body": {
       "comment": "APNs alert body. Camera reporting package. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
@@ -3225,6 +3381,30 @@
           "stringUnit": {
             "state": "translated",
             "value": "Person"
+          }
+        }
+      }
+    },
+    "push.sheep.body": {
+      "comment": "APNs alert body. Camera reporting sheep. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@"
+          }
+        }
+      }
+    },
+    "push.sheep.title": {
+      "comment": "APNs alert title. Detected sheep. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sheep"
           }
         }
       }
