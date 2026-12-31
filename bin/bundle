@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Builds a release of JIris: one file with the recorder and the system files.
+
+  bin/bundle VERSION OUT      such as: bin/bundle 0.1.0 app.tar.zst
+
+What is in it, as jiris-update expects it:
+  manifest.json     {"version", "commit", "stage"}, and "modified" when the checkout has changes
+  bin/jirisd        the recorder, for amd64
+  detector/         when this repo has that folder
+  system/...        the files of stick/root. An update writes them to / on each PC
+
+Everybody can download a release. So only files that Git tracks get in, never a file that just lies
+in the folder. The same commit always gives the same bytes: names are sorted, all dates are the
+date of the commit, and Go is the version that go.mod names.
+
+Needs Git, Go and zstd.
+"""
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def fail(text):
+    sys.exit(f"bundle: {text}")
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+
+
+def tracked(folder):
+    """The files of a folder that Git knows, as (path on this computer, name in the folder)."""
+    for name in git("ls-files", "-z", "--", folder).split("\0"):
+        path = ROOT / name
+        if not name or not os.path.lexists(path):  # deleted, but not committed yet
+            continue
+        if path.is_symlink() or not path.is_file():
+            fail(f"{name} is not a plain file. The updater cannot install it")
+        yield path, str(Path(name).relative_to(folder))
+
+
+def recorder(version, out):
+    go = re.search(r"^go (\S+)$", (ROOT / "go.mod").read_text(), re.M)[1]
+    env = {**os.environ, "CGO_ENABLED": "0", "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1", "GOFLAGS": "-mod=readonly",
+           "GOTOOLCHAIN": f"go{go}", "GOEXPERIMENT": "", "GOWORK": "off"}
+    subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags", f"-s -w -X main.version={version}",
+                    "-o", out, "./cmd/jirisd"], cwd=ROOT, env=env, check=True)
+    data = out.read_bytes()
+    if str(Path.home()).encode() + b"/" in data:
+        fail("the recorder has the name of your home folder in it")
+    return data
+
+
+def main(version, out):
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        fail(f"{version} is not a version such as 0.1.0")
+    fields = dict(line.split("=", 1) for line in (ROOT / "VERSION").read_text().splitlines())
+    try:
+        commit, date = git("log", "-1", "--format=%H %ct").split()
+    except subprocess.CalledProcessError:
+        fail(f"{ROOT} is not a clone of the repo")
+    manifest = {"version": version, "commit": commit, "stage": fields.get("stage", "")}
+    if git("status", "--porcelain", "--", "cmd", "internal", "go.mod", "go.sum", "detector", "stick/root", "VERSION"):
+        manifest["modified"] = True
+
+    with tempfile.TemporaryDirectory() as tmp:
+        files = {"manifest.json": ((json.dumps(manifest, indent=1) + "\n").encode(), False),
+                 "bin/jirisd": (recorder(version, Path(tmp, "jirisd")), True)}
+        for source, target in (("detector", "detector"), ("stick/root", "system")):
+            for path, name in tracked(source):
+                files[f"{target}/{name}"] = path.read_bytes(), bool(path.stat().st_mode & 0o100)
+        folders = {str(parent) for name in files for parent in Path(name).parents} - {"."}
+        plain = Path(tmp, "app.tar")
+        with tarfile.open(plain, "w", format=tarfile.PAX_FORMAT) as tar:
+            for name in sorted({*folders, *files}):
+                entry = tarfile.TarInfo(name)
+                entry.mtime = int(date)
+                data, runs = files.get(name, (b"", True))
+                entry.mode = 0o755 if runs else 0o644
+                if name in folders:
+                    entry.type = tarfile.DIRTYPE
+                entry.size = len(data)
+                tar.addfile(entry, io.BytesIO(data))
+        # It gets its name when it is complete.
+        part = out.with_name(out.name + ".part")
+        subprocess.run(["zstd", "-q", "-f", "-12", "-T1", plain, "-o", part], check=True)
+        part.replace(out)
+    print(f"bundle: {out}: {version} ({commit[:7]}{', changed' if 'modified' in manifest else ''}), "
+          f"{len(files)} files, {out.stat().st_size / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    try:
+        main(sys.argv[1], Path(sys.argv[2]).absolute())
+    except (subprocess.CalledProcessError, FileNotFoundError) as reason:
+        fail(reason)

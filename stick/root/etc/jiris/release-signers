@@ -1,0 +1,4 @@
+# Who may sign a release of JIris. A PC installs only a bundle with a signature of one of these keys.
+# bin/release-key makes the lines, and docs/releases.md says how to replace a key.
+jiris-release namespaces="jiris-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBQirhYkB0xpEfUkSJeKAogHuOgYCyZESIrCQJR7cEit release-key
+jiris-release namespaces="jiris-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIUQ9PxfMjGrvcaFMLSrgk8v4sBmO5mg7YM374U7gDLx release-key-spare
