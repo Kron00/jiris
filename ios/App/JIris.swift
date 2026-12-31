@@ -189,7 +189,7 @@ struct Home: View {
         TabView(selection: $store.tab) {
             Tab(L.live, systemImage: "rectangle.grid.2x2.fill", value: 0) { Wall() }
             Tab(L.events, systemImage: "bell.fill", value: 1) { EventsView() }
-            Tab(L.review, systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90", value: 2) {
+            Tab(L.review, systemImage: Iris.timelineIcon, value: 2) {
                 Review()
             }
             if store.admin { Tab(L.recorder, systemImage: "gearshape.fill", value: 3) { Admin() } }

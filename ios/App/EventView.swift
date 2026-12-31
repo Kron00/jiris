@@ -198,7 +198,7 @@ struct EventView: View {
                 edit(EventEdit(starred: event.starred != true))
             }.disabled(saving)
             PlayerButton(L.export, "square.and.arrow.up", "event.export") { export = true }.disabled(!recorded)
-            PlayerButton(L.showInTimeline, "clock.arrow.trianglehead.counterclockwise.rotate.90", "event.timeline") {
+            PlayerButton(L.showInTimeline, Iris.timelineIcon, "event.timeline") {
                 store.recordingsCamera = event.cameraId
                 store.recordingsTime = event.startedAt
                 dismiss()

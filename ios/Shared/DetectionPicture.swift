@@ -124,10 +124,11 @@ struct DetectionPicture: Sendable {
         context.stroke(rect, width: stroke * 1.6)
         context.setStrokeColor(orange)
         context.stroke(rect, width: stroke)
+        // Keep the accessible label even when a tag would obscure the subject.
         if displayWidth < 200 {
             context.restoreGState()
             guard let marked = context.makeImage() else { return nil }
-            return Self(image: marked, label: label, preview: box.preview(in: size), boxBounds: box.bounds)
+            return Self(image: marked, label: label, preview: box.preview(in: size, including: rect), boxBounds: box.bounds)
         }
         context.setFillColor(orange)
         let radius = fontSize * 0.3

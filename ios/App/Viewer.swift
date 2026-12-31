@@ -143,7 +143,7 @@ struct CameraView: View {
             if mainStream?.capacityLimited == true { L.tooManyViewers } else if live { L.live } else if offline {
                 L.offline
             } else if mainStream?.stalled == true { L.notLive } else { L.connecting }
-        Circle().fill(live ? Color.green : Iris.orange).frame(width: 7, height: 7)
+        Circle().fill(live ? Iris.live : Iris.orange).frame(width: 7, height: 7)
             .accessibilityLabel(state).accessibilityHidden(vertical != .compact || !live)
         if vertical != .compact || !live {
             Text(state).font(.subheadline).lineLimit(2).fixedSize(horizontal: false, vertical: true)
@@ -164,7 +164,7 @@ struct CameraView: View {
             if !full {
                 PlayerButton(L.pip, "pip.enter", "camera.pip") { pipRequested = true }
                     .disabled(offline || !AVPictureInPictureController.isPictureInPictureSupported())
-                PlayerButton(L.review, "clock.arrow.trianglehead.counterclockwise.rotate.90", "camera.recordings") {
+                PlayerButton(L.review, Iris.timelineIcon, "camera.recordings") {
                     store.recordingsCamera = currentID
                     dismiss()
                     store.tab = 2
