@@ -117,10 +117,18 @@ struct EventsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     let active = filter != EventFilter()
-                    Button(L.filters, systemImage: "line.3.horizontal.decrease") { filtering = true }
-                        .fontWeight(active ? .bold : .regular)
-                        .accessibilityAddTraits(active ? .isSelected : [])
-                        .accessibilityIdentifier("events.filter")
+                    Button { filtering = true } label: {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .overlay(alignment: .topTrailing) {
+                                if active {
+                                    Circle().fill(.white).frame(width: 5, height: 5)
+                                        .offset(x: 5, y: -5)
+                                }
+                            }
+                    }
+                    .accessibilityLabel(L.filters)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .accessibilityIdentifier("events.filter")
                 }.sharedBackgroundVisibility(.hidden)
             }
             .sheet(isPresented: $filtering) {
