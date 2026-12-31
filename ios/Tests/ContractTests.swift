@@ -673,3 +673,18 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(APIError("password_needed", 422).isTokenPasswordError)
     #expect(!APIError("signed_out", 401).isTokenPasswordError)
 }
+
+@MainActor @Test func signOutForgetsBothScrubCachesAndTheVisibleFrame() throws {
+    let overview = Strips()
+    let detail = Strips()
+    let deck = ReviewDeck(overview: overview, detail: detail)
+    let time = Date(timeIntervalSince1970: 1_700_000_000)
+    let image = try makeTestImage(width: 32, height: 32, shade: 100)
+    overview.insertForTesting(camera: "0", time: time.addingTimeInterval(-10), image: image)
+    detail.insertForTesting(camera: "0", time: time, image: image)
+    #expect(deck.nearest("0", time, retain: true)?.time == time)
+    deck.forget(token: nil)
+    #expect(overview.cachedMemoryBytes == 0)
+    #expect(detail.cachedMemoryBytes == 0)
+    #expect(deck.nearest("0", time) == nil)
+}

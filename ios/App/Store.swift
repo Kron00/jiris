@@ -25,6 +25,7 @@ import UserNotifications
     }()
     @ObservationIgnored let streams = StreamPool()
     @ObservationIgnored var pipStreamKey: StreamKey?
+    @ObservationIgnored weak var review: ReviewDeck?
     // Start decoding while SwiftUI builds the first scene. A new login must
     // never inherit a previous session's still.
     @ObservationIgnored private(set) var initialStill: LaunchStill?
@@ -201,6 +202,7 @@ import UserNotifications
         initialStill = nil
         showingLaunchStill = false
         let token = session?.token
+        review?.forget(token: token)
         Strips.shared.clear(token: token)
         if let token {
             Frames.clearMemory(token)

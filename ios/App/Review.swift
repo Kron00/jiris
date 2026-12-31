@@ -116,8 +116,16 @@ import UIKit
     let days = ReviewDays()
     // A new wish replaces all outstanding blocks for that camera. Keep the wide pass
     // independent so a two-second detail request cannot cancel the rest of the film.
-    private let overview = Strips(memoryLimitBytes: 24 * 1024 * 1024)
-    private let detail = Strips(memoryLimitBytes: 10 * 1024 * 1024)
+    private let overview: Strips
+    private let detail: Strips
+
+    init(
+        overview: Strips = Strips(memoryLimitBytes: 24 * 1024 * 1024),
+        detail: Strips = Strips(memoryLimitBytes: 10 * 1024 * 1024)
+    ) {
+        self.overview = overview
+        self.detail = detail
+    }
 
     typealias Preview = (image: CGImage, time: Date)
     // A strip block can evict the thumbnail currently on screen. Keep the last
@@ -220,6 +228,19 @@ import UIKit
         moving = false
         video.stop()
         rail?.suspend()
+    }
+
+    // Logout may arrive while a preview block is still being decoded. Cancel
+    // both independent caches before removing this session's frame directory.
+    func forget(token: String?) {
+        stop()
+        api = nil
+        days.reset()
+        displayed.removeAll()
+        cover?.clear()
+        for miniature in miniatures.allObjects { miniature.clear() }
+        overview.clear(token: token)
+        detail.clear(token: token)
     }
 
     func choose(_ id: String) {
@@ -618,6 +639,7 @@ struct Review: View {
                 if active { deck.days.center(deck.position, api: store.api, camera: deck.camera, refresh: true) }
             }
             .onAppear {
+                store.review = deck
                 if active && !deck.active { deck.activate(store.api, ids: ids) }
             }
             .onDisappear { deck.stop() }
