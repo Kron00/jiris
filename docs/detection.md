@@ -38,7 +38,7 @@ What the client has to know:
   up to 10 seconds and then get an answer from the next detector.
 - After a change of size, pictures in the size of any other model still work. All other sizes are
   bad input.
-- Stretch a picture to the size, without bars: the models learned with stretched pictures. With bars,
+- The recorder stretches a picture to the size, without bars: the models learned with stretched pictures. With bars,
   `dfine-n-640` found fewer small persons (AP50 0.50 instead of 0.56).
 - Bad input closes the connection. More than 8 open pictures are not an error: the server reads on
   when it has answered some.

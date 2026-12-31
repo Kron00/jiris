@@ -151,25 +151,16 @@ func dimensions(codec codecs.Codec) (format string, width, height int) {
 
 const graphics = "/dev/dri/renderD128"
 
-// frame is where the picture of the camera is inside the square that the detector wants.
-type frame struct{ width, height, x, y, w, h int }
-
-func fit(width, height, w, h int) frame {
-	f := frame{width: width, height: height, w: width, h: width * h / w}
-	if f.h > height {
-		f.w, f.h = height*w/h, height
-	}
-	f.w, f.h = max(f.w&^1, 2), max(f.h&^1, 2)
-	f.x, f.y = (width-f.w)/2&^1, (height-f.h)/2&^1
-	return f
+// frame is the size that the detector wants. The picture is stretched to it, without bars: the models
+// learned with stretched pictures, and they find more small people that way (docs/detection.md).
+type frame struct {
+	width, height int
+	high          int // of a picture with this width that is not stretched
 }
 
-// inCamera changes a box of the square into one of the camera's picture.
-func (f frame) inCamera(b [4]float64) ([4]float64, bool) {
-	left := (b[0]*float64(f.width) - float64(f.x)) / float64(f.w)
-	top := (b[1]*float64(f.height) - float64(f.y)) / float64(f.h)
-	right, bottom := left+b[2]*float64(f.width)/float64(f.w), top+b[3]*float64(f.height)/float64(f.h)
-	left, top, right, bottom = max(left, 0), max(top, 0), min(right, 1), min(bottom, 1)
+// tidy keeps a box inside the picture.
+func tidy(b [4]float64) ([4]float64, bool) {
+	left, top, right, bottom := max(b[0], 0), max(b[1], 0), min(b[0]+b[2], 1), min(b[1]+b[3], 1)
 	return [4]float64{left, top, right - left, bottom - top}, right-left > 0.003 && bottom-top > 0.003
 }
 
@@ -197,7 +188,6 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 		return 0, errors.New("a stream without a size")
 	}
 	width, height := w.size()
-	f := fit(width, height, from, high)
 
 	args := []string{"-n", "5", "ffmpeg", "-v", "error", "-nostdin"}
 	if hardware {
@@ -206,7 +196,7 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 		}
 	}
 	args = append(args, "-threads", "1", "-flags", "low_delay", "-fflags", "nobuffer", "-probesize", "65536", "-analyzeduration", "0", "-f", format, "-i", "pipe:0",
-		"-an", "-fps_mode", "passthrough", "-vf", "scale="+strconv.Itoa(f.w)+":"+strconv.Itoa(f.h)+":flags=area,pad="+strconv.Itoa(width)+":"+strconv.Itoa(height)+":"+strconv.Itoa(f.x)+":"+strconv.Itoa(f.y)+":black",
+		"-an", "-fps_mode", "passthrough", "-vf", "scale="+strconv.Itoa(width)+":"+strconv.Itoa(height)+":flags=area",
 		"-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1")
 	cmd := exec.CommandContext(ctx, "nice", args...)
 	in, err := cmd.StdinPipe()
@@ -235,7 +225,7 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 			}
 		}
 	}()
-	l := newLook(w, c, f)
+	l := newLook(w, c, frame{width, height, max(width*high/from, 1)})
 	defer l.close()
 	rgb := make([]byte, width*height*3)
 	for {
@@ -288,7 +278,7 @@ type look struct {
 }
 
 func newLook(w *Watcher, c model.Camera, f frame) *look {
-	l := &look{w: w, c: c, f: f, motion: newMotion(f.w, f.h, c.Motion), tracker: tracker{zones: c.Zones}}
+	l := &look{w: w, c: c, f: f, motion: newMotion(f.width, f.height, c.Motion), tracker: tracker{zones: c.Zones}}
 	l.every = time.Duration(float64(time.Second) / max(min(c.Detect.FPS, 15), 2))
 	return l
 }
@@ -298,8 +288,7 @@ func (l *look) picture(ctx context.Context, rgb []byte, now time.Time) {
 		return
 	}
 	l.last = now
-	stride := l.f.width * 3
-	moves := l.motion.look(rgb[l.f.y*stride+l.f.x*3:], stride) || !l.c.Motion.Enabled
+	moves := l.motion.look(rgb, l.f.width*3) || !l.c.Motion.Enabled
 	if moves {
 		if !l.moving {
 			l.moving, l.movedFrom = true, now
@@ -341,7 +330,7 @@ func (l *look) picture(ctx context.Context, rgb []byte, now time.Time) {
 func (l *look) found(all []detect.Box, rgb []byte, now time.Time) {
 	boxes := all[:0:0]
 	for _, b := range all {
-		box, ok := l.f.inCamera(b.Box)
+		box, ok := tidy(b.Box)
 		if !ok || b.Score < l.c.Detect.MinScore || !slices.Contains(l.c.Detect.Labels, b.Label) || l.masked(box) {
 			continue
 		}
@@ -449,12 +438,12 @@ func (w *Watcher) save(kind string, e model.Event) {
 // Picture is where the picture of an event is.
 func (w *Watcher) Picture(id string) string { return filepath.Join(w.Folder, filepath.Base(id)+".jpg") }
 
-// keepPicture saves the small picture that the detector saw. It is there at once.
+// keepPicture saves the small picture that the detector saw, in its real shape. It is there at once.
 func (w *Watcher) keepPicture(id string, rgb []byte, f frame) {
-	picture := image.NewRGBA(image.Rect(0, 0, f.w, f.h))
-	for y := range f.h {
-		row := rgb[((f.y+y)*f.width+f.x)*3:]
-		for x := range f.w {
+	picture := image.NewRGBA(image.Rect(0, 0, f.width, f.high))
+	for y := range f.high {
+		row := rgb[y*f.height/f.high*f.width*3:]
+		for x := range f.width {
 			at := picture.PixOffset(x, y)
 			picture.Pix[at], picture.Pix[at+1], picture.Pix[at+2], picture.Pix[at+3] = row[x*3], row[x*3+1], row[x*3+2], 255
 		}

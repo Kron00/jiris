@@ -133,17 +133,12 @@ func TestTracker(t *testing.T) {
 	}
 }
 
-func TestFit(t *testing.T) {
-	f := fit(320, 320, 3840, 2160)
-	if f.w != 320 || f.h != 180 || f.y != 70 {
-		t.Fatalf("%+v", f)
-	}
-	b, ok := f.inCamera([4]float64{0, 70.0 / 320, 1, 180.0 / 320})
-	if !ok || b[0] != 0 || b[1] > 0.001 || b[3] < 0.999 {
+func TestABoxStaysInThePicture(t *testing.T) {
+	if b, ok := tidy([4]float64{-0.25, 0.5, 0.5, 0.75}); !ok || b != [4]float64{0, 0.5, 0.25, 0.5} {
 		t.Fatal(b)
 	}
-	if _, ok := f.inCamera([4]float64{0, 0, 1, 0.1}); ok {
-		t.Fatal("a box in the black border")
+	if _, ok := tidy([4]float64{1.1, 0, 0.5, 0.1}); ok {
+		t.Fatal("a box outside of the picture")
 	}
 }
 
