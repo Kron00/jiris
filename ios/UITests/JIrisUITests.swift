@@ -25,9 +25,8 @@ final class JIrisUITests: XCTestCase {
     private func selectTab(_ index: Int, in app: XCUIApplication) {
         let tab = app.buttons["home.tab.\(index)"]
         XCTAssertTrue(tab.waitForExistence(timeout: 8))
-        let point = app.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: tab.frame.midX, dy: tab.frame.midY))
-        point.tap()
+        XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        tab.tap()
         XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 2))
     }
 
@@ -69,6 +68,77 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["admin.settings"].waitForExistence(timeout: 5))
         app.descendants(matching: .any)["admin.settings"].tap()
         XCTAssertTrue(app.textFields["settings.name"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testRecorderKeyboardCoversTabsAndDismissalRestoresThem() {
+        let app = login("admin")
+        selectTab(3, in: app)
+        let settings = app.descendants(matching: .any)["admin.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let field = app.textFields["settings.name"]
+        XCTAssertTrue(field.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        let live = app.buttons["home.tab.0"]
+        XCTAssertTrue(live.isHittable)
+        let bottom = live.frame.maxY
+
+        field.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(live.waitForNonExistence(timeout: 2))
+        XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY)
+
+        field.typeText("\n")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(live.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(live.frame.maxY, bottom, accuracy: 1)
+    }
+
+    @MainActor
+    func testTabsKeepPushedScreensUntilReselected() {
+        let app = login("admin")
+        app.buttons["wall.menu"].tap()
+        let account = app.descendants(matching: .any)["wall.account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 4))
+        account.tap()
+        let password = app.descendants(matching: .any)["account.password"]
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+
+        selectTab(3, in: app)
+        let settings = app.descendants(matching: .any)["admin.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let field = app.textFields["settings.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+
+        selectTab(0, in: app)
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        selectTab(0, in: app)
+        XCTAssertTrue(app.buttons["camera.0"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(password.exists)
+
+        selectTab(3, in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        selectTab(3, in: app)
+        XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(field.exists)
+    }
+
+    @MainActor
+    func testReselectingLiveAndEventsScrollsToTop() {
+        let app = login("viewer")
+        for (index, id) in ["camera.0", "event.0"].enumerated() {
+            if index != 0 { selectTab(index, in: app) }
+            let first = app.buttons[id]
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            let top = first.frame.minY
+            app.scrollViews.firstMatch.swipeUp()
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: false, timeout: 4))
+            selectTab(index, in: app)
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            XCTAssertEqual(first.frame.minY, top, accuracy: 2)
+        }
     }
 
     @MainActor

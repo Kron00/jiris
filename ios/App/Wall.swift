@@ -22,6 +22,8 @@ enum WallSize: Int {
 }
 
 struct Wall: View {
+    let reselection: Int
+    @State private var scroll = ScrollPosition()
     @Environment(Store.self) var store
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("wall.size") private var size = WallSize.large
@@ -51,6 +53,7 @@ struct Wall: View {
                     }
                 }.padding(.horizontal, Iris.inset).padding(.top, 8)
             }
+            .scrollPosition($scroll)
             .defaultScrollAnchor(store.cameras.count == 1 ? .center : .top, for: .alignment)
             .onScrollPhaseChange { _, phase in
                 motion.scrolling = phase.isScrolling
@@ -99,6 +102,7 @@ struct Wall: View {
                         }
                         Button(L.layout, systemImage: "square.grid.2x2") { editing = true }
                         Button(L.account, systemImage: "person.crop.circle") { account = true }
+                            .accessibilityIdentifier("wall.account")
                     }
                     .accessibilityIdentifier("wall.menu")
                 }.sharedBackgroundVisibility(.hidden)
@@ -120,6 +124,10 @@ struct Wall: View {
                     Color.clear.onAppear { focus = nil }
                 }
             }
+        }
+        .onChange(of: reselection) {
+            account = false
+            scroll.scrollTo(edge: .top)
         }
     }
     func tile(_ camera: Camera) -> some View {

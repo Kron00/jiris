@@ -10,6 +10,8 @@ extension Store {
 }
 
 struct Admin: View {
+    let reselection: Int
+    @State private var expanded = false
     @Environment(Store.self) var store
     var body: some View {
         NavigationStack {
@@ -28,7 +30,7 @@ struct Admin: View {
                         .accessibilityIdentifier("admin.settings")
                     NavigationLink(L.health) { Health() }
                         .listRowSeparator(.hidden)
-                    DisclosureGroup(L.more) {
+                    DisclosureGroup(L.more, isExpanded: $expanded) {
                         NavigationLink(L.detection) { Detectors() }
                             .listRowSeparator(.hidden)
                         NavigationLink(L.tokens) { Tokens() }
@@ -46,5 +48,8 @@ struct Admin: View {
                 .irisTitle(L.recorder)
             }
         }
+        // Recorder has nested destination-based links with no bound path.
+        // Only a deliberate second tap resets that stack and its list offset.
+        .id(reselection)
     }
 }

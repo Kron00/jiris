@@ -18,6 +18,8 @@ struct EventFilter: Equatable {
     }
 }
 struct EventsView: View {
+    let reselection: Int
+    @State private var scroll = ScrollPosition()
     @Environment(Store.self) var store
     @State private var filter = EventFilter()
     @State private var rows: [Event] = []
@@ -91,6 +93,8 @@ struct EventsView: View {
                 }.padding(.horizontal, Iris.inset).padding(.vertical, 8)
                 if let next { Button(L.more) { Task { await load(cursor: next) } } }
             }
+            .scrollPosition($scroll)
+            .onChange(of: reselection) { scroll.scrollTo(edge: .top) }
             .background(Iris.canvas).irisTitle(L.events)
             .overlay {
                 if rows.isEmpty {

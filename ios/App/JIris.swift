@@ -203,12 +203,12 @@ private enum HomeTab: Int, CaseIterable {
         }
     }
 
-    @MainActor @ViewBuilder var screen: some View {
+    @MainActor @ViewBuilder func screen(reselection: Int) -> some View {
         switch self {
-        case .live: Wall()
-        case .events: EventsView()
+        case .live: Wall(reselection: reselection)
+        case .events: EventsView(reselection: reselection)
         case .timeline: Review()
-        case .recorder: Admin()
+        case .recorder: Admin(reselection: reselection)
         }
     }
 }
@@ -216,6 +216,8 @@ private enum HomeTab: Int, CaseIterable {
 struct Home: View {
     @Environment(Store.self) var store
     @Environment(\.verticalSizeClass) private var vertical
+    @State private var keyboardVisible = false
+    @State private var reselections: [HomeTab: Int] = [:]
 
     var body: some View {
         @Bindable var store = store
@@ -225,17 +227,22 @@ struct Home: View {
         TabView(selection: $store.tab) {
             ForEach(tabs, id: \.rawValue) { tab in
                 Tab(tab.title, systemImage: tab.icon, value: tab.rawValue) {
-                    tab.screen.toolbar(.hidden, for: .tabBar)
+                    tab.screen(reselection: reselections[tab, default: 0])
+                        .toolbar(.hidden, for: .tabBar)
                 }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if store.tab != HomeTab.timeline.rawValue || vertical != .compact {
+            if !keyboardVisible && (store.tab != HomeTab.timeline.rawValue || vertical != .compact) {
                 HStack(spacing: 0) {
                     ForEach(tabs, id: \.rawValue) { tab in
                         let selected = store.tab == tab.rawValue
                         Button {
-                            store.tab = tab.rawValue
+                            if selected {
+                                reselections[tab, default: 0] += 1
+                            } else {
+                                store.tab = tab.rawValue
+                            }
                         } label: {
                             VStack(spacing: 3) {
                                 Image(systemName: tab.icon)
@@ -259,6 +266,14 @@ struct Home: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityAddTraits(.isTabBar)
             }
+        }
+        // Remove only the tab inset while the keyboard covers it. Forms
+        // still receive the keyboard safe area and can scroll to the field.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            keyboardVisible = false
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if store.offline {
@@ -455,6 +470,7 @@ struct AccountView: View {
             } label: {
                 Label(L.newPassword, systemImage: "lock").labelStyle(RecorderLabel())
             }
+            .accessibilityIdentifier("account.password")
             Button {
                 Task {
                     await store.perform {
