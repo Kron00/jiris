@@ -66,7 +66,7 @@ var tailnet = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustP
 // protected says if nobody can read this request on its way: HTTPS, the tunnel, Tailscale, or from
 // this PC itself.
 func protected(r *http.Request) bool {
-	if r.TLS != nil || r.Context().Value(tunnelKey{}) != nil {
+	if r.TLS != nil || r.Context().Value(tunnelKey{}) != nil || r.Context().Value(localKey{}) != nil {
 		return true
 	}
 	from, err := netip.ParseAddrPort(r.RemoteAddr)

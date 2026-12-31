@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Kron00/jiris/internal/access"
+	"github.com/Kron00/jiris/internal/agent"
 	"github.com/Kron00/jiris/internal/alert"
 	"github.com/Kron00/jiris/internal/api"
 	"github.com/Kron00/jiris/internal/cameras"
@@ -39,6 +40,9 @@ func env(name, other string) string {
 }
 
 func main() {
+	if filepath.Base(os.Args[0]) == "jiris" { // the same file with another name
+		os.Exit(agent.Command(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if err := run(); err != nil {
 		slog.Error("jirisd stopped", "error", err)
 		os.Exit(1)
@@ -106,10 +110,11 @@ func run() error {
 	if err := server.WebRTC.Open(); err != nil {
 		slog.Error("no WebRTC, the apps use HLS", "error", err)
 	}
-	web := &http.Server{Handler: server.Handler(), ConnContext: api.FromTunnel,
+	local := os.Getenv("JIRIS_LOCAL_SOCKET")
+	web := &http.Server{Handler: server.Handler(), ConnContext: api.Entrance(local),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	go everyMinute(ctx, server)
-	failed := make(chan error, 3)
+	failed := make(chan error, 4)
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		stop()
@@ -124,17 +129,16 @@ func run() error {
 			failed <- web.Serve(tls.NewListener(secure, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}))
 		}()
 	}
-	if path := os.Getenv("JIRIS_TUNNEL_SOCKET"); path != "" {
-		os.Remove(path)
-		tunnel, err := net.Listen("unix", path)
-		if err == nil {
-			err = os.Chmod(path, 0o660) // for the group that cloudflared is in
+	for path, mode := range map[string]os.FileMode{os.Getenv("JIRIS_TUNNEL_SOCKET"): 0o660, local: 0o600} { // cloudflared is in the group
+		if path == "" {
+			continue
 		}
+		socket, err := listenUnix(path, mode)
 		if err != nil {
-			slog.Error("no entrance for the tunnel", "error", err)
-		} else {
-			go func() { failed <- web.Serve(tunnel) }()
+			slog.Error("no socket", "path", path, "error", err)
+			continue
 		}
+		go func() { failed <- web.Serve(socket) }()
 	}
 	slog.Info("jirisd runs", "version", version, "address", listener.Addr().String())
 	select {
@@ -153,6 +157,20 @@ func run() error {
 	defer cancel()
 	web.Shutdown(end)
 	return nil
+}
+
+// listenUnix opens a socket that nobody else can use, not even for the moment before its mode is set.
+func listenUnix(path string, mode os.FileMode) (net.Listener, error) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	old := syscall.Umask(0o177)
+	socket, err := net.Listen("unix", path)
+	syscall.Umask(old)
+	if err != nil {
+		return nil, err
+	}
+	return socket, os.Chmod(path, mode)
 }
 
 // eventsOf starts everything that looks at pictures or acts on them. Recording does not need any of it.

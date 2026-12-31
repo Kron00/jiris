@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Kron00/jiris/internal/access"
+	"github.com/Kron00/jiris/internal/agent"
 	"github.com/Kron00/jiris/internal/alert"
 	"github.com/Kron00/jiris/internal/cameras"
 	"github.com/Kron00/jiris/internal/detect"
@@ -144,10 +145,22 @@ func (a *Server) Handler() http.Handler {
 	admin("PATCH /api/v1/settings", a.updateSettings)
 	admin("GET /api/v1/changes", a.listChanges)
 	admin("POST /api/v1/changes/{id}/undo", a.undoChange)
+	mux.Handle("/mcp", a.agents(agent.Handler(a.Version, mux)))
 	mux.Handle("/", a.wrap("", func(http.ResponseWriter, *http.Request, *access.Session) error {
 		return fail(http.StatusNotFound, "not_found", "there is nothing at this address")
 	}))
 	return mux
+}
+
+// agents lets only somebody with a token in, and nobody from the internet.
+func (a *Server) agents(tools http.Handler) http.Handler {
+	return a.wrap("viewer", func(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
+		if r.Context().Value(tunnelKey{}) != nil {
+			return fail(http.StatusForbidden, "use_tailscale", "agents come over Tailscale")
+		}
+		tools.ServeHTTP(w, agent.From(r))
+		return nil
+	})
 }
 
 func (a *Server) wrap(role string, h handler) http.Handler {
@@ -163,7 +176,9 @@ func (a *Server) wrap(role string, h handler) http.Handler {
 		if role != "" {
 			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			var err error
-			if media := forMedia(r); !ok && media != "" {
+			if r.Context().Value(localKey{}) != nil {
+				session, err = a.Access.Local(r.Context())
+			} else if media := forMedia(r); !ok && media != "" {
 				session, err = a.Access.CheckMedia(r.Context(), media)
 			} else if !ok {
 				err = access.ErrWrong
@@ -259,15 +274,24 @@ func patch(r *http.Request, v any) error {
 	return nil
 }
 
-type tunnelKey struct{}
+type (
+	tunnelKey struct{}
+	localKey  struct{}
+)
 
-// FromTunnel notes which connections come through the Cloudflare tunnel: those on the Unix
-// socket, which only cloudflared can open. Use it as http.Server.ConnContext.
-func FromTunnel(ctx context.Context, c net.Conn) context.Context {
-	if _, ok := c.(*net.UnixConn); ok {
+// Entrance notes which connections come through the Cloudflare tunnel: those on the Unix socket that
+// only cloudflared can open. Connections on the socket local are from root on this PC. Use it as
+// http.Server.ConnContext.
+func Entrance(local string) func(context.Context, net.Conn) context.Context {
+	return func(ctx context.Context, c net.Conn) context.Context {
+		if _, ok := c.(*net.UnixConn); !ok {
+			return ctx
+		}
+		if local != "" && c.LocalAddr().String() == local {
+			return context.WithValue(ctx, localKey{}, true)
+		}
 		return context.WithValue(ctx, tunnelKey{}, true)
 	}
-	return ctx
 }
 
 // address is who asks. Cloudflare's header counts only in the tunnel. Anybody else could make it up.
@@ -632,7 +656,7 @@ func (a *Server) camera(c model.Camera, s *access.Session) publicCamera {
 			c.Sub = &model.Stream{}
 		}
 	}
-	return publicCamera{Camera: c, Status: a.Cameras.Status(c.ID), Can: map[string]bool{"ptz": false, "talk": false, "audio": c.Audio}}
+	return publicCamera{Camera: c, Status: a.Cameras.Status(c.ID), Can: map[string]bool{"audio": c.Audio}}
 }
 
 func (a *Server) listCameras(w http.ResponseWriter, r *http.Request, s *access.Session) error {

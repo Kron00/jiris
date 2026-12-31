@@ -213,7 +213,6 @@ type Event struct {
 	Score        float64    `json:"score"`
 	Zones        []string   `json:"zones"`
 	Box          []float64  `json:"box,omitempty"`
-	Plate        *string    `json:"plate"`
 	StartedAt    time.Time  `json:"started_at"`
 	EndedAt      *time.Time `json:"ended_at"`
 	HasRecording bool       `json:"has_recording"`

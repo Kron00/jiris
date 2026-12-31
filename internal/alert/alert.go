@@ -41,7 +41,6 @@ type Alerts struct {
 	Settings func(context.Context) (model.Settings, error)
 	Profile  func() string             // the active one
 	Picture  func(event string) string // path of the picture of an event
-	Preset   func(ctx context.Context, cameraID, preset string) error
 
 	// For tests. Empty: Apple's servers.
 	APNs   string
@@ -195,11 +194,6 @@ func (a *Alerts) fire(ctx context.Context, settings model.Settings, rule model.A
 			err = a.webhook(ctx, action, e, name)
 		case "mqtt":
 			err = a.mqtt(settings, action, e, name)
-		case "ptz_preset":
-			err = errors.New("this camera cannot move")
-			if a.Preset != nil {
-				err = a.Preset(ctx, action.CameraID, action.PresetID)
-			}
 		default:
 			err = errors.New("not supported")
 		}

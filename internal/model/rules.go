@@ -135,15 +135,13 @@ func (a ActiveProfile) Active(profiles []Profile, now time.Time) (active, schedu
 
 // Action is what an alert does.
 type Action struct {
-	Kind     string   `json:"kind"`
-	UserIDs  []string `json:"user_ids"` // push: nil means everybody who may see the camera
-	To       []string `json:"to,omitempty"`
-	URL      string   `json:"url,omitempty"`
-	Method   string   `json:"method,omitempty"`
-	Topic    string   `json:"topic,omitempty"`
-	CameraID string   `json:"camera_id,omitempty"`
-	PresetID string   `json:"preset_id,omitempty"`
-	Picture  *bool    `json:"picture,omitempty"`
+	Kind    string   `json:"kind"`
+	UserIDs []string `json:"user_ids"` // push: nil means everybody who may see the camera
+	To      []string `json:"to,omitempty"`
+	URL     string   `json:"url,omitempty"`
+	Method  string   `json:"method,omitempty"`
+	Topic   string   `json:"topic,omitempty"`
+	Picture *bool    `json:"picture,omitempty"`
 }
 
 // AlertRule says which events somebody wants to hear about. nil lists mean all.
@@ -198,12 +196,8 @@ func (r *AlertRule) Check() error {
 			} else if a.Method != "GET" && a.Method != "POST" {
 				return invalid(field+"method", "use GET or POST")
 			}
-		case "ptz_preset":
-			if a.CameraID == "" || a.PresetID == "" {
-				return invalid(field+"preset_id", "name camera_id and preset_id")
-			}
 		default:
-			return invalid(field+"kind", "use push, email, webhook, mqtt or ptz_preset")
+			return invalid(field+"kind", "use push, email, webhook or mqtt")
 		}
 	}
 	return r.Schedule.check("schedule")
