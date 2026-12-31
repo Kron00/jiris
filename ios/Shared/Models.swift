@@ -1,0 +1,158 @@
+import Foundation
+
+enum Role: String, Codable, CaseIterable {
+    case viewer, `operator`, admin
+    var controls: Bool { self != .viewer }
+    var manages: Bool { self == .admin }
+}
+struct User: Codable, Identifiable {
+    var id: String
+    var username: String
+    var role: Role
+    var cameraIds: [String]?
+}
+struct Access: Decodable, Identifiable {
+    let id, name: String
+    let role: Role
+    let lastUsedAt: Date?
+}
+struct Grant: Decodable { let token, id: String }
+struct PushTarget: Encodable { var kind = "apns"; let token: String }
+struct SignIn: Encodable {
+    var username: String?
+    var password: String?
+    var code: String?
+    let deviceName: String
+    var push: PushTarget?
+}
+struct Password: Encodable { var current: String?; let password: String }
+struct Invitation: Decodable { let link: URL }
+struct Invite: Encodable { let userId: String; var invitation = true }
+struct Agent: Encodable { let name: String; let role: Role }
+struct Account: Encodable {
+    var username: String
+    var role: Role
+    var cameraIds: [String]?
+    enum CodingKeys: CodingKey { case username, role, cameraIds }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(username, forKey: .username)
+        try c.encode(role, forKey: .role)
+        try c.encode(cameraIds, forKey: .cameraIds)
+    }
+}
+struct Camera: Decodable, Identifiable {
+    struct Status: Decodable { let state: String; let recording: Bool?; let problem: String?; let width, height: Int? }
+    struct Ability: Decodable { let ptz, talk, audio: Bool?; let presets: [Preset]? }
+    struct Preset: Decodable, Identifiable { let id, name: String }
+    let id: String
+    let name: String?
+    let status: Status
+    let can: Ability?
+    let enabled, audio: Bool?
+    let main, sub: Source?
+    let onvifUrl, username: String?
+    let record: Recording?
+    let motion: Motion?
+    let detect: Detection?
+    let zones: [Zone]?
+    var title: String { name ?? id }
+}
+struct Source: Codable { var url: String; var transport: String? }
+struct Recording: Codable { var mode: String?; var preSeconds, postSeconds, keepDays, maxGb: Int? }
+struct Motion: Codable { var enabled: Bool?; var sensitivity: Int?; var masks: [Polygon]? }
+struct Detection: Codable { var enabled: Bool?; var labels: [String]?; var minScore, fps: Double? }
+typealias Polygon = [[Double]]
+struct Zone: Codable { var id: String?; var name: String; var area: Polygon; var labels: [String]?; var minSeconds: Double? }
+struct CameraInput: Encodable {
+    var name, username, password, onvifUrl: String?
+    var enabled, audio: Bool?
+    var main, sub: Source?
+    var record: Recording?
+    var motion: Motion?
+    var detect: Detection?
+    var zones: [Zone]?
+}
+struct Found: Decodable { let address: String; let maker, model: String?; let added: Bool? }
+struct ProbeInput: Encodable { let address, username, password: String }
+struct Probe: Decodable {
+    struct Stream: Decodable { let url: String; let suggested: String? }
+    let onvifUrl, model: String?
+    let streams: [Stream]?
+}
+struct PTZ: Encodable { var action = "move"; var pan, tilt, zoom: Double?; var ms = 350; var presetId: String? }
+struct Event: Decodable, Identifiable {
+    let id, cameraId, label: String
+    let startedAt: Date
+    let endedAt: Date?
+    let zones: [String]?
+    let starred, reviewed, hasRecording: Bool?
+    let note: String?
+}
+struct EventEdit: Encodable { var starred, reviewed: Bool?; var note: String? }
+struct EventPage: Decodable { let events: [Event]; let next: String? }
+struct Span: Codable, Equatable {
+    let from, to: Date
+    var duration: Double { max(0, to.timeIntervalSince(from)) }
+    func fraction(_ time: Date) -> Double { duration == 0 ? 0 : min(1,max(0,time.timeIntervalSince(from)/duration)) }
+    func at(_ fraction: Double) -> Date { from.addingTimeInterval(duration * min(1,max(0,fraction))) }
+    var query: [URLQueryItem] { [.init(name:"from",value:from.ISO8601Format()),.init(name:"to",value:to.ISO8601Format())] }
+}
+struct Timeline: Decodable {
+    struct Mark: Decodable { let id, label: String; let from: Date; let to: Date? }
+    let cameraId: String
+    let recorded, motion: [Span]?
+    let events: [Mark]?
+    static func next(_ rows: [Self], after: Date) -> Date? {
+        rows.flatMap { $0.events ?? [] }.map(\.from).filter { $0 > after }.min()
+    }
+}
+struct ExportInput: Encodable { let cameraId: String; let from, to: Date }
+struct Export: Decodable, Identifiable { let id, state: String; let progress: Double?; let cameraId: String?; let from: Date? }
+struct Detector: Decodable, Identifiable { let id, kind, name, state: String; let model: String?; let msPerFrame: Double? }
+struct Hardware: Codable { var order: [String]; var model: String?; var plates: Bool? }
+struct Schedule: Codable { var days: [String]; var from, to: String }
+struct Profile: Decodable, Identifiable { let id, name: String; let active: Bool?; let schedule: [Schedule]? }
+struct Mode: Encodable { var name: String; var schedule: [Schedule]? }
+struct Rule: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let enabled: Bool?
+    let cameraIds, profileIds, labels, zoneNames: [String]?
+    let minScore: Double?
+    let cooldownSeconds: Int?
+    let actions: [Delivery]
+}
+struct Delivery: Codable {
+    var kind: String
+    var userIds, to: [String]?
+    var url, method, topic, cameraId, presetId: String?
+    var picture: Bool?
+}
+struct RuleInput: Encodable {
+    var name: String; var enabled: Bool
+    var cameraIds, profileIds, labels: [String]?
+    var minScore: Double
+    var cooldownSeconds: Int
+    var actions: [Delivery]
+}
+struct Outcome: Decodable { let action: String; let ok: Bool; let problem: String? }
+struct SystemInfo: Decodable {
+    struct Disk: Decodable { let path, health: String; let totalGb, usedGb: Double }
+    struct Problem: Decodable { let code: String; let cameraId: String? }
+    let name, version: String?
+    let cpuPercent, memoryPercent, daysOfRecording, temperature: Double?
+    let disks: [Disk]?
+    let problems: [Problem]?
+}
+struct Update: Decodable { let version, newest, notes, problem: String?; let state: String; let canRollBack: Bool? }
+struct ChangePage: Decodable { let changes: [Change]; let next: String? }
+struct Change: Decodable, Identifiable {
+    let id, by, operation: String
+    let targetId: String?
+    let at: Date
+    let byAgent, canUndo: Bool?
+}
+struct UpdateAction: Encodable { let action: String }
+struct Empty: Decodable {}
+

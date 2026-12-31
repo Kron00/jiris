@@ -1,0 +1,132 @@
+import Foundation
+
+struct APIError: Error, Decodable {
+    let code: String
+    var status: Int?
+    init(_ code: String, _ status: Int? = nil) { self.code = code; self.status = status }
+}
+
+struct Session: Codable, Equatable {
+    let server: URL
+    let token: String
+    var needsPassword: Bool
+}
+struct PairLink: Equatable {
+    let server: URL
+    let code: String
+    init?(_ url: URL) {
+        guard let components = URLComponents(url:url,resolvingAgainstBaseURL:false),
+              components.scheme == "jiris", components.host == "pair",
+              let host = components.queryItems?.first(where: {$0.name == "host"})?.value,
+              !host.isEmpty, host.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }),
+              let server = URL(string:"https://" + host), server.host != nil,
+              let code = components.queryItems?.first(where: {$0.name == "code"})?.value, !code.isEmpty else { return nil }
+        self.server = server
+        self.code = code
+    }
+}
+
+struct Route<Result: Decodable> {
+    let path, method: String
+    var query: [URLQueryItem]
+    var body: Data?
+    init(_ path: String, method: String = "GET", query: [URLQueryItem] = []) {
+        self.path = path; self.method = method; self.query = query
+    }
+    init(_ path: String, _ method: String, _ input: some Encodable) throws {
+        self.init(path, method: method)
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        encoder.dateEncodingStrategy = .iso8601
+        body = try encoder.encode(input)
+    }
+}
+extension Route where Result == Grant {
+    static func signIn(_ input: SignIn) throws -> Self { try .init(input.code == nil ? "login":"pair","POST",input) }
+}
+extension Route where Result == Empty {
+    static func password(_ value: Password) throws -> Self { try .init("me/password","PUT",value) }
+    static func delete(_ path:String) -> Self { .init(path,method:"DELETE") }
+    static func post(_ path:String) -> Self { .init(path,method:"POST") }
+}
+extension URL {
+    func sameOrigin(_ other: URL) -> Bool {
+        scheme == other.scheme && host == other.host && port == other.port && user == nil && password == nil
+    }
+}
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
+}
+struct API: Equatable {
+    let server: URL
+    var token: String?
+    static let network: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpMaximumConnectionsPerHost = 24
+        config.httpShouldSetCookies = false
+        return URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
+    }()
+    static var decoder: JSONDecoder {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        d.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            if let date = try? Date(text,strategy:.iso8601) { return date }
+            return try Date(text,strategy:.iso8601.time(includingFractionalSeconds:true))
+        }
+        return d
+    }
+    func url(_ path: String, _ query: [URLQueryItem] = []) -> URL {
+        let base = server.appending(path:"api/v1").appending(path:path)
+        return query.isEmpty ? base : base.appending(queryItems:query)
+    }
+    func request(_ url: URL, _ method: String = "GET") throws -> URLRequest {
+        guard url.sameOrigin(server) else { throw APIError("origin") }
+        var req = URLRequest(url:url)
+        req.httpMethod = method
+        if let token { req.setValue("Bearer " + token,forHTTPHeaderField:"Authorization") }
+        return req
+    }
+    static func validate(_ response: URLResponse, data: Data = Data()) throws -> HTTPURLResponse {
+        guard let http = response as? HTTPURLResponse else { throw APIError("response") }
+        guard (200..<300).contains(http.statusCode) else {
+            let error = try? decoder.decode(APIError.self,from:data)
+            throw APIError(error?.code ?? "http",http.statusCode)
+        }
+        return http
+    }
+    @concurrent func data(_ req: URLRequest) async throws -> (Data,HTTPURLResponse) {
+        let (data,response) = try await Self.network.data(for:req)
+        return (data,try Self.validate(response,data:data))
+    }
+    @concurrent func send<T: Decodable & Sendable>(_ route: Route<T>) async throws -> T {
+        var req = try request(url(route.path,route.query),route.method)
+        if let body = route.body {
+            req.httpBody = body
+            req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        }
+        let (data,_) = try await data(req)
+        return try Self.decoder.decode(T.self,from:T.self == Empty.self ? Data("{}".utf8) : data)
+    }
+    func image(_ path:String, query:[URLQueryItem] = []) async throws -> Data {
+        try await data(request(url(path,query))).0
+    }
+    func export(_ id:String) async throws -> URL {
+        let (file,response) = try await Self.network.download(for:request(url("exports/\(id)/file")))
+        _ = try Self.validate(response)
+        let destination = URL.temporaryDirectory.appending(path:UUID().uuidString + ".mp4")
+        try FileManager.default.moveItem(at:file,to:destination)
+        return destination
+    }
+}
+
+
+extension API {
+    static func address(_ value:String) -> URL? {
+        let input = value.contains("://") ? value : "https://" + value
+        guard let url = URL(string:input), url.scheme == "https", let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil, url.path.isEmpty || url.path == "/" else { return nil }
+        return url
+    }
+}

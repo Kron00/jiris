@@ -1,0 +1,3 @@
+JIRIS_BUNDLE_ID = com.example.jiris
+JIRIS_SERVER =
+#include? "Local.xcconfig"
