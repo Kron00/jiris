@@ -9,10 +9,11 @@
 #   key.p8        an App Store Connect API key with the role Admin, so that Apple can sign for us
 #   ids           KEY_ID=, ISSUER_ID= and TEAM_ID=, one on each line
 #   app.xcconfig  JIRIS_BUNDLE_ID and JIRIS_SERVER, see Config/Local.example.xcconfig
-# MAC is the ssh name of a Mac with Xcode. The key is there only while this runs.
+#   mac           the ssh name of a Mac with Xcode, or set MAC. The key is there only while this runs
 set -euo pipefail
 cd "$(dirname "$0")"
-MAC=${MAC:-devbook} DIR=${DIR:-Library/Caches/jiris-send} KEYS=${KEYS:-$HOME/.config/jiris/apple}
+DIR=${DIR:-Library/Caches/jiris-send} KEYS=${KEYS:-$HOME/.config/jiris/apple}
+MAC=${MAC:-$(cat "$KEYS/mac")}
 [[ $DIR =~ ^Library/Caches/jiris-[a-z]+$ ]] || { echo "DIR has to be Library/Caches/jiris-NAME" >&2; exit 2; }
 check=
 case ${1:-} in --check) check=1 ;; '') ;; *) sed -n 2,14p "$0"; exit 2 ;; esac
