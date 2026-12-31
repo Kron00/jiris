@@ -23,15 +23,43 @@ import UserNotifications
         #endif
         return Vault.read()
     }()
+    @ObservationIgnored let streams = StreamPool()
+    @ObservationIgnored var pipStreamKey: StreamKey?
     // Start decoding while SwiftUI builds the first scene. A new login must
     // never inherit a previous session's still.
     @ObservationIgnored private(set) var initialStill: LaunchStill?
     var showingLaunchStill = false
     init() {
         if let session, !session.needsPassword {
-            initialStill = LaunchStill(api: API(server: session.server, token: session.token))
-            showingLaunchStill = true
+            let origin = API(server: session.server, token: session.token, fingerprint: session.fingerprint)
+            let savedCameras = Frames.loadCamerasSync(session.token)
+            let savedUser = Frames.loadUserSync(session.token)
+            if !savedCameras.isEmpty {
+                cameras = savedCameras
+                user = savedUser
+                let ordered = Self.orderedCameras(savedCameras)
+                Frames.preload(origin, ids: Array(ordered.prefix(6).map(\.id)))
+                // Start live requests immediately in parallel with /me, /cameras, and route racing.
+                streams.prewarm(api: origin, cameras: ordered, limit: 6)
+                showingLaunchStill = false
+                if session.server.scheme == "https", session.fingerprint == nil, let local = session.local {
+                    Task { @MainActor [weak self] in
+                        if let home = await local.direct(for: origin), let self, self.session == session {
+                            self.setDirect(home)
+                        }
+                    }
+                }
+            } else {
+                initialStill = LaunchStill(api: origin)
+                showingLaunchStill = true
+            }
         }
+    }
+    static func orderedCameras(_ list: [Camera]) -> [Camera] {
+        let data = UserDefaults.standard.data(forKey: "wall.order") ?? Data()
+        let ids = (try? JSONDecoder().decode([String].self, from: data)) ?? []
+        let byID = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+        return ids.compactMap { byID[$0] } + list.filter { !ids.contains($0.id) }
     }
     var isolatedTest: Bool {
         #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
@@ -71,6 +99,11 @@ import UserNotifications
     }
     var networkRevision = 0
     private var direct: API?
+    private func setDirect(_ next: API?) {
+        guard direct != next else { return }
+        direct = next
+        streams.switchAPI(api)
+    }
     var api: API {
         guard let session else { return API(server: URL(fileURLWithPath: "/")) }
         if let direct, direct.token == session.token { return direct }
@@ -140,8 +173,16 @@ import UserNotifications
         session = saved
     }
     func clear() {
+        streams.stopAll()
+        pipStreamKey = nil
         initialStill = nil
-        if let token = session?.token { Task { await Frames.clear(token) } }
+        showingLaunchStill = false
+        let token = session?.token
+        Strips.shared.clear(token: token)
+        if let token {
+            Frames.clearMemory(token)
+            Task { await Frames.clear(token) }
+        }
         if !isolatedTest { Vault.clear() }
         Task { await MediaTokens.shared.reset() }
         direct = nil
@@ -159,31 +200,77 @@ import UserNotifications
         clear()
         _ = try? await client.send(.post("logout"))
     }
-    func reload() async throws {
-        let client = api
+    private static func fetchOverview(_ client: API) async throws -> (API, User, [Camera]) {
         async let camerasRequest = client.send(Route<[Camera]>("cameras"))
         let me = try await client.send(Route<User>("me"))
-        guard client == api, !Task.isCancelled else { return }
-        // Apply role changes immediately. On first launch retain the still
-        // until both responses are available, avoiding an empty wall.
+        let list = try await camerasRequest
+        return (client, me, list)
+    }
+    func reload() async throws {
+        guard let saved = session else { return }
+        let startClient = api
+        let winner: (API, User, [Camera])
+        if direct == nil, saved.server.scheme == "https", saved.fingerprint == nil, let local = saved.local,
+            !local.addresses.isEmpty
+        {
+            // Ask the home address and the tunnel at the same time and use whoever answers first.
+            winner = try await raceOverview(tunnel: startClient, local: local)
+        } else {
+            winner = try await Self.fetchOverview(startClient)
+        }
+        let (client, me, list) = winner
+        guard session == saved, !Task.isCancelled else { return }
+        if client.transport != nil && direct == nil {
+            setDirect(client)
+        }
         if user != nil { user = me }
         if !me.role.controls { profiles = [] }
         if !me.role.manages {
             if tab == 3 { tab = 0 }
         }
-        let list = try await camerasRequest
-        guard client == api, !Task.isCancelled else { return }
         cameras = list
         user = me
         initialStill = nil
+        showingLaunchStill = false
         offline = false
         revision += 1
+        let token = saved.token
+        Task {
+            await Frames.saveCameras(token, cameras: list)
+            await Frames.saveUser(token, user: me)
+        }
         if me.role.controls {
             let modes: [Profile]
             do { modes = try await client.send(Route<[Profile]>("profiles")) } catch let error as APIError
                 where error.status == 404
             { modes = [] }
-            if client == api, controls { profiles = modes }
+            if session == saved, controls { profiles = modes }
+        }
+    }
+    private func raceOverview(tunnel: API, local: LocalAccess) async throws -> (API, User, [Camera]) {
+        try await withThrowingTaskGroup(of: (API, User, [Camera])?.self) { group in
+            group.addTask {
+                try await Self.fetchOverview(tunnel)
+            }
+            group.addTask {
+                guard let home = await local.direct(for: tunnel) else { return nil }
+                return try await Self.fetchOverview(home)
+            }
+            var firstError: (any Error)?
+            while let outcome = await { () -> Result<(API, User, [Camera])?, any Error>? in
+                do { return try await group.next().map(Result.success) } catch { return .failure(error) }
+            }() {
+                switch outcome {
+                case .success(let value):
+                    if let value {
+                        group.cancelAll()
+                        return value
+                    }
+                case .failure(let error):
+                    if firstError == nil { firstError = error }
+                }
+            }
+            throw firstError ?? APIError("network")
         }
     }
     var notificationsEnabled = UserDefaults.standard.bool(forKey: "notifications")
@@ -205,7 +292,7 @@ import UserNotifications
         _ = try? await api.send(Route<Empty>("me/push", "PUT", push))
     }
     // Local discovery runs alongside the first read. When a probe wins,
-    // changing the server restarts the subscription on the verified origin.
+    // running video streams migrate to the home origin without going black.
     func selectRoute(_ saved: Session) async {
         guard saved.server.scheme == "https" else { return }
         let origin = API(server: saved.server, token: saved.token, fingerprint: saved.fingerprint)
@@ -216,30 +303,61 @@ import UserNotifications
                     return
                 }
                 if !isolatedTest { try Vault.save(updated) }
-                direct = API(
+                let home = API(
                     server: saved.server, token: saved.token, fingerprint: saved.fingerprint,
                     publicServer: updated.server)
                 session = updated
+                setDirect(home)
             } catch { if session == saved && !Task.isCancelled { explain(error) } }
             return
         }
         let persisted = isolatedTest ? nil : Vault.read()
         let cached = persisted?.token == saved.token ? persisted?.local : saved.local
         if let cached, let home = await cached.direct(for: origin), !Task.isCancelled, session == saved {
-            direct = home
+            setDirect(home)
             return
         }
         guard !Task.isCancelled, session == saved else { return }
-        direct = nil
+        setDirect(nil)
         do {
             let local = try await origin.send(Route<LocalAccess>("local"))
             guard !Task.isCancelled, session == saved, local != cached else { return }
             var copy = saved
             copy.local = local
             if !isolatedTest { try Vault.save(copy) }
-            let home = await local.direct(for: origin)
-            if !Task.isCancelled, session == saved { direct = home }
+            if let home = await local.direct(for: origin), !Task.isCancelled, session == saved {
+                setDirect(home)
+            }
         } catch { return }
+    }
+    private struct CameraStatusPatch: Decodable {
+        let id: String
+        let status: Camera.Status
+    }
+    private func applyCameraStatus(_ raw: String) -> Bool {
+        let data = Data(raw.utf8)
+        if let full = try? API.decoder.decode(Camera.self, from: data),
+            let idx = cameras.firstIndex(where: { $0.id == full.id })
+        {
+            cameras[idx] = full
+            if let token = session?.token {
+                let snapshot = cameras
+                Task { await Frames.saveCameras(token, cameras: snapshot) }
+            }
+            return true
+        }
+        if let patch = try? API.decoder.decode(CameraStatusPatch.self, from: data),
+            let idx = cameras.firstIndex(where: { $0.id == patch.id })
+        {
+            let existing = cameras[idx]
+            cameras[idx] = Camera(
+                id: existing.id, name: existing.name, status: patch.status, can: existing.can,
+                enabled: existing.enabled, audio: existing.audio, main: existing.main, sub: existing.sub,
+                onvifUrl: existing.onvifUrl, username: existing.username, record: existing.record,
+                motion: existing.motion, detect: existing.detect, zones: existing.zones)
+            return true
+        }
+        return false
     }
     func listen() async {
         guard let session, !session.needsPassword else { return }
@@ -261,8 +379,11 @@ import UserNotifications
                     guard api == client else { return }
                     if line.hasPrefix("event:") { event = line.dropFirst(6).trimmingCharacters(in: .whitespaces) }
                     if line.hasPrefix("data:") {
+                        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
                         if event.hasPrefix("event.") || event.hasPrefix("system.") || event.hasPrefix("update.") {
                             revision += 1
+                        } else if event == "camera.status" && applyCameraStatus(payload) {
+                            // Updated camera metadata in place without restarting working streams.
                         } else {
                             if event == "settings.changed", session.fingerprint != nil {
                                 await selectRoute(session)
@@ -278,7 +399,7 @@ import UserNotifications
                     return
                 }
                 if direct != nil {
-                    direct = nil
+                    setDirect(nil)
                     continue
                 }
                 offline = true

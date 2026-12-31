@@ -1,4 +1,4 @@
-import AVKit
+import AVFoundation
 import SwiftUI
 
 struct EventFilter: Equatable {
@@ -334,22 +334,64 @@ struct Clip: View {
     @Environment(Store.self) var store
     let camera: String
     let span: Span
-    @State private var player = AVPlayer()
+    @State private var stream = VideoStream()
+    @State private var muted = true
 
     var body: some View {
-        VideoPlayer(player: player).task(id: camera) {
-            await store.perform {
-                let media = try await MediaTokens.shared.url(
-                    api: store.api, path: "cameras/\(camera)/recording/index.m3u8", query: span.query)
-
-                let item = AVPlayerItem(url: media.url)
-                try Task.checkCancellation()
-                player.replaceCurrentItem(with: item)
-                player.play()
+        Color.black
+            .overlay {
+                VideoSurface(stream: stream).opacity(stream.hasPicture ? 1 : 0)
+                if !stream.hasPicture {
+                    if stream.state == .ended || stream.state == .offline {
+                        Label(L.badStream, systemImage: "video.slash").foregroundStyle(.white)
+                    } else {
+                        ProgressView().tint(.white)
+                    }
+                }
             }
-        }.onDisappear {
-            player.pause()
-            player.replaceCurrentItem(with: nil)
-        }
+            .overlay(alignment: .bottomTrailing) {
+                HStack(spacing: 8) {
+                    Button(
+                        muted ? L.listen : L.mute,
+                        systemImage: muted ? "speaker.slash.fill" : "speaker.wave.2.fill"
+                    ) {
+                        muted.toggle()
+                        if !muted {
+                            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+                            try? AVAudioSession.sharedInstance().setActive(true)
+                        }
+                        stream.muted = muted
+                    }
+                    Button(
+                        stream.state == .playing ? L.pause : L.play,
+                        systemImage: stream.state == .playing ? "pause.fill" : "play.fill"
+                    ) {
+                        if stream.state == .playing {
+                            stream.pause()
+                        } else {
+                            let start: Date
+                            if let cur = stream.time, cur >= span.from, cur < span.to.addingTimeInterval(-0.5) {
+                                start = cur
+                            } else {
+                                start = span.from
+                            }
+                            stream.play(store.api, camera: camera, from: start)
+                        }
+                    }
+                }
+                .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.regular).tint(.white).padding(10)
+            }
+            .task(id: camera) {
+                stream.muted = muted
+                stream.play(store.api, camera: camera, from: span.from)
+            }
+            .onChange(of: stream.time) { _, now in
+                if stream.state == .playing, let now, now >= span.to {
+                    stream.pause()
+                }
+            }
+            .onDisappear {
+                stream.stop()
+            }
     }
 }
