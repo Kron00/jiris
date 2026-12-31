@@ -73,7 +73,7 @@ class BuildTest(unittest.TestCase):
         self.app = bundle(self.tmp / "app.tar.zst")
         # A clone with one commit and no older history.
         self.clone = self.tmp / "clone"
-        shutil.copytree(ROOT, self.clone, ignore=shutil.ignore_patterns(".git", ".cache", "__pycache__", "ios", "node_modules"))
+        shutil.copytree(ROOT, self.clone, ignore=shutil.ignore_patterns(".git", ".cache", "__pycache__", "out", "ios", "node_modules"))
         self.stick, self.cache = self.clone / "stick", self.clone / "stick/.cache"
         build = self.stick / "build.sh"
         build.write_text(re.sub("(?m)^iso_sha256=.*", f"iso_sha256={hashlib.sha256(ISO).hexdigest()}", build.read_text()))

@@ -8,9 +8,10 @@
 # a VM from a virtual USB drive. The VM starts with a wrong hardware clock, and NTP and NTS are blocked,
 # so chrony cannot fix it first. The VM has no Tailscale key.
 #
-# The checks: services, storage, secrets, the first settings, pairing, the command jiris, the tunnel
-# switch, a power cut, and updates from a server on this computer that plays GitHub: a good release,
-# going back, one with a wrong signature, one that does not start, and a power cut in the middle.
+# The checks: services, storage, secrets, the first settings, pairing, the command jiris, a camera
+# that records and sees a person, the tunnel switch, a power cut, and updates from a server on this
+# computer that plays GitHub: a good release, going back, one with a wrong signature, one without a
+# working detector, one that does not start, and a power cut in the middle.
 #
 # The ISO never gets real credentials: build.sh runs with a clean environment.
 #   VM_WORK          folder for about 30 GB. Default: ~/.cache/jiris-vm/run. It is deleted first
@@ -28,7 +29,12 @@ work=${VM_WORK:-$HOME/.cache/jiris-vm/run}
 ssh_port=${VM_SSH_PORT:-2222}
 api_port=${VM_API_PORT:-2280}
 web_port=${VM_WEB_PORT:-2281}
-camera_password=made-up-camera-password
+camera_port=${VM_CAMERA_PORT:-5540}
+camera_login='tester:p@ss:w/rd' # internal/testcam
+camera_password=${camera_login#*:}
+# A person, from the COCO pictures (CC BY). It is not in this repo.
+picture=http://images.cocodataset.org/val2017/000000374369.jpg
+picture_sha256=96c613c64bc275eabd73b24f2ffccc4b022c85df8c9384054d54d3af4e7f11a5
 api=http://127.0.0.1:$api_port/api/v1
 version=$(sed -n 's/^version=//p' "$root/VERSION")
 next() { echo "${version%.*}.$((${version##*.} + $1))"; } # the version after this one, and so on
@@ -36,7 +42,7 @@ say() { printf '%3d:%02d  %s\n' $((SECONDS / 60)) $((SECONDS % 60)) "$*"; }
 fail() { echo "vm-install: FAIL: $*" >&2; exit 1; }
 [[ -w /dev/kvm ]] || fail "no access to /dev/kvm"
 
-vm='' web=''
+vm='' web='' camera=''
 block_time() { # -I to block, -D to unblock
   local fw
   for fw in iptables ip6tables; do
@@ -45,6 +51,7 @@ block_time() { # -I to block, -D to unblock
   done
 }
 trap '[[ -z $vm ]] || kill $vm 2>/dev/null || true; [[ -z $web ]] || kill $web 2>/dev/null || true
+  [[ -z $camera ]] || kill $camera 2>/dev/null || true
   block_time -D 2>/dev/null || true' EXIT
 
 box() { ssh -F "$work/ssh_config" jiris-vm "$@"; }
@@ -101,8 +108,30 @@ wait_healthy() { # <version> <seconds>
   say "health: $now"
 }
 
-# Makes another release from one: new number, one new system file, and with "broken" a recorder that ends at once.
-remake() { # <bundle> <version> <out> [broken]
+# The VM reaches this computer at the second address of QEMU's network, which is always the same.
+host_address() { printf '10.0.2.%d' 2; }
+# Someone walks in from the right, stands there for 4 seconds, and is away for 10.
+start_camera() {
+  curl -fsS -o "$work/person.jpg" "$picture"
+  echo "$picture_sha256  $work/person.jpg" | sha256sum -c --quiet
+  (cd "$root" && go build -o "$work/camera" ./tests/camera)
+  "$work/camera" "127.0.0.1:$camera_port" -re -f lavfi -i color=c=0x506050:s=640x480:r=10 -loop 1 -i "$work/person.jpg" -filter_complex \
+    "[0:v]noise=alls=6:allf=t[b];[1:v]crop=230:400:190:10,scale=276:480,fps=10[p];[b][p]overlay=x='if(lt(mod(t,20),10),max(180,640-80*mod(t,20)),700)':y=0" \
+    >"$work/camera.log" 2>&1 &
+  camera=$!
+}
+recorded() { # <seconds since 1970>: what the box has from then until now
+  ask "$api/timeline?camera=door&from=$(date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ)&to=$(date -u +%Y-%m-%dT%H:%M:%SZ)" | python3 -c '
+import json, sys
+from datetime import datetime
+parts = sorted((datetime.fromisoformat(r["from"]), datetime.fromisoformat(r["to"])) for t in json.load(sys.stdin) for r in t["recorded"])
+gaps = [(b[0] - a[1]).total_seconds() for a, b in zip(parts, parts[1:])]
+print(f"{sum((b - a).total_seconds() for a, b in parts):.0f} s recorded, the longest gap has {max(gaps, default=0):.1f} s")'
+}
+
+# Makes another release from one: new number, one new system file, and with "broken" a recorder, with
+# "blind" a detector that ends at once.
+remake() { # <bundle> <version> <out> [broken|blind]
   local tmp
   tmp=$(mktemp -d -p "$work")
   tar --zstd -xf "$1" -C "$tmp"
@@ -110,6 +139,9 @@ remake() { # <bundle> <version> <out> [broken]
   echo "from $2" >"$tmp/system/etc/jiris/vm-test"
   if [[ ${4:-} == broken ]]; then
     printf '#!/bin/sh\necho "this release is broken" >&2\nexit 1\n' >"$tmp/bin/jirisd"
+  fi
+  if [[ ${4:-} == blind ]]; then
+    printf '#!/bin/sh\nexit 1\n' >"$tmp/detector/bin/jiris-detect"
   fi
   tar --zstd -cf "$3" -C "$tmp" .
   rm -rf "$tmp"
@@ -142,9 +174,11 @@ install_pc() {
   git -C "$root" rev-parse HEAD >"$work/commit" # somebody may commit while this runs
   # Not in the clean environment below, where Go would download everything again.
   "$root/bin/bundle" "$version" "$work/app.tar.zst"
-  "$root/bin/bundle" "$(next 1)" "$work/next.tar.zst"
+  "$root/bin/bundle" "$(next 1)" "$work/next.tar.zst" &
   "$root/bin/bundle" "$(next 2)" "$work/after.tar.zst"
-  jq -n --arg p "$camera_password" '{cameras: [{id: "door", name: "Door", username: "u", password: $p, main: {url: "rtsp://192.0.2.10/main"}}]}' >"$work/setup.json"
+  wait $!
+  jq -n --arg u "${camera_login%%:*}" --arg p "$camera_password" --arg a "$(host_address):$camera_port" \
+    '{cameras: [{id: "door", name: "Door", username: $u, password: $p, main: {url: "rtsp://\($a)/live"}}]}' >"$work/setup.json"
   head -c 60 /dev/zero | tr '\0' e >"$work/tunnel-token"
   env -i HOME="$work" PATH="$PATH" JIRIS_HOME="$work/keys" SSH_KEYS_FILE="$work/id.pub" BASE_ISO="${BASE_ISO:-}" \
     JIRIS_USER=tester JIRIS_HOSTNAME=jiris-vm JIRIS_NAME="Test Box" JIRIS_TIMEZONE=America/Los_Angeles \
@@ -242,14 +276,15 @@ check_pc() {
   rm -f "$work/check.qcow2"
   qemu-img create -q -f qcow2 -b "$work/disk.qcow2" -F qcow2 "$work/check.qcow2"
   cp "$work/vars-installed.fd" "$work/vars.fd"
+  start_camera
   start_vm "$work/check.qcow2"
   wait_healthy "$version" 180
   box 'curl -fsS http://127.0.0.1:8480/api/v1/health; echo'
 
   echo "== services"
   box 'timeout 120 systemctl is-system-running --wait >/dev/null || true
-    systemctl is-active jirisd jiris-apply jiris-update.timer jiris-firewall net-watchdog.timer
-    systemctl is-enabled jirisd jiris-apply.service jiris-update-recover.service' || fail "a service does not run"
+    systemctl is-active jirisd jiris-detect jiris-apply jiris-update.timer jiris-firewall net-watchdog.timer
+    systemctl is-enabled jirisd jiris-detect jiris-apply.service jiris-update-recover.service' || fail "a service does not run"
   # There is no release on GitHub before the first one, so only this one may fail.
   local bad
   bad=$(box 'systemctl --failed --no-legend --plain' | awk '{ print $1 }' | grep -vx jiris-update.service || true)
@@ -294,10 +329,11 @@ check_pc() {
     sudo -u jiris touch /srv/jiris/recordings/probe && sudo rm /srv/jiris/recordings/probe' || fail "wrong storage layout"
 
   echo "== groups for a Coral"
-  # There is no Coral here. Tell udev that a USB device is one, and look at its rights.
-  box 'groups=$(grep ^Groups: /proc/$(systemctl show -p MainPID --value jirisd)/status); echo "$groups"
+  # There is no Coral here. So look only at the rule and the group.
+  box 'groups=$(grep ^Groups: /proc/$(systemctl show -p MainPID --value jiris-detect)/status); echo "$groups"
     grep -qw "$(getent group plugdev | cut -d: -f3)" <<<"$groups"
-    udevadm verify --no-style /etc/udev/rules.d/90-jiris-coral.rules' || fail "the recorder may not use a Coral"
+    udevadm verify --no-style /etc/udev/rules.d/60-jiris-detect.rules && dpkg-query -W libusb-1.0-0 intel-opencl-icd' ||
+    fail "the detector may not use a Coral"
 
   echo "== pairing"
   local code token
@@ -321,6 +357,19 @@ check_pc() {
   box 'jiris getSystem' 2>&1 | tee "$work/no-sudo" | grep -q "use sudo" || fail "everybody can use the API without a token: $(<"$work/no-sudo")"
   box 'sudo -u jiris cat /var/lib/jiris/update.json >/dev/null && sudo jiris getUpdate; for p in ffmpeg nice tailscale; do sudo -u jiris sh -c "command -v $p"; done
     ls /usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so' || fail "the recorder misses something"
+
+  echo "== a camera, a person"
+  box 'sudo jiris listDetectors' | jq -c '.[]' | tee "$work/detectors"
+  [[ $(jq -r 'select(.kind == "cpu") | .state' "$work/detectors") == @(active|ready) ]] || fail "the CPU cannot detect"
+  local deadline=$((SECONDS + 120))
+  until [[ $(box 'sudo jiris listEvents label=person' | jq '.events | length') -gt 0 ]]; do
+    ((SECONDS < deadline)) || fail "it did not see the person. $(ask "$api/cameras" | jq -c '.[].status')"
+    sleep 3
+  done
+  box 'sudo jiris listEvents label=person' | jq -c '.events[] | {label, score, box, started_at, has_recording}' | head -n 1
+  local first=$(($(date +%s) - 60))
+  say "$(recorded $first)"
+  box 'sudo systemctl show -p MemoryCurrent,CPUUsageNSec jirisd jiris-detect | paste -sd" "; uptime'
 
   echo "== the tunnel is off until the owner turns it on"
   tunnel() { box 'systemctl is-enabled jiris-tunnel; systemctl is-active jiris-tunnel; sudo stat -c "%a %U" /etc/jiris/tunnel-token' 2>/dev/null | paste -sd' ' || true; }
@@ -351,6 +400,8 @@ check_pc() {
   box 'findmnt -no TARGET,SOURCE /srv/jiris/recordings; journalctl -b -k -o cat --no-pager | grep -i "XFS.*recovery" || true
     timeout 120 systemctl is-system-running --wait || true'
   ask "$api/me" >/dev/null || fail "the phone has to pair again after a power cut"
+  sleep 15
+  say "with the power cut: $(recorded $first)"
   bad=$(box 'systemctl --failed --no-legend --plain' | awk '{ print $1 }' | grep -vx jiris-update.service || true)
   [[ -z $bad ]] || fail "failed after a power cut: $bad"
 
@@ -374,6 +425,7 @@ check_pc() {
 
   # As the app does it: the recorder asks jiris-apply, and that starts the updater.
   box "sudo systemctl set-environment JIRIS_RELEASES_URL=http://$gateway:$web_port"
+  local before=$(($(date +%s) - 20))
   answers >"$work/answers" &
   local watcher=$!
   box 'sudo jiris startUpdate action=install' || fail "the API cannot start an update"
@@ -381,6 +433,8 @@ check_pc() {
   settled
   kill $watcher
   say "the longest time without an answer during the update: $(sort -n "$work/answers" | tail -n 1) ms"
+  sleep 15
+  say "with the update: $(recorded $before)"
   status
   [[ $(status | jq -r '"\(.version) \(.previous)"') == "$good $version" ]] || fail "the update did not end"
   [[ $(box cat /etc/jiris/vm-test) == "from $good" ]] || fail "the update did not bring its system file"
@@ -394,11 +448,15 @@ check_pc() {
   box '! test -e /etc/jiris/vm-test && sudo jiris getHealth' || fail "going back left a file of the newer release"
   ask "$api/me" >/dev/null || fail "the phone has to pair again after going back"
 
+  # Recording comes first, so a detector that does not work is no reason to go back.
   good=$(next 2)
-  remake "$work/after.tar.zst" "$good" "$work/good.tar.zst"
+  remake "$work/after.tar.zst" "$good" "$work/good.tar.zst" blind
   release "$work/good.tar.zst" "$good"
-  updater now || fail "the release after it does not install"
+  updater now || fail "a release with a broken detector does not install"
   wait_healthy "$good" 5
+  before=$(date +%s)
+  sleep 15
+  say "without a detector: $(recorded $before). $(box 'systemctl show -p ActiveState,NRestarts jiris-detect' | paste -sd' ')"
   status
 
   release "$work/broken.tar.zst" "$broken"

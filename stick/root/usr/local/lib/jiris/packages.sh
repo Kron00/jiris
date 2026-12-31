@@ -6,11 +6,12 @@
 unwanted_packages=(snapd kdump-tools)
 
 # ffmpeg records and converts video. The va drivers let Intel and AMD graphics do that work.
-# usbutils and pciutils find accelerators such as a Coral. avahi gives <name>.local, and iw is
+# usbutils and pciutils find accelerators such as a Coral. The detector needs libusb for a Coral on
+# USB, and intel-opencl-icd for Intel graphics. avahi gives <name>.local, and iw is
 # for the Wi-Fi power-saving hook. smartmontools warns before a disk of recordings fails.
 base_packages=(ca-certificates curl jq zstd sqlite3 file python3 python3-venv
   ffmpeg mesa-va-drivers intel-media-va-driver vainfo
-  usbutils pciutils smartmontools avahi-daemon iw dnsutils htop)
+  libusb-1.0-0 intel-opencl-icd usbutils pciutils smartmontools avahi-daemon iw dnsutils htop)
 
 # The newest Canonical-signed kernel for 26.04 (Secure Boot keeps working).
 # jiris-kernel.sources takes it from 26.10 (Linux 7.3), so the bundled kernel

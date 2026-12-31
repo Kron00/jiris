@@ -37,7 +37,7 @@ class FileTests(unittest.TestCase):
                 for unit in (ROOT / "etc/systemd" / scope).glob("*.*"):
                     if unit.is_file():
                         Path(tmp, unit.name).write_text(re.sub(
-                            r"^(Exec\w+=-?)/(opt/jiris/current/bin|usr/(local/s?bin|local/lib/jiris|s?bin))/\S+", r"\1/bin/true", unit.read_text(), flags=re.M))
+                            r"^(Exec\w+=-?)/(opt/jiris/current/bin|opt/jiris/current/detector/bin|usr/(local/s?bin|local/lib/jiris|s?bin))/\S+", r"\1/bin/true", unit.read_text(), flags=re.M))
                 units = sorted(map(str, Path(tmp).iterdir()))
                 result = subprocess.run(["systemd-analyze", f"--{scope}", "verify", "--man=no", *units],
                                         capture_output=True, text=True)
@@ -125,16 +125,16 @@ class FileTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, error)
     @unittest.skipUnless(shutil.which("udevadm"), "needs udev")
     def test_udev_accepts_the_rules(self):
-        done = subprocess.run(["udevadm", "verify", "--no-style", *(ROOT / "etc/udev/rules.d").iterdir()], capture_output=True, text=True)
+        done = subprocess.run(["udevadm", "verify", "--no-style", *(STICK.parent / "detector/udev").iterdir()], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
-    def test_the_recorder_may_use_a_coral(self):
-        rules = (ROOT / "etc/udev/rules.d/90-jiris-coral.rules").read_text()
+    def test_the_detector_may_use_a_coral(self):
+        rules = (STICK.parent / "detector/udev/60-jiris-detect.rules").read_text()
         for device in ('ATTR{idVendor}=="1a6e", ATTR{idProduct}=="089a"', 'ATTR{idVendor}=="18d1", ATTR{idProduct}=="9302"', 'SUBSYSTEM=="apex"'):
             self.assertRegex(rules, rf'(?m)^[^#]*{re.escape(device)}, MODE="0660", GROUP="plugdev"$')
-        unit = (ROOT / "etc/systemd/system/jirisd.service").read_text()
+        unit = (ROOT / "etc/systemd/system/jiris-detect.service").read_text()
         self.assertRegex(unit, r"(?m)^SupplementaryGroups=.*\bplugdev\b")
-        self.assertNotRegex(unit, r"(?m)^(PrivateDevices|DevicePolicy|PrivateUsers)=")
+        self.assertNotRegex(unit, r"(?m)^(PrivateDevices|PrivateUsers)=")
 
     @unittest.skipUnless(shutil.which("gpg"), "needs gpg")
     def test_cloudflared_has_only_the_key_that_we_checked(self):

@@ -14,6 +14,16 @@ VERSION = dict(line.split("=", 1) for line in (ROOT / "VERSION").read_text().spl
 NEXT = VERSION.rpartition(".")[0] + "." + str(int(VERSION.rpartition(".")[2]) + 1)
 
 
+DETECTOR = """#!/usr/bin/env python3
+import os, sys
+out = sys.argv[sys.argv.index("--out") + 1]
+for name, mode in (("bin/jiris-detect", 0o755), ("site/lib.py", 0o644)):
+    os.makedirs(os.path.dirname(f"{out}/{name}"), exist_ok=True)
+    open(f"{out}/{name}", "w").write(name)
+    os.chmod(f"{out}/{name}", mode)
+"""
+
+
 class KeyTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -58,6 +68,8 @@ class ReleaseTest(BuildTest):
         (self.stick / "root/etc/jiris/release-signers").write_text(signers)
         check = self.clone / "bin/check"  # this test is one of the checks
         check.write_text('#!/bin/sh\necho "checks run"\n[ ! -e "$CHECK_FAILS" ]\n')
+        # The real one downloads 100 MB. This one makes a program and a library.
+        (self.clone / "detector/build").write_text(DETECTOR)
         (self.clone / "docs/notes").mkdir(exist_ok=True)
         (self.clone / f"docs/notes/{VERSION}.md").write_text("<!-- from the writer -->\nNew: \"it\" works.\n")
         self.commit_all("two")
@@ -83,9 +95,6 @@ class ReleaseTest(BuildTest):
 
     def test_a_bundle_has_only_what_git_knows_and_always_the_same_bytes(self):
         root = self.stick / "root"
-        (self.clone / "detector").mkdir(exist_ok=True)
-        (self.clone / "detector/probe.py").write_text("1\n")
-        self.commit_all("three")
         clean = self.tmp / "clean.tar.zst"
         self.assertEqual(self.run_it("bundle", "1.2.3", clean).returncode, 0)
         with self.unpack(clean) as tar:
@@ -93,12 +102,14 @@ class ReleaseTest(BuildTest):
             self.assertEqual(manifest, {"version": "1.2.3", "commit": self.git("rev-parse", "HEAD").strip(), "stage": "alpha"})
             names = {entry.name for entry in tar if entry.isfile()}
             tracked = {f"system/{name}" for name in self.git("ls-files", "stick/root").replace("stick/root/", "").split()}
+            tracked.add("system/etc/udev/rules.d/60-jiris-detect.rules")
             self.assertEqual({name for name in names if name.startswith("system/")}, tracked)
-            self.assertLessEqual({"bin/jirisd", "detector/probe.py", "system/etc/jiris/release-signers"}, names)
+            self.assertLessEqual({"bin/jirisd", "system/etc/jiris/release-signers"}, names)
+            self.assertEqual({name for name in names if name.startswith("detector/")}, {"detector/bin/jiris-detect", "detector/site/lib.py"})
             self.assertEqual({(entry.uid, entry.gid, entry.uname, entry.gname) for entry in tar}, {(0, 0, "", "")})
-            self.assertEqual({entry.name: entry.mode for entry in tar if entry.name in ("bin/jirisd", "system/usr/local/sbin/jiris-update",
+            self.assertEqual({entry.name: entry.mode for entry in tar if entry.name in ("bin/jirisd", "detector/bin/jiris-detect", "system/usr/local/sbin/jiris-update",
                                                                                         "system/etc/jiris/firewall.nft")},
-                             {"bin/jirisd": 0o755, "system/usr/local/sbin/jiris-update": 0o755, "system/etc/jiris/firewall.nft": 0o644})
+                             {"bin/jirisd": 0o755, "detector/bin/jiris-detect": 0o755, "system/usr/local/sbin/jiris-update": 0o755, "system/etc/jiris/firewall.nft": 0o644})
             binary = tar.extractfile("bin/jirisd").read()
             self.assertEqual(tar.getmember("bin/jiris").linkname, "jirisd")
         self.assertIn(b"1.2.3", binary)

@@ -7,14 +7,15 @@ What is in it, as jiris-update expects it:
   manifest.json     {"version", "commit", "stage"}, and "modified" when the checkout has changes
   bin/jirisd        the recorder, for amd64
   bin/jiris         a link to it. With this name it is the command for the API
-  detector/         when this repo has that folder
-  system/...        the files of stick/root. An update writes them to / on each PC
+  detector/         what detector/build makes: the program, its libraries and models
+  system/...        the files of stick/root, and the udev rules of the detector. An update writes
+                    them to / on each PC
 
-Everybody can download a release. So only files that Git tracks get in, never a file that just lies
-in the folder. The same commit always gives the same bytes: names are sorted, all dates are the
+Everybody can download a release. So only files that Git tracks get in, and the downloads that
+detector/build checks, never a file that just lies in the folder. The same commit always gives the same bytes: names are sorted, all dates are the
 date of the commit, and Go is the version that go.mod names.
 
-Needs Git, Go and zstd.
+Needs Git, Go, zstd and Python 3.14.
 """
 import io
 import json
@@ -64,6 +65,17 @@ def recorder(version, out):
     return data
 
 
+def detector(out):
+    """What detector/build makes, as (path on this computer, name in the bundle)."""
+    subprocess.run([sys.executable, ROOT / "detector/build", "--out", out], check=True, stdout=subprocess.DEVNULL)
+    for folder, _, names in os.walk(out):
+        for name in names:
+            path = Path(folder, name)
+            if path.is_symlink():
+                fail(f"{path.relative_to(out)} of the detector is a link")
+            yield path, str(path.relative_to(out))
+
+
 def main(version, out):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail(f"{version} is not a version such as 0.1.0")
@@ -76,11 +88,14 @@ def main(version, out):
     if git("status", "--porcelain", "--", "api", "cmd", "internal", "go.mod", "go.sum", "detector", "stick/root", "VERSION"):
         manifest["modified"] = True
 
-    with tempfile.TemporaryDirectory() as tmp:
+    # Next to the result, because it needs about 1 GB, and /tmp is often small.
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".bundle.") as tmp:
         files = {"manifest.json": ((json.dumps(manifest, indent=1) + "\n").encode(), False),
                  "bin/jirisd": (recorder(version, Path(tmp, "jirisd")), True)}
-        for source, target in (("detector", "detector"), ("stick/root", "system")):
-            for path, name in tracked(source):
+        parts = [("system", tracked("stick/root")), ("system/etc/udev/rules.d", tracked("detector/udev")),
+                 ("detector", detector(Path(tmp, "detector")))]
+        for target, found in parts:
+            for path, name in found:
                 files[f"{target}/{name}"] = path.read_bytes(), bool(path.stat().st_mode & 0o100)
         links = {"bin/jiris": "jirisd"}
         folders = {str(parent) for name in files for parent in Path(name).parents} - {"."}

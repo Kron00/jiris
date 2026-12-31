@@ -8,7 +8,7 @@ list=/usr/local/lib/jiris/packages.sh
 stamp=/var/lib/jiris/packages.installed
 ! cmp -s "$list" "$stamp" || exit 0
 # shellcheck source=stick/root/usr/local/lib/jiris/packages.sh
-. "$list"
+. /usr/local/lib/jiris/packages.sh
 missing=()
 for package in "${base_packages[@]}"; do
   [[ $(dpkg-query -W -f '${db:Status-Status}' "$package" 2>/dev/null) == installed ]] || missing+=("$package")

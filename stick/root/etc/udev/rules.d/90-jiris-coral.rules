@@ -1,6 +1,0 @@
-# Google Coral. jirisd.service has the group plugdev, and its user has no other rights on USB devices.
-# A USB Coral is 1a6e:089a until libedgetpu loads its firmware. Then it comes back as 18d1:9302.
-ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1a6e", ATTR{idProduct}=="089a", MODE="0660", GROUP="plugdev"
-ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="18d1", ATTR{idProduct}=="9302", MODE="0660", GROUP="plugdev"
-# PCIe and M.2: /dev/apex_0, from the gasket driver.
-ACTION!="remove", SUBSYSTEM=="apex", MODE="0660", GROUP="plugdev"
