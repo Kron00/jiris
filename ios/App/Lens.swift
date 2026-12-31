@@ -3,10 +3,12 @@ import SwiftUI
 enum Iris {
     static let accent = Color.white
     static let inset: CGFloat = 16
-    static let canvas = Color("Canvas")
-    static let black = Color("LensBlack")
+    static let canvas = Color.black
+    static let black = Color.black
     static let orange = Color(red: 244 / 255, green: 81 / 255, blue: 25 / 255)
-    static let videoWarning = Color.white
+    static let live = Color.green
+    static let videoWarning = orange
+    static let timelineIcon = "clock.arrow.trianglehead.counterclockwise.rotate.90"
     static let radius: CGFloat = 14
 
     static func prompt(_ label: String) -> Text {
@@ -184,7 +186,7 @@ struct MediaCaption: View {
     var body: some View {
         HStack(spacing: 7) {
             if live {
-                Circle().fill(Iris.orange).frame(width: 7, height: 7)
+                Circle().fill(Iris.live).frame(width: 7, height: 7)
                     .accessibilityLabel(L.live)
             }
             Text(name).font(expanded ? .title2.bold() : .subheadline.weight(.semibold)).lineLimit(2)

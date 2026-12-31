@@ -302,9 +302,9 @@ struct PictureView: View {
                     Label(warning, systemImage: offline ? "wifi.slash" : "video.slash.fill")
                         .font(.caption.bold()).multilineTextAlignment(.center)
                         .foregroundStyle(Iris.videoWarning)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(.black.opacity(0.8), in: .capsule)
-                        .padding(.bottom, 16)
+                        .shadow(color: .black, radius: 2)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
             .overlay(alignment: .bottomLeading) {

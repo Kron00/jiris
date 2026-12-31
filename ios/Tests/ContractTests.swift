@@ -565,17 +565,26 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     try #require(CGImageDestinationFinalize(encoder))
     let source = try #require(CGImageSourceCreateWithData(bytes, nil))
     let url = try #require(URL(string: "https://jiris.example.com/api/v1/events/1/thumbnail"))
-    func decode(_ word: String, _ header: String?) throws -> DetectionPicture {
+    func decode(_ word: String, _ header: String?, width: CGFloat = 150) throws -> DetectionPicture {
         let response = try #require(HTTPURLResponse(
             url: url, statusCode: 200, httpVersion: nil, headerFields: header.map { ["jiris-box": $0] }))
         return try #require(DetectionPicture.decode(
-            source, response: response, word: word, maxPixels: 320, displayWidth: 150))
+            source, response: response, word: word, maxPixels: 320, displayWidth: width))
     }
     let valid = "0.2,0.3,0.1,0.25"
     let marked = try decode("person", valid)
     #expect(marked.label == L.boxLabel("person"))
     #expect(marked.preview != nil)
     #expect(marked.image.width == 320)
+    func pixels(_ picture: DetectionPicture) throws -> Data {
+        try #require(picture.image.dataProvider?.data) as Data
+    }
+    // Compact photos keep the spoken description, but the pixels only contain a box.
+    let other = try decode("car", valid)
+    #expect(marked.label != other.label)
+    #expect(try pixels(marked) == pixels(other))
+    #expect(try pixels(marked) != pixels(decode("person", nil)))
+    #expect(try pixels(decode("person", valid, width: 240)) != pixels(decode("car", valid, width: 240)))
     #expect(try decode("unknown", valid).label == L.boxLabel("other"))
     for plain in [try decode("motion", valid), try decode("person", nil), try decode("person", "broken")] {
         #expect(plain.label == nil)
