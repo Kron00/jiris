@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreMedia
 import Foundation
 import ImageIO
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import UserNotifications
@@ -687,4 +688,24 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(overview.cachedMemoryBytes == 0)
     #expect(detail.cachedMemoryBytes == 0)
     #expect(deck.nearest("0", time) == nil)
+}
+
+@MainActor @Test func wallSizeKeepsExplicitChoicesAndReplacesOnlyTheOldFallback() throws {
+    let suite = "WallSize-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let key = "wall.size"
+    let old = AppStorage(wrappedValue: 0, key, store: defaults)
+    #expect(old.wrappedValue == 0)
+    #expect(defaults.persistentDomain(forName: suite)?[key] == nil)
+    func current() -> AppStorage<WallSize> {
+        AppStorage(wrappedValue: WallSize.large, key, store: defaults)
+    }
+    #expect(current().wrappedValue == .large)
+    for choice in [WallSize.featured, .large, .grid] {
+        defaults.set(choice.rawValue, forKey: key)
+        #expect(current().wrappedValue == choice)
+    }
+    current().wrappedValue = .featured
+    #expect(defaults.integer(forKey: key) == 0)
 }

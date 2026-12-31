@@ -15,11 +15,19 @@ import SwiftUI
     }
 }
 
+// These raw values are persisted. Only a picker change writes wall.size.
+// Older versions used Featured as an unsaved fallback.
+enum WallSize: Int {
+    case featured = 0
+    case large = 1
+    case grid = 2
+}
+
 struct Wall: View {
     @Environment(Store.self) var store
     @Environment(\.horizontalSizeClass) var width
     @Environment(\.dynamicTypeSize) var type
-    @AppStorage("wall.size") private var size = 0
+    @AppStorage("wall.size") private var size = WallSize.large
     @AppStorage("wall.order") private var order = Data()
     @State private var focus: Selection?
     @State private var editing = false
@@ -32,8 +40,8 @@ struct Wall: View {
         NavigationStack {
             ScrollView {
                 let list = ordered
-                let hero = size == 0 && width != .regular
-                let columns = type.isAccessibilitySize ? 1 : size == 1 ? 1 : width == .regular ? 3 : 2
+                let hero = size == .featured && width != .regular
+                let columns = type.isAccessibilitySize || size == .large ? 1 : width == .regular ? 3 : 2
                 VStack(spacing: 4) {
                     if hero, let first = list.first { tile(first) }
                     LazyVGrid(
@@ -199,8 +207,10 @@ struct WallTile: View {
             let canStart = camera.status.state == "online" || stream?.state == .playing
             if canStart {
                 if stream == nil || stream?.state == .idle {
-                    // Keep visible streams running during a swipe; defer new ones until scrolling settles.
-                    await motion.waitForIdle()
+                    // A newly exposed tile without a cached picture needs a frame
+                    // immediately. During a fling defer decoder work only if an
+                    // image is already available for the tile.
+                    if preview != nil { await motion.waitForIdle() }
                     guard !Task.isCancelled else { return }
                 }
                 stream = store.streams.acquire(api: store.api, camera: camera.id, main: false, lease: lease)
@@ -231,15 +241,15 @@ struct LayoutEditor: View {
     @Environment(Store.self) var store
     @Environment(\.dismiss) var dismiss
     @State var cameras: [Camera]
-    @Binding var size: Int
+    @Binding var size: WallSize
     @Binding var order: Data
     var body: some View {
         NavigationStack {
             List {
                 Picker(L.size, selection: $size) {
-                    Text(L.featured).tag(0)
-                    Text(L.large).tag(1)
-                    Text(L.grid).tag(2)
+                    Text(L.large).tag(WallSize.large)
+                    Text(L.featured).tag(WallSize.featured)
+                    Text(L.grid).tag(WallSize.grid)
                 }.pickerStyle(.segmented)
                 ForEach(cameras) { Text($0.title) }.onMove { cameras.move(fromOffsets: $0, toOffset: $1) }
             }
