@@ -161,6 +161,7 @@ enum L {
     static var play: String { String(localized: "jiris.play") }
     static var port: String { String(localized: "jiris.port") }
     static var prefix: String { String(localized: "jiris.prefix") }
+    static var previousEvent: String { String(localized: "jiris.previousEvent") }
     static var previousWindow: String { String(localized: "jiris.previousWindow") }
     static var priority: String { String(localized: "jiris.priority") }
     static var probe: String { String(localized: "jiris.probe") }

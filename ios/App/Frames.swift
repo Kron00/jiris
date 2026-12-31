@@ -26,10 +26,79 @@ final class LaunchStill: Sendable {
 }
 
 enum Frames {
-    // Scope previews to a login so switching accounts cannot reveal another wall.
+    // Scoped by login token so switching accounts never reveals another wall.
+    private static let memory = Mutex<[String: [String: UIImage]]>([:])
+
     static func directory(_ token: String) -> URL {
         let name = SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
         return URL.cachesDirectory.appending(path: "JIris").appending(path: name)
+    }
+
+    static func preloaded(_ token: String?, id: String) -> UIImage? {
+        guard let token else { return nil }
+        return memory.withLock { $0[token]?[id] }
+    }
+
+    static func rememberMemory(_ token: String, id: String, image: UIImage) {
+        memory.withLock { map in
+            var perUser = map[token] ?? [:]
+            perUser[id] = image
+            map[token] = perUser
+        }
+    }
+
+    static func clearMemory(_ token: String? = nil) {
+        memory.withLock { map in
+            if let token { map.removeValue(forKey: token) } else { map.removeAll() }
+        }
+    }
+
+    static func preload(_ api: API, ids: [String], width: Int = 1120) {
+        guard let token = api.token, !ids.isEmpty else { return }
+        for (index, id) in ids.enumerated() where id.isIdentifier {
+            Task.detached(priority: .userInitiated) {
+                #if JIRIS_METRICS && targetEnvironment(simulator)
+                    if index == 0 { Diagnostics.mark("decode start") }
+                #endif
+                let file = directory(token).appending(path: id)
+                if let data = try? Data(contentsOf: file), let image = decode(data, width: width) {
+                    rememberMemory(token, id: id, image: image)
+                }
+                #if JIRIS_METRICS && targetEnvironment(simulator)
+                    if index == 0 { Diagnostics.mark("decode end") }
+                #endif
+            }
+        }
+    }
+
+    static func loadCamerasSync(_ token: String) -> [Camera] {
+        let file = directory(token).appending(path: ".cameras.json")
+        guard let data = try? Data(contentsOf: file),
+            let cameras = try? JSONDecoder().decode([Camera].self, from: data)
+        else { return [] }
+        return cameras
+    }
+
+    @concurrent static func saveCameras(_ token: String, cameras: [Camera]) async {
+        guard let data = try? JSONEncoder().encode(cameras) else { return }
+        let folder = directory(token)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: folder.appending(path: ".cameras.json"), options: [.atomic, .completeFileProtection])
+    }
+
+    static func loadUserSync(_ token: String) -> User? {
+        let file = directory(token).appending(path: ".user.json")
+        guard let data = try? Data(contentsOf: file),
+            let user = try? JSONDecoder().decode(User.self, from: data)
+        else { return nil }
+        return user
+    }
+
+    @concurrent static func saveUser(_ token: String, user: User) async {
+        guard let data = try? JSONEncoder().encode(user) else { return }
+        let folder = directory(token)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: folder.appending(path: ".user.json"), options: [.atomic, .completeFileProtection])
     }
 
     @concurrent static func rememberFirst(_ api: API, id: String) async {
@@ -48,24 +117,27 @@ enum Frames {
     }
 
     @concurrent static func clear(_ token: String) async {
+        clearMemory(token)
         try? FileManager.default.removeItem(at: directory(token))
     }
 
     @concurrent static func cached(_ api: API, id: String, width: Int) async -> UIImage? {
         guard let token = api.token, id.isIdentifier else { return nil }
+        if let hit = preloaded(token, id: id) { return hit }
         let file = directory(token).appending(path: id)
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        return decode(data, width: width)
+        guard let data = try? Data(contentsOf: file), let image = decode(data, width: width) else { return nil }
+        rememberMemory(token, id: id, image: image)
+        return image
     }
 
-    @concurrent static func snapshot(_ api: API, id: String, width: Int, at: Date? = nil) async throws -> UIImage?
-    {
+    @concurrent static func snapshot(_ api: API, id: String, width: Int, at: Date? = nil) async throws -> UIImage? {
         var query = [URLQueryItem(name: "width", value: String(min(1920, max(64, width))))]
         if let at { query.append(.init(name: "at", value: at.ISO8601Format())) }
         let data = try await api.image("cameras/\(id)/snapshot", query: query)
         try Task.checkCancellation()
         guard let image = decode(data, width: width) else { return nil }
         if at == nil, let token = api.token, id.isIdentifier {
+            rememberMemory(token, id: id, image: image)
             let folder = directory(token)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? data.write(to: folder.appending(path: id), options: [.atomic, .completeFileProtection])

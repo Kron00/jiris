@@ -36,7 +36,7 @@ struct JIrisApp: App {
                     SignInView()
                 } else if store.session?.needsPassword == true {
                     PasswordView(first: true)
-                } else if store.user != nil && !store.showingLaunchStill {
+                } else if (store.user != nil || !store.cameras.isEmpty) && !store.showingLaunchStill {
                     Home()
                 } else if store.offline {
                     RecorderOffline()
@@ -48,6 +48,16 @@ struct JIrisApp: App {
             .tint(Iris.accent)
             .onAppear {
                 if store.showingLaunchStill { AfterDisplay { store.showingLaunchStill = false }.start() }
+            }
+            .onChange(of: phase) { _, next in
+                if next == .background {
+                    store.streams.suspendAll(except: store.pipStreamKey)
+                } else if next == .active {
+                    store.streams.reconnectAll()
+                }
+            }
+            .onChange(of: store.networkRevision) { _, _ in
+                if phase == .active { store.streams.reconnectAll() }
             }
             .task(id: connection) {
                 guard connection.active, let saved = connection.session, !saved.needsPassword else { return }
@@ -95,14 +105,17 @@ struct JIrisApp: App {
 private struct StartingWall: View {
     @Environment(Store.self) var store
     @State private var still = Store.shared.initialStill?.ready
+    @State private var stale = false
     var body: some View {
         VStack {
             if let still {
-                Image(uiImage: still).resizable().scaledToFit().opacity(0.65).background(.black)
+                Image(uiImage: still).resizable().scaledToFit().background(.black)
                     .overlay {
-                        Label(L.notLive, systemImage: "video.slash.fill").foregroundStyle(Iris.videoWarning)
-                            .padding(6)
-                            .background(.black.opacity(0.75), in: .capsule)
+                        if stale {
+                            Label(L.notLive, systemImage: "video.slash.fill").foregroundStyle(Iris.videoWarning)
+                                .padding(6)
+                                .background(.black.opacity(0.75), in: .capsule)
+                        }
                     }
                     .padding(.top, 10)
                 Spacer()
@@ -120,6 +133,8 @@ private struct StartingWall: View {
                 Diagnostics.mark("layout")
             #endif
             if still == nil { still = await store.initialStill?.task.value }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { stale = true }
         }
         .onChange(of: still != nil, initial: true) { _, ready in
             #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)

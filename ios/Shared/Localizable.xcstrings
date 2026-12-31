@@ -2125,6 +2125,18 @@
         }
       }
     },
+    "jiris.previousEvent": {
+      "comment": "Timeline and export. Previous event. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Previous event"
+          }
+        }
+      }
+    },
     "jiris.previousWindow": {
       "comment": "Timeline and export. Previous window. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
