@@ -60,15 +60,17 @@ struct Admin: View {
                         } label: {
                             Label(L.health, systemImage: "waveform.path.ecg")
                         }
-                        NavigationLink {
-                            Updates()
-                        } label: {
-                            Label(L.updates, systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        NavigationLink {
-                            History()
-                        } label: {
-                            Label(L.history, systemImage: "clock.arrow.circlepath")
+                        DisclosureGroup(L.more) {
+                            NavigationLink {
+                                Updates()
+                            } label: {
+                                Label(L.updates, systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            NavigationLink {
+                                History()
+                            } label: {
+                                Label(L.history, systemImage: "clock.arrow.circlepath")
+                            }
                         }
                     }
                 }.navigationTitle(L.recorder)

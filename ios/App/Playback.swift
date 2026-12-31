@@ -26,6 +26,7 @@ struct Watchdog {
 @Observable @MainActor final class Playback {
     enum State { case connecting, live, stale, offline }
     var state = State.connecting
+    var capacityLimited = false
     var peer: Peer?
     // SwiftUI may create tile values frequently. Allocate AVFoundation objects
     // only for surfaces that are actually being shown.
@@ -63,6 +64,7 @@ struct Watchdog {
     func stop() {
         generation = UUID()
         state = .offline
+        capacityLimited = false
         peer?.stop()
         peer = nil
         pip?.stopPictureInPicture()
@@ -96,6 +98,8 @@ struct Watchdog {
                     state = result == .live ? .live : .connecting
                     try await Task.sleep(for: .milliseconds(300))
                 }
+            } catch let error as APIError where error.code == "too_many_viewers" {
+                if ticket == generation { capacityLimited = true }
             } catch {}
             rtc.stop()
             guard ticket == generation, !Task.isCancelled else { return }
@@ -130,7 +134,10 @@ struct Watchdog {
                     let result = monitor.check(
                         at: CACurrentMediaTime(), stamp: stamp, failed: item.status == .failed)
                     if result == .reconnect { break }
-                    if result == .live { state = .live }
+                    if result == .live {
+                        capacityLimited = false
+                        state = .live
+                    }
                     try await Task.sleep(for: .milliseconds(300))
                 }
             } catch {}

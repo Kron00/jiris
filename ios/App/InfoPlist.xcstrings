@@ -7,8 +7,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Scan your invitation code."
+            "state": "translated",
+            "value": "JIris uses the camera to scan an invitation QR code."
           }
         }
       }
@@ -19,8 +19,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Connect to your recorder."
+            "state": "translated",
+            "value": "JIris uses your local network to connect directly to your recorder."
           }
         }
       }
@@ -31,8 +31,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Save video clips and pictures."
+            "state": "translated",
+            "value": "JIris saves video clips and pictures to your Photos library."
           }
         }
       }
@@ -43,8 +43,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Playback only. The microphone is not used."
+            "state": "translated",
+            "value": "JIris never uses the microphone. A video library mentions it, so Apple requires a note."
           }
         }
       }

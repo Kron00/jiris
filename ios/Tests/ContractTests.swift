@@ -114,3 +114,16 @@ import Testing
     let job = try API.decoder.decode(Export.self, from: failed)
     #expect(job.problem == "no_recording" && job.userId == "viewer" && job.timelapse == 2)
 }
+
+@Test func archiveAndUnknownAlertsUseCatalogEntries() {
+    #expect(PushInfo.known("push.archive.body", title: "push.archive.title"))
+    #expect(PushInfo.known("push.archive", title: nil))
+    #expect(!PushInfo.known("push.future.body", title: "push.future.title"))
+    #expect(L.failure(APIError("archive")) == L.archiveProblem)
+    #expect(L.label("archive") == L.archive)
+    #expect(L.label("future") == L.activity)
+    #expect(L.failure(APIError("future")) == L.failed)
+    #expect(L.failure(APIError("exports_full", 409)) == L.exportsFull)
+    #expect(L.failure(APIError("too_many_viewers", 429)) == L.tooManyViewers)
+    #expect(L.failure(APIError("signed_out", 401)) == L.expired)
+}

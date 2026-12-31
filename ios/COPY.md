@@ -1,6 +1,20 @@
 # iOS copy handoff
 
-All English entries are placeholders for Neon. Limits are characters. Preserve format arguments and stable keys. Permission keys belong in the InfoPlist catalog. All other keys belong in Localizable. Camera names and recorder data come from the API.
+The existing English entries are from Neon. Only the keys below need copy. Limits are characters. Preserve format arguments and stable keys. Permission keys belong in the InfoPlist catalog. All other keys belong in Localizable. Camera names and recorder data come from the API.
+
+## Needs Neon
+
+| Key | Screen and place | Facts or intent | Max | Arguments |
+|---|---|---|---:|---|
+| `jiris.tooManyViewers` | Live camera status | Live connection limit reached. Close another stream before retrying | 35 | — |
+| `jiris.exportsFull` | Export alert | Exports reached their storage budget. Delete old exports before trying again | 90 | — |
+| `jiris.archive` | System health disk row | Network archive storage on a NAS | 30 | — |
+| `jiris.archiveProblem` | System health problem | Archive unavailable or sign-in failed. Recordings stay on the recorder until recovery | 110 | — |
+| `push.archive` | APNs system alert | Archive unavailable. Recordings stay on the recorder until recovery | 95 | — |
+| `push.archive.title` | APNs alert title | Network archive unavailable | 35 | — |
+| `push.archive.body` | APNs alert body | Check the NAS connection or sign-in. Recordings stay on the recorder | 90 | — |
+
+## Translated
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
@@ -16,12 +30,11 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.activity` | Rules, detection and profiles, Event list and clip, API status or error | Activity | 30 | — |
 | `jiris.add` | Users and tokens, Rules, detection and profiles, Camera setup | Add | 30 | — |
 | `jiris.addCamera` | Camera setup | Add camera | 30 | — |
-| `jiris.address` | Sign-in and account | Recorder address | 30 | — |
 | `jiris.admin` | User and token role | Admin | 30 | — |
 | `jiris.after` | Camera setup | Seconds recorded after event | 30 | — |
 | `jiris.agentToken` | Users and tokens | Agent token | 30 | — |
 | `jiris.all` | Users and tokens, Rules, detection and profiles, Event list and clip | All | 30 | — |
-| `jiris.area` | Camera setup | Area | 30 | — |
+| `jiris.area` | Camera setup | Choose a motion mask or a zone | 30 | — |
 | `jiris.audio` | Camera setup | Audio | 30 | — |
 | `jiris.automatic` | Recorder settings | Automatic | 30 | — |
 | `jiris.available` | Health, updates and history | Available | 30 | — |
@@ -61,7 +74,6 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.current` | Sign-in and account | Current password | 30 | — |
 | `jiris.day` | Timeline and export | 1 day | 30 | — |
 | `jiris.days` | Health, updates and history | How many days of recordings the disk holds | 30 | — |
-| `jiris.defaultAddress` | Sign-in and account | Use default address | 30 | — |
 | `jiris.deleteAlertRule` | Change history operation | Delete alert rule | 30 | — |
 | `jiris.deleteCamera` | Change history operation | Delete camera | 30 | — |
 | `jiris.deleteProfile` | Change history operation | Delete profile | 30 | — |
@@ -93,7 +105,7 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.filters` | Event list and clip | Filters | 30 | — |
 | `jiris.forbidden` | API status or error | You don’t have access | 64 | — |
 | `jiris.fri` | Profile weekday button | Fri | 5 | — |
-| `jiris.goNow` | Recorder settings | Latest | 30 | — |
+| `jiris.goNow` | Recordings toolbar | Return to the latest time window | 30 | — |
 | `jiris.grid` | Live wall and camera | Grid | 30 | — |
 | `jiris.hardware` | Rules, detection and profiles | Hardware | 30 | — |
 | `jiris.health` | Recorder menu, Health, updates and history | System health | 30 | — |
@@ -125,7 +137,7 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.mode` | Camera setup | Mode | 30 | — |
 | `jiris.model` | Rules, detection and profiles | Model | 30 | — |
 | `jiris.mon` | Profile weekday button | Mon | 5 | — |
-| `jiris.more` | Event list and clip, Health, updates and history | More | 30 | — |
+| `jiris.more` | Event list and clip, Health, updates and history, Recorder menu | More | 30 | — |
 | `jiris.motion` | Camera setup, API status or error | Motion without an object classification | 30 | — |
 | `jiris.motorcycle` | Event label and filters | Motorcycle | 30 | — |
 | `jiris.mqtt` | API status or error | MQTT | 30 | — |
@@ -152,7 +164,6 @@ All English entries are placeholders for Neon. Limits are characters. Preserve f
 | `jiris.online` | API status or error | Online | 30 | — |
 | `jiris.operatorRole` | User and token role | Operator | 30 | — |
 | `jiris.orderCameras` | Change history operation | Order cameras | 30 | — |
-| `jiris.otherAddress` | Sign-in and account | Override preconfigured recorder address | 30 | — |
 | `jiris.package` | Event label and filters | Package | 30 | — |
 | `jiris.pair` | Sign-in and account | Redeem invitation or installer code | 30 | — |
 | `jiris.pairCode` | Sign-in and account | Invitation link or code | 64 | — |

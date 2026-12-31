@@ -17,6 +17,9 @@ extension L {
         case "too_many_tries": L.limit
         case "camera_offline": L.cameraOffline
         case "disk": L.diskProblem
+        case "archive": L.archiveProblem
+        case "too_many_viewers": L.tooManyViewers
+        case "exports_full": L.exportsFull
         case "no_detector": L.noDetector
         case "too_many_exports": L.tooManyExports
         case "failed": L.failed
@@ -58,6 +61,9 @@ extension L {
         case "bird": L.bird
         case "package": L.package
         case "motion": L.motion
+        case "archive": L.archive
+        case "camera_offline": L.cameraOffline
+        case "disk": L.diskProblem
         default: L.activity
         }
     }
@@ -128,8 +134,8 @@ extension L {
 
 enum PushInfo {
     static func known(_ key: String, title: String?) -> Bool {
-        if key == "push.camera_offline" || key == "push.disk" { return title == nil }
-        return (L.labels + ["camera_offline", "disk"]).contains { label in
+        if key == "push.camera_offline" || key == "push.disk" || key == "push.archive" { return title == nil }
+        return (L.labels + ["camera_offline", "disk", "archive"]).contains { label in
             key == "push.\(label).body" && (title == nil || title == "push.\(label).title")
         }
     }

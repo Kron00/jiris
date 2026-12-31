@@ -9,7 +9,6 @@ enum L {
     static var activity: String { String(localized: "jiris.activity") }
     static var add: String { String(localized: "jiris.add") }
     static var addCamera: String { String(localized: "jiris.addCamera") }
-    static var address: String { String(localized: "jiris.address") }
     static var admin: String { String(localized: "jiris.admin") }
     static var after: String { String(localized: "jiris.after") }
     static var agentToken: String { String(localized: "jiris.agentToken") }
@@ -54,7 +53,6 @@ enum L {
     static var current: String { String(localized: "jiris.current") }
     static var day: String { String(localized: "jiris.day") }
     static var days: String { String(localized: "jiris.days") }
-    static var defaultAddress: String { String(localized: "jiris.defaultAddress") }
     static var deleteAlertRule: String { String(localized: "jiris.deleteAlertRule") }
     static var deleteCamera: String { String(localized: "jiris.deleteCamera") }
     static var deleteProfile: String { String(localized: "jiris.deleteProfile") }
@@ -145,7 +143,6 @@ enum L {
     static var online: String { String(localized: "jiris.online") }
     static var operatorRole: String { String(localized: "jiris.operatorRole") }
     static var orderCameras: String { String(localized: "jiris.orderCameras") }
-    static var otherAddress: String { String(localized: "jiris.otherAddress") }
     static var package: String { String(localized: "jiris.package") }
     static var pair: String { String(localized: "jiris.pair") }
     static var pairCode: String { String(localized: "jiris.pairCode") }
@@ -260,4 +257,8 @@ enum L {
     static var eventNote: String { String(localized: "jiris.eventNote") }
     static var deleteEvent: String { String(localized: "jiris.deleteEvent") }
     static var alertFallback: String { String(localized: "jiris.alertFallback") }
+    static var tooManyViewers: String { String(localized: "jiris.tooManyViewers") }
+    static var exportsFull: String { String(localized: "jiris.exportsFull") }
+    static var archive: String { String(localized: "jiris.archive") }
+    static var archiveProblem: String { String(localized: "jiris.archiveProblem") }
 }

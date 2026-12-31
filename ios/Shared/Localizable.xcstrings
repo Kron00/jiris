@@ -7,7 +7,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Account"
           }
         }
@@ -19,7 +19,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Action"
           }
         }
@@ -31,7 +31,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Actions"
           }
         }
@@ -43,8 +43,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Activate profile"
+            "state": "translated",
+            "value": "Switch mode"
           }
         }
       }
@@ -55,7 +55,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Active"
           }
         }
@@ -67,7 +67,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Activity"
           }
         }
@@ -79,7 +79,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Add"
           }
         }
@@ -91,20 +91,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Add camera"
-          }
-        }
-      }
-    },
-    "jiris.address": {
-      "comment": "Sign-in and account. Recorder address. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Recorder address"
           }
         }
       }
@@ -115,7 +103,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Admin"
           }
         }
@@ -127,8 +115,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Seconds after"
+            "state": "translated",
+            "value": "Seconds after event"
           }
         }
       }
@@ -139,7 +127,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Agent token"
           }
         }
@@ -151,19 +139,19 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "All"
           }
         }
       }
     },
     "jiris.area": {
-      "comment": "Camera setup. Area. Maximum 30 characters. No arguments.",
+      "comment": "Camera setup. Choose a motion mask or a zone. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Area"
           }
         }
@@ -175,7 +163,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Audio"
           }
         }
@@ -187,7 +175,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Automatic"
           }
         }
@@ -199,7 +187,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Available"
           }
         }
@@ -211,8 +199,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Video unavailable"
+            "state": "translated",
+            "value": "Video unavailable. Try again."
           }
         }
       }
@@ -223,8 +211,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Seconds before"
+            "state": "translated",
+            "value": "Seconds before event"
           }
         }
       }
@@ -235,7 +223,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Bicycle"
           }
         }
@@ -247,7 +235,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Bird"
           }
         }
@@ -259,7 +247,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "JIris"
           }
         }
@@ -271,7 +259,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Bus"
           }
         }
@@ -283,7 +271,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Camera"
           }
         }
@@ -295,7 +283,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Camera address"
           }
         }
@@ -307,8 +295,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Check the camera login."
+            "state": "translated",
+            "value": "Camera sign-in failed. Check its username and password."
           }
         }
       }
@@ -319,7 +307,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Cameras"
           }
         }
@@ -331,8 +319,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "This change cannot be undone."
+            "state": "translated",
+            "value": "This change can’t be undone. Edit it directly instead."
           }
         }
       }
@@ -343,7 +331,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Capacity (GB)"
           }
         }
@@ -355,7 +343,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Car"
           }
         }
@@ -367,7 +355,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Cat"
           }
         }
@@ -379,7 +367,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Check"
           }
         }
@@ -391,7 +379,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Checking"
           }
         }
@@ -403,7 +391,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Close"
           }
         }
@@ -415,8 +403,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "This has changed. Refresh first."
+            "state": "translated",
+            "value": "This changed elsewhere. Refresh and try again."
           }
         }
       }
@@ -427,7 +415,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Connected"
           }
         }
@@ -439,7 +427,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Connecting"
           }
         }
@@ -451,7 +439,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Connection"
           }
         }
@@ -463,7 +451,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Continuous"
           }
         }
@@ -475,8 +463,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Cooldown in seconds"
+            "state": "translated",
+            "value": "Cooldown (seconds)"
           }
         }
       }
@@ -487,7 +475,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Coral PCIe"
           }
         }
@@ -499,7 +487,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Coral USB"
           }
         }
@@ -511,7 +499,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "CPU"
           }
         }
@@ -523,7 +511,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Create"
           }
         }
@@ -535,8 +523,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Create alert rule"
+            "state": "translated",
+            "value": "Add alert rule"
           }
         }
       }
@@ -547,8 +535,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Create camera"
+            "state": "translated",
+            "value": "Add camera"
           }
         }
       }
@@ -559,8 +547,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Create profile"
+            "state": "translated",
+            "value": "Add mode"
           }
         }
       }
@@ -571,7 +559,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Create token"
           }
         }
@@ -583,8 +571,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Create user"
+            "state": "translated",
+            "value": "Add user"
           }
         }
       }
@@ -595,8 +583,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Check your login or code."
+            "state": "translated",
+            "value": "Sign-in failed. Check your username, password, or code."
           }
         }
       }
@@ -607,7 +595,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Current password"
           }
         }
@@ -619,7 +607,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "1 day"
           }
         }
@@ -631,20 +619,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Days recorded"
-          }
-        }
-      }
-    },
-    "jiris.defaultAddress": {
-      "comment": "Sign-in and account. Use default address. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Use default address"
+            "state": "translated",
+            "value": "Days of recordings"
           }
         }
       }
@@ -655,7 +631,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Delete alert rule"
           }
         }
@@ -667,8 +643,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Delete camera"
+            "state": "translated",
+            "value": "Remove camera"
           }
         }
       }
@@ -679,8 +655,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Delete profile"
+            "state": "translated",
+            "value": "Delete mode"
           }
         }
       }
@@ -691,8 +667,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Delete token"
+            "state": "translated",
+            "value": "Revoke token"
           }
         }
       }
@@ -703,7 +679,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Delete user"
           }
         }
@@ -715,7 +691,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Detection"
           }
         }
@@ -727,7 +703,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Devices"
           }
         }
@@ -739,8 +715,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Disable notifications"
+            "state": "translated",
+            "value": "Turn off notifications"
           }
         }
       }
@@ -751,7 +727,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Disabled"
           }
         }
@@ -763,8 +739,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Discover"
+            "state": "translated",
+            "value": "Find cameras"
           }
         }
       }
@@ -775,7 +751,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Disks"
           }
         }
@@ -787,7 +763,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Dog"
           }
         }
@@ -799,7 +775,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Done"
           }
         }
@@ -811,8 +787,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Tap at least three corners. Add the shape, then save the camera."
+            "state": "translated",
+            "value": "Tap three or more corners on the picture, add the shape, then save the camera."
           }
         }
       }
@@ -823,7 +799,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Edit"
           }
         }
@@ -835,7 +811,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Email"
           }
         }
@@ -847,7 +823,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Mail server"
           }
         }
@@ -859,7 +835,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Enable"
           }
         }
@@ -871,7 +847,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "MQTT delivery"
           }
         }
@@ -883,7 +859,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Email delivery"
           }
         }
@@ -895,7 +871,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Enabled"
           }
         }
@@ -907,7 +883,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "End"
           }
         }
@@ -919,7 +895,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Events"
           }
         }
@@ -931,8 +907,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Sign in again."
+            "state": "translated",
+            "value": "Signed out. Sign in again."
           }
         }
       }
@@ -943,7 +919,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Export"
           }
         }
@@ -955,8 +931,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Couldn’t complete this request."
+            "state": "translated",
+            "value": "Couldn’t complete that. Try again in a moment."
           }
         }
       }
@@ -967,7 +943,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Featured"
           }
         }
@@ -979,7 +955,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Save to Files"
           }
         }
@@ -991,7 +967,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Filters"
           }
         }
@@ -1003,8 +979,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "You don’t have access."
+            "state": "translated",
+            "value": "You don’t have access to this. Ask the recorder owner."
           }
         }
       }
@@ -1015,19 +991,19 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Fri"
           }
         }
       }
     },
     "jiris.goNow": {
-      "comment": "Recorder settings. Latest. Maximum 30 characters. No arguments.",
+      "comment": "Recordings toolbar. Return to the latest time window. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Latest"
           }
         }
@@ -1039,7 +1015,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Grid"
           }
         }
@@ -1051,7 +1027,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Hardware"
           }
         }
@@ -1063,7 +1039,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "System health"
           }
         }
@@ -1075,7 +1051,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Change history"
           }
         }
@@ -1087,7 +1063,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "1 hour"
           }
         }
@@ -1099,7 +1075,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Idle"
           }
         }
@@ -1111,7 +1087,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Install"
           }
         }
@@ -1123,7 +1099,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Installing"
           }
         }
@@ -1135,8 +1111,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Check the values and try again."
+            "state": "translated",
+            "value": "Some details aren’t valid. Check them and try again."
           }
         }
       }
@@ -1147,8 +1123,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Check the invitation link."
+            "state": "translated",
+            "value": "Invitation link didn’t work. Check it or ask for a new one."
           }
         }
       }
@@ -1159,7 +1135,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Invitation link"
           }
         }
@@ -1171,8 +1147,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Invite"
+            "state": "translated",
+            "value": "Create invitation"
           }
         }
       }
@@ -1183,8 +1159,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Open the invitation you received or scan its QR code."
+            "state": "translated",
+            "value": "Open the invitation link you received, or scan its QR code."
           }
         }
       }
@@ -1195,7 +1171,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Large"
           }
         }
@@ -1207,8 +1183,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Keep at least one administrator."
+            "state": "translated",
+            "value": "At least one admin is required. Make another admin first."
           }
         }
       }
@@ -1219,8 +1195,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Wall layout"
+            "state": "translated",
+            "value": "Layout"
           }
         }
       }
@@ -1231,8 +1207,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Try again later."
+            "state": "translated",
+            "value": "Limit reached. Try again soon."
           }
         }
       }
@@ -1243,7 +1219,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Listen"
           }
         }
@@ -1255,7 +1231,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Live"
           }
         }
@@ -1267,7 +1243,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Main stream"
           }
         }
@@ -1279,8 +1255,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Mark unreviewed"
+            "state": "translated",
+            "value": "Mark as unseen"
           }
         }
       }
@@ -1291,8 +1267,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Mark reviewed"
+            "state": "translated",
+            "value": "Mark as seen"
           }
         }
       }
@@ -1303,7 +1279,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Mask"
           }
         }
@@ -1315,7 +1291,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Masks"
           }
         }
@@ -1327,7 +1303,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Memory"
           }
         }
@@ -1339,8 +1315,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Use 10 or more characters."
+            "state": "translated",
+            "value": "Use at least 10 characters."
           }
         }
       }
@@ -1351,8 +1327,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Minimum score"
+            "state": "translated",
+            "value": "Minimum confidence"
           }
         }
       }
@@ -1363,8 +1339,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "This item no longer exists."
+            "state": "translated",
+            "value": "No longer available. Refresh to update the list."
           }
         }
       }
@@ -1375,8 +1351,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Mode"
+            "state": "translated",
+            "value": "Recording mode"
           }
         }
       }
@@ -1387,7 +1363,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Model"
           }
         }
@@ -1399,19 +1375,19 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Mon"
           }
         }
       }
     },
     "jiris.more": {
-      "comment": "Event list and clip, Health, updates and history. More. Maximum 30 characters. No arguments.",
+      "comment": "Event list and clip, Health, updates and history, Recorder menu. More. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "More"
           }
         }
@@ -1423,7 +1399,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Motion"
           }
         }
@@ -1435,7 +1411,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Motorcycle"
           }
         }
@@ -1447,7 +1423,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "MQTT"
           }
         }
@@ -1459,7 +1435,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Broker URL"
           }
         }
@@ -1471,7 +1447,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Mute"
           }
         }
@@ -1483,7 +1459,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Name"
           }
         }
@@ -1495,8 +1471,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Couldn’t reach the recorder."
+            "state": "translated",
+            "value": "Couldn’t reach the recorder. Check your connection."
           }
         }
       }
@@ -1507,7 +1483,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "New password"
           }
         }
@@ -1519,7 +1495,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Next event"
           }
         }
@@ -1531,7 +1507,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "No cameras"
           }
         }
@@ -1543,7 +1519,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "No events"
           }
         }
@@ -1555,8 +1531,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "No recording at this time."
+            "state": "translated",
+            "value": "No recording for this time. Choose another time."
           }
         }
       }
@@ -1567,8 +1543,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera unreachable"
+            "state": "translated",
+            "value": "Can’t reach camera. Check it."
           }
         }
       }
@@ -1579,7 +1555,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Not live"
           }
         }
@@ -1591,8 +1567,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Notes"
+            "state": "translated",
+            "value": "Release notes"
           }
         }
       }
@@ -1603,8 +1579,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Enable notifications"
+            "state": "translated",
+            "value": "Turn on notifications"
           }
         }
       }
@@ -1615,8 +1591,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Allow notifications in Settings."
+            "state": "translated",
+            "value": "Notifications are off. Turn them on in iPhone Settings."
           }
         }
       }
@@ -1627,7 +1603,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Notify only"
           }
         }
@@ -1639,8 +1615,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "NVIDIA"
+            "state": "translated",
+            "value": "NVIDIA GPU"
           }
         }
       }
@@ -1651,7 +1627,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Off"
           }
         }
@@ -1663,8 +1639,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Disconnected"
+            "state": "translated",
+            "value": "Offline"
           }
         }
       }
@@ -1675,7 +1651,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "OK"
           }
         }
@@ -1687,8 +1663,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Copy this token now. It appears only once."
+            "state": "translated",
+            "value": "Copy this token now. You won’t be able to see it again."
           }
         }
       }
@@ -1699,7 +1675,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Online"
           }
         }
@@ -1711,7 +1687,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Operator"
           }
         }
@@ -1723,20 +1699,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Order cameras"
-          }
-        }
-      }
-    },
-    "jiris.otherAddress": {
-      "comment": "Sign-in and account. Override preconfigured recorder address. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Other address"
+            "state": "translated",
+            "value": "Reorder cameras"
           }
         }
       }
@@ -1747,7 +1711,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Package"
           }
         }
@@ -1759,8 +1723,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Continue"
+            "state": "translated",
+            "value": "Connect"
           }
         }
       }
@@ -1771,7 +1735,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Invitation link or code"
           }
         }
@@ -1783,7 +1747,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Password"
           }
         }
@@ -1795,7 +1759,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Pause"
           }
         }
@@ -1807,7 +1771,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Person"
           }
         }
@@ -1819,8 +1783,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Allow adding to Photos in Settings."
+            "state": "translated",
+            "value": "Can’t save to Photos. Allow access in iPhone Settings."
           }
         }
       }
@@ -1831,7 +1795,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Save to Photos"
           }
         }
@@ -1843,8 +1807,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Picture"
+            "state": "translated",
+            "value": "Include picture"
           }
         }
       }
@@ -1855,8 +1819,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Could not verify this recorder."
+            "state": "translated",
+            "value": "Couldn’t verify this recorder. Check Wi-Fi or ask the owner."
           }
         }
       }
@@ -1867,7 +1831,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Picture in picture"
           }
         }
@@ -1879,7 +1843,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Play"
           }
         }
@@ -1891,7 +1855,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Port"
           }
         }
@@ -1903,7 +1867,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Topic prefix"
           }
         }
@@ -1915,7 +1879,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Previous window"
           }
         }
@@ -1927,7 +1891,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Detector order"
           }
         }
@@ -1939,8 +1903,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Probe"
+            "state": "translated",
+            "value": "Test connection"
           }
         }
       }
@@ -1951,8 +1915,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Profile"
+            "state": "translated",
+            "value": "Mode"
           }
         }
       }
@@ -1963,8 +1927,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Profiles"
+            "state": "translated",
+            "value": "Modes"
           }
         }
       }
@@ -1975,7 +1939,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Push"
           }
         }
@@ -1987,7 +1951,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Ready"
           }
         }
@@ -1999,7 +1963,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Recipients"
           }
         }
@@ -2011,7 +1975,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Recorded"
           }
         }
@@ -2023,7 +1987,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Recorder"
           }
         }
@@ -2035,7 +1999,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Recording"
           }
         }
@@ -2047,7 +2011,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Zones and masks"
           }
         }
@@ -2059,7 +2023,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Remote access"
           }
         }
@@ -2071,8 +2035,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Use a Cloudflare tunnel for access away from home. Leave the token blank to keep it."
+            "state": "translated",
+            "value": "Uses a Cloudflare Tunnel for access away from home. Leave the token blank to keep the current one."
           }
         }
       }
@@ -2083,8 +2047,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Public host name"
+            "state": "translated",
+            "value": "Public hostname"
           }
         }
       }
@@ -2095,8 +2059,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Enable public access to this recorder over HTTPS?"
+            "state": "translated",
+            "value": "Turn on public HTTPS access through Cloudflare? Your recorder’s API will be reachable from the internet."
           }
         }
       }
@@ -2107,7 +2071,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Remove"
           }
         }
@@ -2119,7 +2083,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Remove camera"
           }
         }
@@ -2131,8 +2095,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Keep free (%)"
+            "state": "translated",
+            "value": "Free space to keep (%)"
           }
         }
       }
@@ -2143,7 +2107,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Reset"
           }
         }
@@ -2155,7 +2119,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "The recorder will restart."
           }
         }
@@ -2167,7 +2131,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Default days to keep"
           }
         }
@@ -2179,8 +2143,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Until space is needed"
+            "state": "translated",
+            "value": "Keep until disk space is needed"
           }
         }
       }
@@ -2191,8 +2155,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Timeline"
+            "state": "translated",
+            "value": "Recordings"
           }
         }
       }
@@ -2203,7 +2167,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Revoke"
           }
         }
@@ -2215,7 +2179,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Role"
           }
         }
@@ -2227,8 +2191,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Rollback"
+            "state": "translated",
+            "value": "Roll back"
           }
         }
       }
@@ -2239,8 +2203,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Rule"
+            "state": "translated",
+            "value": "Alert rule"
           }
         }
       }
@@ -2251,7 +2215,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Alert rules"
           }
         }
@@ -2263,7 +2227,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Sat"
           }
         }
@@ -2275,7 +2239,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Save"
           }
         }
@@ -2287,7 +2251,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Saved"
           }
         }
@@ -2299,7 +2263,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Scan QR code"
           }
         }
@@ -2311,7 +2275,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Schedule"
           }
         }
@@ -2323,8 +2287,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Scrub"
+            "state": "translated",
+            "value": "Recording time"
           }
         }
       }
@@ -2335,7 +2299,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "From address"
           }
         }
@@ -2347,7 +2311,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Sensitivity"
           }
         }
@@ -2359,7 +2323,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Recorder settings"
           }
         }
@@ -2371,8 +2335,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Share invite"
+            "state": "translated",
+            "value": "Share invitation"
           }
         }
       }
@@ -2383,7 +2347,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Sign in"
           }
         }
@@ -2395,7 +2359,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Sign out"
           }
         }
@@ -2407,7 +2371,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Size"
           }
         }
@@ -2419,8 +2383,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Snapshot"
+            "state": "translated",
+            "value": "Save picture"
           }
         }
       }
@@ -2431,8 +2395,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Star"
+            "state": "translated",
+            "value": "Star to keep"
           }
         }
       }
@@ -2443,7 +2407,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Starred"
           }
         }
@@ -2455,7 +2419,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Start"
           }
         }
@@ -2467,7 +2431,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Start update"
           }
         }
@@ -2479,7 +2443,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Status"
           }
         }
@@ -2491,7 +2455,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Failed"
           }
         }
@@ -2503,8 +2467,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Couldn’t save sign-in details."
+            "state": "translated",
+            "value": "Couldn’t save sign-in details. Try signing in again."
           }
         }
       }
@@ -2515,7 +2479,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "STUN server"
           }
         }
@@ -2527,7 +2491,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Sub stream"
           }
         }
@@ -2539,7 +2503,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Sun"
           }
         }
@@ -2551,7 +2515,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Temperature"
           }
         }
@@ -2563,7 +2527,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "10 min"
           }
         }
@@ -2575,8 +2539,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Test rule"
+            "state": "translated",
+            "value": "Test alert rule"
           }
         }
       }
@@ -2587,7 +2551,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Thu"
           }
         }
@@ -2599,7 +2563,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Time zone"
           }
         }
@@ -2611,7 +2575,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Phones and tokens"
           }
         }
@@ -2623,8 +2587,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Request too large."
+            "state": "translated",
+            "value": "Too large. Trim and try again."
           }
         }
       }
@@ -2635,7 +2599,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Topic"
           }
         }
@@ -2647,7 +2611,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Truck"
           }
         }
@@ -2659,7 +2623,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Tue"
           }
         }
@@ -2671,7 +2635,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Cloudflare tunnel token"
           }
         }
@@ -2683,7 +2647,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Undo"
           }
         }
@@ -2695,7 +2659,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Undo change"
           }
         }
@@ -2707,7 +2671,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Undo point"
           }
         }
@@ -2719,7 +2683,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Unknown"
           }
         }
@@ -2731,8 +2695,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Unreviewed"
+            "state": "translated",
+            "value": "Unseen"
           }
         }
       }
@@ -2743,8 +2707,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Unstar"
+            "state": "translated",
+            "value": "Remove star"
           }
         }
       }
@@ -2755,7 +2719,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Update alert rule"
           }
         }
@@ -2767,7 +2731,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Update camera"
           }
         }
@@ -2779,7 +2743,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Update detection settings"
           }
         }
@@ -2791,8 +2755,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Start hour"
+            "state": "translated",
+            "value": "Update start hour (0–23)"
           }
         }
       }
@@ -2803,8 +2767,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Update profile"
+            "state": "translated",
+            "value": "Update mode"
           }
         }
       }
@@ -2815,8 +2779,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Update settings"
+            "state": "translated",
+            "value": "Update recorder settings"
           }
         }
       }
@@ -2827,8 +2791,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "End hour"
+            "state": "translated",
+            "value": "Update end hour (0–23)"
           }
         }
       }
@@ -2839,7 +2803,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Update user"
           }
         }
@@ -2851,7 +2815,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Updates"
           }
         }
@@ -2863,7 +2827,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Use invitation"
           }
         }
@@ -2875,7 +2839,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Used (GB)"
           }
         }
@@ -2887,7 +2851,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "User"
           }
         }
@@ -2899,7 +2863,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Username"
           }
         }
@@ -2911,7 +2875,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Users"
           }
         }
@@ -2923,7 +2887,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Version"
           }
         }
@@ -2935,7 +2899,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Viewer"
           }
         }
@@ -2947,7 +2911,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Webhook"
           }
         }
@@ -2959,7 +2923,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Wed"
           }
         }
@@ -2971,7 +2935,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Window"
           }
         }
@@ -2983,7 +2947,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Zone"
           }
         }
@@ -2995,7 +2959,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Zones"
           }
         }
@@ -3007,8 +2971,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3019,7 +2983,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Bicycle"
           }
         }
@@ -3031,8 +2995,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3043,7 +3007,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Bird"
           }
         }
@@ -3055,8 +3019,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3067,7 +3031,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Bus"
           }
         }
@@ -3079,8 +3043,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera offline"
+            "state": "translated",
+            "value": "Camera offline. Open JIris to check."
           }
         }
       }
@@ -3091,8 +3055,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3103,7 +3067,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Car"
           }
         }
@@ -3115,8 +3079,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3127,7 +3091,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Cat"
           }
         }
@@ -3139,8 +3103,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Disk issue"
+            "state": "translated",
+            "value": "Recording disk problem. Check your recorder."
           }
         }
       }
@@ -3151,8 +3115,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3163,7 +3127,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Dog"
           }
         }
@@ -3175,8 +3139,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3187,7 +3151,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Motion"
           }
         }
@@ -3199,8 +3163,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3211,7 +3175,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Motorcycle"
           }
         }
@@ -3223,8 +3187,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3235,7 +3199,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Package"
           }
         }
@@ -3247,8 +3211,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3259,7 +3223,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Person"
           }
         }
@@ -3271,8 +3235,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera %@"
+            "state": "translated",
+            "value": "%@"
           }
         }
       }
@@ -3283,7 +3247,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Truck"
           }
         }
@@ -3295,8 +3259,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "OpenVINO GPU"
+            "state": "translated",
+            "value": "Intel GPU (OpenVINO)"
           }
         }
       }
@@ -3307,8 +3271,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "OpenVINO NPU"
+            "state": "translated",
+            "value": "Intel NPU (OpenVINO)"
           }
         }
       }
@@ -3319,7 +3283,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Camera offline"
           }
         }
@@ -3331,8 +3295,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Disk problem"
+            "state": "translated",
+            "value": "Recording disk problem"
           }
         }
       }
@@ -3343,8 +3307,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "No detector"
+            "state": "translated",
+            "value": "No working detector"
           }
         }
       }
@@ -3355,8 +3319,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Wait for exports to finish"
+            "state": "translated",
+            "value": "Too many exports running. Wait for one to finish and try again."
           }
         }
       }
@@ -3367,8 +3331,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Event note"
+            "state": "translated",
+            "value": "Add a note"
           }
         }
       }
@@ -3379,7 +3343,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Delete event"
           }
         }
@@ -3391,8 +3355,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "New activity"
+            "state": "translated",
+            "value": "New event on a camera"
           }
         }
       }
@@ -3403,7 +3367,7 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
+            "state": "translated",
             "value": "Camera offline"
           }
         }
@@ -3415,8 +3379,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "%@ is offline"
+            "state": "translated",
+            "value": "%@ is offline. Check its power and network."
           }
         }
       }
@@ -3427,8 +3391,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Disk problem"
+            "state": "translated",
+            "value": "Recording disk problem"
           }
         }
       }
@@ -3439,8 +3403,92 @@
       "localizations": {
         "en": {
           "stringUnit": {
+            "state": "translated",
+            "value": "Check the recording disk on your recorder."
+          }
+        }
+      }
+    },
+    "jiris.tooManyViewers": {
+      "comment": "Live camera status. Live connection limit reached. Close another stream before retrying. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
             "state": "needs_review",
-            "value": "Check disk"
+            "value": "Too many viewers"
+          }
+        }
+      }
+    },
+    "jiris.exportsFull": {
+      "comment": "Export alert. Exports reached their storage budget. Delete old exports before trying again. Maximum 90 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Export storage full"
+          }
+        }
+      }
+    },
+    "jiris.archive": {
+      "comment": "System health disk row. Network archive storage on a NAS. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Network archive"
+          }
+        }
+      }
+    },
+    "jiris.archiveProblem": {
+      "comment": "System health problem. Archive unavailable or sign-in failed. Recordings stay on the recorder until recovery. Maximum 110 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Archive unavailable. Recordings stay here."
+          }
+        }
+      }
+    },
+    "push.archive": {
+      "comment": "APNs system alert. Archive unavailable. Recordings stay on the recorder until recovery. Maximum 95 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Archive unavailable. Recordings stay here."
+          }
+        }
+      }
+    },
+    "push.archive.title": {
+      "comment": "APNs alert title. Network archive unavailable. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Archive unavailable"
+          }
+        }
+      }
+    },
+    "push.archive.body": {
+      "comment": "APNs alert body. Check the NAS connection or sign-in. Recordings stay on the recorder. Maximum 90 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Check archive access. Recordings stay here."
           }
         }
       }

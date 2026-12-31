@@ -102,9 +102,11 @@ struct SettingsView: View {
             }
             Section {
                 Toggle(L.remote, isOn: $draft.remote.enabled)
-                TextField(L.remoteHost, text: $draft.remote.address)
-                SecureField(L.tunnel, text: $draft.remote.tunnelToken.or(""))
-                TextField(L.stun, text: $draft.remote.stun)
+                if draft.remote.enabled {
+                    TextField(L.remoteHost, text: $draft.remote.address)
+                    SecureField(L.tunnel, text: $draft.remote.tunnelToken.or(""))
+                    TextField(L.stun, text: $draft.remote.stun)
+                }
             } footer: {
                 Text(L.remoteExplain)
             }

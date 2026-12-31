@@ -26,7 +26,7 @@ struct Health: View {
                 Section(L.disks) {
                     ForEach(system.disks ?? [], id: \.path) { disk in
                         VStack(alignment: .leading) {
-                            Text(disk.path)
+                            Text(disk.path == "archive" ? L.archive : disk.path)
                             ProgressView(
                                 value: min(disk.usedGb, max(1, disk.totalGb)), total: max(1, disk.totalGb)
                             ).accessibilityLabel(L.used)

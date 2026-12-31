@@ -217,10 +217,11 @@ struct PictureView: View {
             }
             .overlay {
                 if !live {
-                    Label(L.notLive, systemImage: "video.slash.fill").font(.callout.bold()).foregroundStyle(
-                        .orange
-                    )
-                    .padding(5).background(.black.opacity(0.75), in: .capsule)
+                    Label(playback.capacityLimited ? L.tooManyViewers : L.notLive, systemImage: "video.slash.fill")
+                        .font(.callout.bold()).foregroundStyle(
+                            .orange
+                        )
+                        .padding(5).background(.black.opacity(0.75), in: .capsule)
                 }
             }
             .overlay(alignment: .bottomLeading) {

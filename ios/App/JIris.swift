@@ -121,12 +121,7 @@ struct SignInView: View {
     @State private var code = ""
     @State private var useCode = false
     @State private var scanning = false
-    @State private var custom = false
-    @State private var address = ""
-    var server: URL? {
-        if !custom, let configured = store.configured { return configured }
-        return API.address(address)
-    }
+    var server: URL? { store.configured }
     @ScaledMetric var symbol: CGFloat = 68
     var body: some View {
         NavigationStack {
@@ -135,12 +130,7 @@ struct SignInView: View {
                     Image(systemName: "camera.aperture").font(.system(size: symbol)).foregroundStyle(.teal)
                         .accessibilityHidden(true)
                     Text(L.brand).font(.largeTitle.bold())
-                    if !useCode {
-                        if custom || store.configured == nil {
-                            TextField(L.address, text: $address).keyboardType(.URL).textInputAutocapitalization(
-                                .never
-                            ).autocorrectionDisabled()
-                        }
+                    if !useCode && server != nil {
                         TextField(L.username, text: $username).textContentType(.username).autocorrectionDisabled()
                             .textInputAutocapitalization(.never).accessibilityIdentifier("username")
                         SecureField(L.password, text: $password).textContentType(
@@ -157,9 +147,6 @@ struct SignInView: View {
                             server == nil || username.isEmpty || password.isEmpty
                         ).accessibilityIdentifier("login")
                         Button(L.useInvitation) { useCode = true }
-                        if store.configured != nil {
-                            Button(custom ? L.defaultAddress : L.otherAddress) { custom.toggle() }.font(.footnote)
-                        }
                     } else {
                         Text(L.inviteHint).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         TextField(server == nil ? L.invitation : L.pairCode, text: $code).autocorrectionDisabled()
@@ -178,7 +165,7 @@ struct SignInView: View {
                         if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
                             Button(L.scan, systemImage: "qrcode.viewfinder") { scanning = true }
                         }
-                        Button(L.signIn) { useCode = false }
+                        if server != nil { Button(L.signIn) { useCode = false } }
                     }
                     if store.busy { ProgressView() }
                 }.textFieldStyle(.roundedBorder).controlSize(.large).disabled(store.busy).frame(maxWidth: 420)

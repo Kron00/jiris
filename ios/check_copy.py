@@ -34,10 +34,14 @@ class CopyTests(unittest.TestCase):
                          {key for key in CATALOG if key.startswith('jiris.')})
         rows = re.findall(r'^\| `([^`]+)` \|', guide, re.MULTILINE)
         self.assertCountEqual(rows, (CATALOG | PERMISSIONS).keys())
+        pending = guide.split('## Needs Neon\n')[1].split('## Translated\n')[0]
+        pending_keys = set(re.findall(r'^\| `([^`]+)` \|', pending, re.MULTILINE))
         app = '\n'.join(file.read_text() for folder in ('App', 'Notification', 'Shared')
                         for file in (ROOT / folder).rglob('*.swift') if file.name != 'Copy.swift')
         self.assertNotRegex(app, r'requestRecordPermission|\.playAndRecord|audioTrack\(withTrackId:')
         for key, entry in (CATALOG | PERMISSIONS).items():
+            unit = entry['localizations']['en']['stringUnit']
+            self.assertEqual(unit['state'], 'needs_review' if key in pending_keys else 'translated', key)
             if key.startswith('jiris.'):
                 self.assertRegex(app, r'\bL\.' + re.escape(key[6:]) + r'\b', key)
             self.assertIn(f'`{key}`', guide)
@@ -49,7 +53,7 @@ class CopyTests(unittest.TestCase):
             self.assertIn(f'push.{label}.title', CATALOG)
             value = CATALOG[f'push.{label}.body']['localizations']['en']['stringUnit']['value']
             self.assertEqual(len(re.findall(r'%(?:1\$)?@', value)), 1)
-        for problem in ('camera_offline', 'disk'):
+        for problem in ('camera_offline', 'disk', 'archive'):
             self.assertIn('push.' + problem + '.title', CATALOG)
             self.assertIn('push.' + problem + '.body', CATALOG)
             self.assertIn('push.' + problem, CATALOG)
