@@ -11,7 +11,7 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 8))
         name.tap()
         name.typeText(role)
-        let password = app.secureTextFields["password"]
+        let password = app.textFields["password"]
         password.tap()
         password.typeText("demo")
         app.buttons["login"].tap()

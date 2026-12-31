@@ -243,11 +243,18 @@ struct SignInView: View {
                     }
                     Divider().padding(.horizontal, 16)
                     EntryField {
-                        SecureField(iris: L.password, text: $password)
-                            // Never offer to save the mock server’s shared test credential.
-                            .textContentType(store.isolatedTest ? .oneTimeCode : .password)
-                            .accessibilityIdentifier("password").focused($field, equals: .password)
-                            .submitLabel(.go).onSubmit { submit() }
+                        Group {
+                            // Simulator mock logins use only the fixture's public demo value.
+                            // A secure field triggers the system Save Password sheet after sign-in.
+                            if store.isolatedTest {
+                                TextField(iris: L.password, text: $password)
+                                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                            } else {
+                                SecureField(iris: L.password, text: $password).textContentType(.password)
+                            }
+                        }
+                        .accessibilityIdentifier("password").focused($field, equals: .password)
+                        .submitLabel(.go).onSubmit { submit() }
                     }
                 } else {
                     EntryField {
