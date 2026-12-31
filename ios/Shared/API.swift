@@ -3,7 +3,10 @@ import Foundation
 struct APIError: Error, Decodable {
     let code: String
     var status: Int?
-    init(_ code: String, _ status: Int? = nil) { self.code = code; self.status = status }
+    init(_ code: String, _ status: Int? = nil) {
+        self.code = code
+        self.status = status
+    }
 }
 
 struct Session: Codable, Equatable {
@@ -16,14 +19,15 @@ struct Session: Codable, Equatable {
 struct PairLink: Equatable {
     let server: URL
     let code: String
-    let fingerprint:String?
+    let fingerprint: String?
     init?(_ url: URL) {
-        guard let components = URLComponents(url:url,resolvingAgainstBaseURL:false),
-              components.scheme == "jiris", components.host == "pair",
-              let host = components.queryItems?.first(where: {$0.name == "host"})?.value,
-              !host.isEmpty, host.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }),
-              let server = URL(string:"https://" + host), server.host != nil,
-              let code = components.queryItems?.first(where: {$0.name == "code"})?.value, !code.isEmpty else { return nil }
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            components.scheme == "jiris", components.host == "pair",
+            let host = components.queryItems?.first(where: { $0.name == "host" })?.value,
+            !host.isEmpty, host.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }),
+            let server = URL(string: "https://" + host), server.host != nil,
+            let code = components.queryItems?.first(where: { $0.name == "code" })?.value, !code.isEmpty
+        else { return nil }
         let pins = (components.queryItems ?? []).filter { $0.name == "fp" }
         guard pins.isEmpty || (pins.count == 1 && LocalAccess.valid(pins[0].value ?? "")) else { return nil }
         fingerprint = pins.first?.value
@@ -37,7 +41,9 @@ struct Route<Result: Decodable> {
     var query: [URLQueryItem]
     var body: Data?
     init(_ path: String, method: String = "GET", query: [URLQueryItem] = []) {
-        self.path = path; self.method = method; self.query = query
+        self.path = path
+        self.method = method
+        self.query = query
     }
     init(_ path: String, _ method: String, _ input: some Encodable) throws {
         self.init(path, method: method)
@@ -48,12 +54,14 @@ struct Route<Result: Decodable> {
     }
 }
 extension Route where Result == Grant {
-    static func signIn(_ input: SignIn) throws -> Self { try .init(input.code == nil ? "login":"pair","POST",input) }
+    static func signIn(_ input: SignIn) throws -> Self {
+        try .init(input.code == nil ? "login" : "pair", "POST", input)
+    }
 }
 extension Route where Result == Empty {
-    static func password(_ value: Password) throws -> Self { try .init("me/password","PUT",value) }
-    static func delete(_ path:String) -> Self { .init(path,method:"DELETE") }
-    static func post(_ path:String) -> Self { .init(path,method:"POST") }
+    static func password(_ value: Password) throws -> Self { try .init("me/password", "PUT", value) }
+    static func delete(_ path: String) -> Self { .init(path, method: "DELETE") }
+    static func post(_ path: String) -> Self { .init(path, method: "POST") }
 }
 extension URL {
     func sameOrigin(_ other: URL) -> Bool {
@@ -63,21 +71,22 @@ extension URL {
 struct API: Equatable {
     let server: URL
     let token: String?
-    let publicServer:URL?
-    let transport:PinnedTransport?
-    var connection:URLSession { transport?.session ?? Self.network }
-    init(server:URL,token:String? = nil,fingerprint:String? = nil,publicServer:URL? = nil) {
+    let publicServer: URL?
+    let transport: PinnedTransport?
+    var connection: URLSession { transport?.session ?? Self.network }
+    init(server: URL, token: String? = nil, fingerprint: String? = nil, publicServer: URL? = nil) {
         self.server = server
         self.token = token
         self.publicServer = publicServer ?? (fingerprint == nil ? server : nil)
         transport = fingerprint.map(PinnedTransport.init)
     }
-    static func ==(lhs:API,rhs:API) -> Bool {
-        lhs.server == rhs.server && lhs.token == rhs.token && lhs.transport?.fingerprint == rhs.transport?.fingerprint && lhs.publicServer == rhs.publicServer
+    static func == (lhs: API, rhs: API) -> Bool {
+        lhs.server == rhs.server && lhs.token == rhs.token
+            && lhs.transport?.fingerprint == rhs.transport?.fingerprint && lhs.publicServer == rhs.publicServer
     }
     func probe() async -> Bool {
-        guard transport != nil,server.scheme == "https" else { return false }
-        var req = URLRequest(url:url("health"))
+        guard transport != nil, server.scheme == "https" else { return false }
+        var req = URLRequest(url: url("health"))
         req.timeoutInterval = 1
         return (try? await data(req)) != nil
     }
@@ -86,68 +95,69 @@ struct API: Equatable {
         config.urlCache = nil
         config.httpMaximumConnectionsPerHost = 24
         config.httpShouldSetCookies = false
-        return URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
+        return URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     }()
     static var decoder: JSONDecoder {
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase
         d.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)
-            if let date = try? Date(text,strategy:.iso8601) { return date }
-            return try Date(text,strategy:.iso8601.time(includingFractionalSeconds:true))
+            if let date = try? Date(text, strategy: .iso8601) { return date }
+            return try Date(text, strategy: .iso8601.time(includingFractionalSeconds: true))
         }
         return d
     }
     func url(_ path: String, _ query: [URLQueryItem] = []) -> URL {
-        let base = server.appending(path:"api/v1").appending(path:path)
-        return query.isEmpty ? base : base.appending(queryItems:query)
+        let base = server.appending(path: "api/v1").appending(path: path)
+        return query.isEmpty ? base : base.appending(queryItems: query)
     }
     func request(_ url: URL, _ method: String = "GET") throws -> URLRequest {
         guard url.sameOrigin(server) else { throw APIError("origin") }
-        var req = URLRequest(url:url)
+        var req = URLRequest(url: url)
         req.httpMethod = method
-        if let token { req.setValue("Bearer " + token,forHTTPHeaderField:"Authorization") }
+        if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         return req
     }
     static func validate(_ response: URLResponse, data: Data = Data()) throws -> HTTPURLResponse {
         guard let http = response as? HTTPURLResponse else { throw APIError("response") }
         guard (200..<300).contains(http.statusCode) else {
-            let error = try? decoder.decode(APIError.self,from:data)
-            throw APIError(error?.code ?? "http",http.statusCode)
+            let error = try? decoder.decode(APIError.self, from: data)
+            throw APIError(error?.code ?? "http", http.statusCode)
         }
         return http
     }
-    @concurrent func data(_ req: URLRequest) async throws -> (Data,HTTPURLResponse) {
-        let (data,response) = try await connection.data(for:req)
-        return (data,try Self.validate(response,data:data))
+    @concurrent func data(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await connection.data(for: req)
+        return (data, try Self.validate(response, data: data))
     }
     @concurrent func send<T: Decodable & Sendable>(_ route: Route<T>) async throws -> T {
-        var req = try request(url(route.path,route.query),route.method)
+        var req = try request(url(route.path, route.query), route.method)
         if let body = route.body {
             req.httpBody = body
-            req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data,_) = try await data(req)
-        return try Self.decoder.decode(T.self,from:T.self == Empty.self ? Data("{}".utf8) : data)
+        let (data, _) = try await data(req)
+        return try Self.decoder.decode(T.self, from: T.self == Empty.self ? Data("{}".utf8) : data)
     }
-    func image(_ path:String, query:[URLQueryItem] = []) async throws -> Data {
-        try await data(request(url(path,query))).0
+    func image(_ path: String, query: [URLQueryItem] = []) async throws -> Data {
+        try await data(request(url(path, query))).0
     }
-    func export(_ id:String) async throws -> URL {
-        let (file,response) = try await connection.download(for:request(url("exports/\(id)/file")))
+    func export(_ id: String) async throws -> URL {
+        let (file, response) = try await connection.download(for: request(url("exports/\(id)/file")))
         _ = try Self.validate(response)
-        let destination = URL.temporaryDirectory.appending(path:UUID().uuidString + ".mp4")
-        try FileManager.default.moveItem(at:file,to:destination)
+        let destination = URL.temporaryDirectory.appending(path: UUID().uuidString + ".mp4")
+        try FileManager.default.moveItem(at: file, to: destination)
         return destination
     }
 }
 
-
 extension API {
-    static func address(_ value:String) -> URL? {
+    static func address(_ value: String) -> URL? {
         let input = value.contains("://") ? value : "https://" + value
-        guard let url = URL(string:input), url.scheme == "https", let host = url.host, !host.isEmpty,
-              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil, url.path.isEmpty || url.path == "/" else { return nil }
+        guard let url = URL(string: input), url.scheme == "https", let host = url.host, !host.isEmpty,
+            url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+            url.path.isEmpty || url.path == "/"
+        else { return nil }
         return url
     }
 }

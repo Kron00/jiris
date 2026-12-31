@@ -1,12 +1,12 @@
 extension L {
-    static func failure(_ error:APIError) -> String {
+    static func failure(_ error: APIError) -> String {
         switch error.code {
         case "pin": L.pinError
         case "photo_permission": L.photoAccess
         case "signed_out": L.expired
         case "password_short": L.minimum
         case "name_taken": L.invalid
-        case "invalid","range_too_long": L.invalid
+        case "invalid", "range_too_long": L.invalid
         case "too_large": L.tooLarge
         case "not_found": L.missingItem
         case "changed_since": L.conflict
@@ -18,11 +18,11 @@ extension L {
         case "no_recording": L.noRecording
         case "cannot_undo": L.cannotUndo
         case "internal": L.failed
-        case "camera_login_failed","login_failed": L.cameraLogin
+        case "camera_login_failed", "login_failed": L.cameraLogin
         case "no_route": L.noRoute
         case "bad_stream": L.badStream
         case "keychain": L.storage
-        case "invalid_credentials","invalid_code": L.credentials
+        case "invalid_credentials", "invalid_code": L.credentials
         default:
             switch error.status {
             case 401: L.credentials
@@ -36,8 +36,10 @@ extension L {
     }
 }
 extension L {
-    static let labels = ["person","car","truck","bus","bicycle","motorcycle","dog","cat","bird","package","motion"]
-    static func label(_ name:String) -> String {
+    static let labels = [
+        "person", "car", "truck", "bus", "bicycle", "motorcycle", "dog", "cat", "bird", "package", "motion",
+    ]
+    static func label(_ name: String) -> String {
         switch name {
         case "person": L.person
         case "car": L.car
@@ -55,7 +57,7 @@ extension L {
     }
 }
 extension L {
-    static func term(_ term:String) -> String {
+    static func term(_ term: String) -> String {
         switch term {
         case "online": L.online
         case "connecting": L.connecting
