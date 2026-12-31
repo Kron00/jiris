@@ -21,6 +21,107 @@ enum WallSize: Int {
     case grid = 2
 }
 
+/// Featherweight Frame 1 wall: draws every visible camera's pre-decoded still at
+/// full strength in exact `Wall` positions with zero TabView, NavigationStack,
+/// ScrollView, or decoder setup on the main thread before Frame 1 commits.
+struct LaunchWall: View {
+    @Environment(Store.self) var store
+    @Environment(\.dynamicTypeSize) var type
+    @AppStorage("wall.size") private var size = WallSize.large
+
+    private var visible: [Camera] {
+        let all = store.launchOrdered.isEmpty ? store.cameras : store.launchOrdered
+        let limit = (type.isAccessibilitySize || size == .large) ? 4 : size == .featured ? 5 : 6
+        return Array(all.prefix(limit))
+    }
+
+    var body: some View {
+        let list = visible
+        let token = store.session?.token
+        let singleColumn = type.isAccessibilitySize || size == .large
+        VStack(spacing: 0) {
+            WallHeader { WallMenuIcon() }
+            Color.clear
+                .overlay(alignment: list.count == 1 ? .center : .top) {
+                    VStack(spacing: 10) {
+                        if singleColumn {
+                            ForEach(list) { camera in tile(camera, token: token) }
+                        } else if size == .featured {
+                            if let first = list.first { tile(first, token: token) }
+                            pairRows(Array(list.dropFirst()), token: token)
+                        } else {
+                            pairRows(list, token: token)
+                        }
+                    }
+                    .padding(.horizontal, Iris.inset)
+                    .padding(.top, 8)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .clipped()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HomeBar(tabs: HomeTab.available(admin: store.admin), selection: 0) { _ in }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .background(Iris.canvas.ignoresSafeArea())
+        .onAppear {
+            #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
+                Diagnostics.mark("layout")
+                if list.contains(where: { Frames.preloaded(token, id: $0.id) != nil }) {
+                    Diagnostics.cachedPicture()
+                }
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private func pairRows(_ items: [Camera], token: String?) -> some View {
+        ForEach(Array(stride(from: 0, to: items.count, by: 2)), id: \.self) { index in
+            HStack(spacing: 10) {
+                tile(items[index], token: token)
+                if index + 1 < items.count {
+                    tile(items[index + 1], token: token)
+                } else {
+                    Color.clear.aspectRatio(16 / 9, contentMode: .fit)
+                }
+            }
+        }
+    }
+
+    private func tile(_ camera: Camera, token: String?) -> some View {
+        PictureView(camera: camera, stream: nil, preview: Frames.preloaded(token, id: camera.id), showVideo: false)
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .clipShape(.rect(cornerRadius: Iris.radius))
+    }
+}
+
+private struct WallMenuIcon: View {
+    var body: some View {
+        Image(systemName: "ellipsis").font(.title3.weight(.medium))
+            .frame(width: 44, height: 44).contentShape(.rect)
+    }
+}
+
+private struct WallHeader<Trailing: View>: View {
+    @ViewBuilder let trailing: () -> Trailing
+    var body: some View {
+        HStack {
+            Text(L.live).font(.title.bold()).tracking(-0.8)
+                .lineLimit(1).minimumScaleFactor(0.68)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            trailing()
+        }
+        .foregroundStyle(.white)
+        .frame(height: 54)
+        .padding(.horizontal, Iris.inset)
+        .background(.black)
+    }
+}
+
 struct Wall: View {
     let reselection: Int
     @State private var scroll = ScrollPosition()
@@ -35,8 +136,12 @@ struct Wall: View {
     @State private var account = false
     @State private var motion = WallMotion()
     var ordered: [Camera] {
-        let ids = (try? JSONDecoder().decode([String].self, from: order)) ?? []
-        return ids.compactMap(store.camera) + store.cameras.filter { !ids.contains($0.id) }
+        guard !order.isEmpty,
+            let ids = try? JSONDecoder().decode([String].self, from: order), !ids.isEmpty
+        else { return store.cameras }
+        let byID = Dictionary(uniqueKeysWithValues: store.cameras.map { ($0.id, $0) })
+        let idSet = Set(ids)
+        return ids.compactMap { byID[$0] } + store.cameras.filter { !idSet.contains($0.id) }
     }
     var body: some View {
         NavigationStack {
@@ -44,12 +149,15 @@ struct Wall: View {
                 let list = ordered
                 let hero = size == .featured
                 let columns = type.isAccessibilitySize || size == .large ? 1 : 2
+                let initialCount = size == .large ? 4 : size == .featured ? 5 : 6
                 VStack(spacing: 10) {
-                    if hero, let first = list.first { tile(first) }
+                    if hero, let first = list.first { tile(first, initiallyVisible: true) }
                     LazyVGrid(
                         columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10
                     ) {
-                        ForEach(list.dropFirst(hero ? 1 : 0)) { camera in tile(camera) }
+                        ForEach(Array(list.dropFirst(hero ? 1 : 0).enumerated()), id: \.element.id) { offset, camera in
+                            tile(camera, initiallyVisible: (hero ? offset + 1 : offset) < initialCount)
+                        }
                     }
                 }.padding(.horizontal, Iris.inset).padding(.top, 8)
             }
@@ -69,7 +177,7 @@ struct Wall: View {
             }
             #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
                 .onAppear {
-                    Diagnostics.mark("layout")
+                    Diagnostics.mark("wall ready")
                     Diagnostics.sample()
                 }
             #endif
@@ -80,11 +188,11 @@ struct Wall: View {
                 if let first = ordered.first { await Frames.rememberFirst(store.api, id: first.id) }
             }
             .background(Iris.canvas)
-            .irisTitle(L.live)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $account) { AccountView() }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu(L.more, systemImage: "ellipsis") {
+            .safeAreaInset(edge: .top, spacing: 0) {
+                WallHeader {
+                    Menu {
                         if store.controls && !store.profiles.isEmpty {
                             Section(L.profiles) {
                                 ForEach(store.profiles) { profile in
@@ -103,9 +211,11 @@ struct Wall: View {
                         Button(L.layout, systemImage: "square.grid.2x2") { editing = true }
                         Button(L.account, systemImage: "person.crop.circle") { account = true }
                             .accessibilityIdentifier("wall.account")
-                    }
+                    } label: { WallMenuIcon() }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L.more)
                     .accessibilityIdentifier("wall.menu")
-                }.sharedBackgroundVisibility(.hidden)
+                }
             }
             .refreshable { await store.perform { try await store.reload() } }
             .sheet(isPresented: $editing) {
@@ -130,14 +240,18 @@ struct Wall: View {
             scroll.scrollTo(edge: .top)
         }
     }
-    func tile(_ camera: Camera) -> some View {
-        WallTile(camera: camera, focus: $focus, motion: motion)
+    func tile(_ camera: Camera, initiallyVisible: Bool = false) -> some View {
+        WallTile(camera: camera, focus: $focus, motion: motion, initiallyVisible: initiallyVisible)
             .matchedTransitionSource(id: camera.id, in: transition)
     }
 }
 
 struct Selection: Identifiable {
     let id: String
+}
+
+@MainActor private final class TileMetrics {
+    var pixels = 0
 }
 
 struct WallTile: View {
@@ -150,13 +264,14 @@ struct WallTile: View {
     @State private var lease = UUID()
     @State private var stream: VideoStream?
     @State private var preview: UIImage?
-    @State private var visible = false
-    @State private var pixels = 0
+    @State private var visible: Bool
+    @State private var metrics = TileMetrics()
 
-    init(camera: Camera, focus: Binding<Selection?>, motion: WallMotion) {
+    init(camera: Camera, focus: Binding<Selection?>, motion: WallMotion, initiallyVisible: Bool = false) {
         self.camera = camera
         _focus = focus
         self.motion = motion
+        _visible = State(initialValue: initiallyVisible)
         _preview = State(initialValue: Frames.preloaded(Store.shared.session?.token, id: camera.id))
         _stream = State(initialValue: Store.shared.streams.existing(camera: camera.id, main: false))
     }
@@ -167,12 +282,15 @@ struct WallTile: View {
     }
 
     var body: some View {
-        let active = visible && store.tab == 0 && phase != .background && focus == nil
-        let showVideo = (visible || stream?.hasPicture == true) && store.tab == 0 && phase != .background && focus == nil
+        let active = store.wallPresented && visible && store.tab == 0 && phase != .background && focus == nil
+        let showVideo =
+            store.wallPresented && (visible || stream?.hasPicture == true) && store.tab == 0
+            && phase != .background && focus == nil
         Button {
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 Diagnostics.mark("open camera")
             #endif
+            store.markWallPresented()
             if camera.status.state != "disabled" {
                 store.streams.prewarmMain(api: store.api, camera: camera.id)
             }
@@ -186,7 +304,7 @@ struct WallTile: View {
         .onGeometryChange(for: Int.self) { [scale] proxy in
             Int(proxy.size.width * scale)
         } action: {
-            pixels = $0
+            metrics.pixels = $0
         }
         .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
         .onAppear {
@@ -206,15 +324,15 @@ struct WallTile: View {
         .task(id: Activity(active: active, id: camera.id)) {
             guard active else {
                 // Keep visible wall streams alive for a few seconds when opening a single camera,
-                // and stop off-screen tiles after 2 seconds.
+                // stop off-screen wall tiles after 2 seconds, and release immediately when leaving the tab.
                 if phase != .background {
-                    let grace: Duration = focus != nil ? .seconds(5) : .seconds(2)
+                    let grace: Duration = focus != nil ? .seconds(5) : (store.tab != 0 ? .zero : .seconds(2))
                     store.streams.release(camera: camera.id, main: false, lease: lease, grace: grace)
                 }
                 return
             }
             let api = store.api
-            let width = max(320, pixels)
+            let width = max(320, metrics.pixels)
             if preview == nil {
                 preview = await Frames.cached(api, id: camera.id, width: width)
                 #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
@@ -249,7 +367,8 @@ struct WallTile: View {
             }
         }
         .onDisappear {
-            let grace: Duration = phase == .background ? .zero : (focus != nil ? .seconds(5) : .seconds(2))
+            let grace: Duration =
+                phase == .background ? .zero : (focus != nil ? .seconds(5) : (store.tab != 0 ? .zero : .seconds(2)))
             store.streams.release(camera: camera.id, main: false, lease: lease, grace: grace)
         }
     }

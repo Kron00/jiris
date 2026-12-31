@@ -205,11 +205,11 @@ struct Hardware: Codable {
     var order: [String]
     var model: String?
 }
-struct Schedule: Codable {
+struct Schedule: Codable, Equatable {
     var days: [String]
     var from, to: String
 }
-struct Profile: Decodable, Identifiable {
+struct Profile: Decodable, Identifiable, Equatable {
     let id, name: String
     let active: Bool?
     let schedule: [Schedule]?

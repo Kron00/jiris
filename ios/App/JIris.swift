@@ -9,8 +9,9 @@ import os
         #if JIRIS_METRICS && targetEnvironment(simulator)
             Diagnostics.mark("entry")
         #endif
-        // Start the session-scoped cache read before SwiftUI constructs its scene.
-        _ = Store.shared
+        // Start Keychain read, cached camera-list load, still decoding, and
+        // live HTTP prewarm off the main thread before UIKit initializes.
+        LaunchBootstrap.shared.start()
         JIrisApp.main()
     }
 }
@@ -29,13 +30,18 @@ struct JIrisApp: App {
     @State private var store = Store.shared
     var body: some Scene {
         WindowGroup {
+            let ready = !store.bootstrapping && store.wallPresented
             let connection = Connection(
-                session: store.session, active: phase == .active, network: store.networkRevision)
+                session: ready ? store.session : nil, active: phase == .active, network: store.networkRevision)
             Group {
-                if store.session == nil {
+                if store.bootstrapping {
+                    Iris.black.ignoresSafeArea()
+                } else if store.session == nil {
                     SignInView()
                 } else if store.session?.needsPassword == true {
                     PasswordView(first: true)
+                } else if !store.cameras.isEmpty && !store.wallPresented {
+                    LaunchWall()
                 } else if (store.user != nil || !store.cameras.isEmpty) && !store.showingLaunchStill {
                     Home()
                 } else if store.offline {
@@ -46,17 +52,21 @@ struct JIrisApp: App {
             }
             .environment(store)
             .tint(Iris.accent)
-            .onAppear {
+            .onChange(of: store.bootstrapping, initial: true) { _, loading in
+                guard !loading else { return }
+                if !store.wallPresented { AfterDisplay { store.markWallPresented() }.start() }
                 if store.showingLaunchStill { AfterDisplay { store.showingLaunchStill = false }.start() }
             }
             .onChange(of: phase) { _, next in
                 if next == .background {
+                    PrewarmedStreamHub.shared.cancelAll()
                     store.streams.suspendAll(except: store.pipStreamKey)
                 } else if next == .active {
                     store.streams.reconnectAll()
                 }
             }
             .onChange(of: store.networkRevision) { _, _ in
+                LinkQuality.shared.reset()
                 if phase == .active { store.streams.reconnectAll() }
             }
             .task(id: connection) {
@@ -65,11 +75,11 @@ struct JIrisApp: App {
                 if !Task.isCancelled { await store.refreshPush() }
             }
             .task(id: Subscription(connection: connection, server: store.api.server)) {
-                if connection.active { await store.listen() }
+                if connection.active && connection.session != nil { await store.listen() }
             }
             .task(id: store.user == nil ? nil : store.pendingEvent) { await store.openEvent() }
-            .task(id: phase == .active ? store.networkRevision : nil) {
-                if phase == .active { await store.retryLogouts() }
+            .task(id: phase == .active && ready ? store.networkRevision : nil) {
+                if phase == .active && ready { await store.retryLogouts() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) {
                 if let scene = $0.object as? UIWindowScene { PrivacyCover.show(in: scene) }
@@ -182,8 +192,10 @@ struct Feedback: ViewModifier {
         }
     }
 }
-private enum HomeTab: Int, CaseIterable {
+enum HomeTab: Int, CaseIterable {
     case live, events, timeline, recorder
+
+    static func available(admin: Bool) -> [HomeTab] { allCases.filter { $0 != .recorder || admin } }
 
     var title: String {
         switch self {
@@ -213,58 +225,78 @@ private enum HomeTab: Int, CaseIterable {
     }
 }
 
+struct HomeBar: View {
+    let tabs: [HomeTab]
+    let selection: Int
+    let select: (HomeTab) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(tabs, id: \.rawValue) { tab in
+                let selected = selection == tab.rawValue
+                Button {
+                    select(tab)
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: 22, weight: .light)).frame(height: 25)
+                            .accessibilityHidden(true)
+                        Text(tab.title).font(.caption2.weight(.medium))
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .foregroundStyle(selected ? Color.white : Color(white: 0.62))
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("home.tab.\(tab.rawValue)")
+                .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.icon) }
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .background(.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
+    }
+}
+
 struct Home: View {
     @Environment(Store.self) var store
     @Environment(\.verticalSizeClass) private var vertical
     @State private var keyboardVisible = false
     @State private var reselections: [HomeTab: Int] = [:]
 
+    // Never instantiate or lay out inactive tabs during launch.
+    @State private var mountedTabs: Set<Int> = [0]
     var body: some View {
         @Bindable var store = store
-        let tabs = HomeTab.allCases.filter { $0 != .recorder || store.admin }
+        let tabs = HomeTab.available(admin: store.admin)
         // Keep the native tab stacks and their scroll positions. The opaque
         // inset also covers the home indicator when video scrolls underneath.
         TabView(selection: $store.tab) {
             ForEach(tabs, id: \.rawValue) { tab in
                 Tab(tab.title, systemImage: tab.icon, value: tab.rawValue) {
-                    tab.screen(reselection: reselections[tab, default: 0])
-                        .toolbar(.hidden, for: .tabBar)
+                    Group {
+                        if mountedTabs.contains(tab.rawValue) || store.tab == tab.rawValue {
+                            tab.screen(reselection: reselections[tab, default: 0])
+                        } else {
+                            Iris.canvas.ignoresSafeArea()
+                        }
+                    }
+                    .toolbar(.hidden, for: .tabBar)
                 }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !keyboardVisible && (store.tab != HomeTab.timeline.rawValue || vertical != .compact) {
-                HStack(spacing: 0) {
-                    ForEach(tabs, id: \.rawValue) { tab in
-                        let selected = store.tab == tab.rawValue
-                        Button {
-                            if selected {
-                                reselections[tab, default: 0] += 1
-                            } else {
-                                store.tab = tab.rawValue
-                            }
-                        } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 22, weight: .light)).frame(height: 25)
-                                    .accessibilityHidden(true)
-                                Text(tab.title).font(.caption2.weight(.medium))
-                                    .lineLimit(1).minimumScaleFactor(0.75)
-                            }
-                            .foregroundStyle(selected ? Color.white : Color(white: 0.62))
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("home.tab.\(tab.rawValue)")
-                        .accessibilityShowsLargeContentViewer { Label(tab.title, systemImage: tab.icon) }
+                HomeBar(tabs: tabs, selection: store.tab) { tab in
+                    if store.tab == tab.rawValue {
+                        reselections[tab, default: 0] += 1
+                    } else {
+                        store.tab = tab.rawValue
                     }
                 }
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .background(.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
-                .accessibilityElement(children: .contain)
-                .accessibilityAddTraits(.isTabBar)
             }
         }
         // Remove only the tab inset while the keyboard covers it. Forms
@@ -275,6 +307,7 @@ struct Home: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
             keyboardVisible = false
         }
+        .onChange(of: store.tab, initial: true) { _, next in mountedTabs.insert(next) }
         .safeAreaInset(edge: .top, spacing: 0) {
             if store.offline {
                 Label(L.offline, systemImage: "wifi.slash").font(.callout.bold()).frame(maxWidth: .infinity)

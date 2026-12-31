@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import SwiftUI
 import Testing
+import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
@@ -811,4 +812,150 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 536, height: 402)) == 1)
     #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 226, height: 402)) == 1)
     #expect(ViewerZoom.fill(viewport: CGSize(width: 900, height: 400), fit: CGSize(width: 600, height: 400)) == 1.5)
+}
+
+@Test func launchBootstrapVisibleItemsRespectSizeAndOrderAndParallelPreload() throws {
+    let suite = "LaunchBootstrap-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let cameras = (0..<8).map { idx in
+        Camera(
+            id: "\(idx)", name: "Cam \(idx)",
+            status: Camera.Status(state: "online", recording: true, problem: nil, width: 1280, height: 720),
+            can: Camera.Ability(audio: false), enabled: true, audio: false,
+            main: nil, sub: nil, onvifUrl: nil, username: nil, record: nil, motion: nil, detect: nil, zones: nil)
+    }
+
+    // Default (unset) is Large: 4 tiles at 960 px.
+    let large = LaunchBootstrap.initialVisibleItems(cameras: cameras, defaults: defaults)
+    #expect(large.items.map(\.id) == ["0", "1", "2", "3"])
+    #expect(large.items.allSatisfy { $0.width == 960 })
+
+    // Custom order + Featured: hero 960 px, next 4 at 560 px.
+    defaults.set(WallSize.featured.rawValue, forKey: "wall.size")
+    defaults.set(try JSONEncoder().encode(["5", "2"]), forKey: "wall.order")
+    let featured = LaunchBootstrap.initialVisibleItems(cameras: cameras, defaults: defaults)
+    #expect(featured.items.map(\.id) == ["5", "2", "0", "1", "3"])
+    #expect(featured.items.map(\.width) == [960, 560, 560, 560, 560])
+
+    // Grid: 6 tiles at 560 px.
+    defaults.set(WallSize.grid.rawValue, forKey: "wall.size")
+    let grid = LaunchBootstrap.initialVisibleItems(cameras: cameras, defaults: defaults)
+    #expect(grid.items.count == 6)
+    #expect(grid.items.allSatisfy { $0.width == 560 })
+
+    // Parallel preload decodes multiple protected JPEGs into memory.
+    let token = "launch-test-\(UUID().uuidString)"
+    let dir = Frames.directory(token)
+    defer {
+        Frames.clearMemory(token)
+        try? FileManager.default.removeItem(at: dir)
+    }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let jpeg = try #require(UIImage(cgImage: makeTestImage(width: 64, height: 36, shade: 140)).jpegData(compressionQuality: 0.8))
+    for id in ["0", "1", "2"] {
+        try jpeg.write(to: dir.appending(path: id))
+    }
+    Frames.preloadParallel(token, items: [("0", 64), ("1", 64), ("2", 64)])
+    #expect(Frames.preloaded(token, id: "0") != nil)
+    #expect(Frames.preloaded(token, id: "1") != nil)
+    #expect(Frames.preloaded(token, id: "2") != nil)
+}
+
+@Test func linkQualityDetectsConstrainedLatencyThroughputAndMainCooldown() {
+    let quality = LinkQuality(constrainedRTTThreshold: 0.080, constrainedMbpsThreshold: 7.5, mainCooldownSeconds: 45)
+    let t0 = 1000.0
+    #expect(!quality.isConstrained(now: t0))
+    #expect(quality.canProbeMain(now: t0))
+
+    // Fast home LAN stays unconstrained.
+    quality.recordResponse(ttfb: 0.012, now: t0)
+    quality.recordThroughput(bytes: 200_000, elapsed: 0.020, now: t0) // 80 Mbit/s
+    #expect(!quality.isConstrained(now: t0))
+
+    // Slow 100 ms / 5 Mbit/s link marks constrained immediately on RTT/throughput.
+    let slow = LinkQuality(constrainedRTTThreshold: 0.080, constrainedMbpsThreshold: 7.5, mainCooldownSeconds: 45)
+    slow.recordResponse(ttfb: 0.110, now: t0)
+    #expect(slow.isConstrained(now: t0))
+    slow.recordThroughput(bytes: 100_000, elapsed: 0.160, now: t0) // 5.0 Mbit/s
+    #expect(slow.isConstrained(now: t0))
+    #expect(slow.canProbeMain(now: t0))
+
+    // Main-stream difficulty activates cooldown and pauses probes until it expires or resets.
+    slow.recordMainDifficulty(now: t0)
+    #expect(!slow.canProbeMain(now: t0 + 10))
+    #expect(slow.canProbeMain(now: t0 + 50))
+    slow.recordMainDifficulty(now: t0 + 50)
+    slow.recordMainHealthy()
+    #expect(slow.canProbeMain(now: t0 + 51))
+    slow.reset()
+    #expect(!slow.isConstrained(now: t0 + 51))
+}
+
+@MainActor @Test func streamPrioritySuspendsStripsAndCapsGlobalConcurrency() {
+    let priority = StreamPriority.shared
+    let savedQuality = LinkQuality.shared
+    priority.resetForTesting()
+    savedQuality.reset()
+    defer {
+        priority.resetForTesting()
+        savedQuality.reset()
+    }
+
+    var observed: [Bool] = []
+    let listener = UUID()
+    priority.registerListener(id: listener) { urgent in observed.append(urgent) }
+    defer { priority.removeListener(listener) }
+
+    #expect(!priority.videoUrgent)
+    #expect(priority.maxGlobalStripRequests == 3)
+
+    // Starting an urgent video pauses strip slots immediately.
+    let videoID = UUID()
+    priority.beginUrgentVideo(videoID, timeout: .seconds(5))
+    #expect(priority.videoUrgent)
+    #expect(!priority.canStartStrip())
+    #expect(!priority.acquireStripSlot())
+    #expect(observed == [true])
+
+    // Ending urgent video on an unconstrained link resumes immediately.
+    priority.endUrgentVideo(videoID, settle: true)
+    #expect(!priority.videoUrgent)
+    #expect(priority.canStartStrip())
+    #expect(observed == [true, false])
+
+    // On a constrained link, global strip concurrency caps at 1.
+    savedQuality.recordResponse(ttfb: 0.120)
+    #expect(priority.maxGlobalStripRequests == 1)
+    #expect(priority.acquireStripSlot())
+    #expect(!priority.acquireStripSlot())
+    priority.releaseStripSlot()
+    #expect(priority.canStartStrip())
+}
+
+@MainActor @Test func reviewDeckFallsBackToDiskStillAndClearsOnSignOut() async throws {
+    let token = "review-disk-\(UUID().uuidString)"
+    let dir = Frames.directory(token)
+    defer {
+        Frames.clearMemory(token)
+        try? FileManager.default.removeItem(at: dir)
+    }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let jpeg = try #require(
+        UIImage(cgImage: makeTestImage(width: 64, height: 36, shade: 180)).jpegData(compressionQuality: 0.8))
+    try jpeg.write(to: dir.appending(path: "0"))
+    // Memory cache is empty (wall never ran).
+    #expect(Frames.preloaded(token, id: "0") == nil)
+
+    let server = try #require(URL(string: "http://192.0.2.1:8799"))
+    let api = API(server: server, token: token)
+    let loaded = await Frames.cached(api, id: "0", width: 640)
+    #expect(loaded != nil)
+
+    let deck = ReviewDeck()
+    deck.api = api
+    #expect(deck.cachedStill("0") != nil)
+    deck.forget(token: token)
+    #expect(deck.cachedStill("0") == nil)
 }

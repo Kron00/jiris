@@ -9,7 +9,7 @@
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
-		<string>LensBlack</string>
+		<string>LaunchBlack</string>
 		<key>UIImageName</key>
 		<string>Wordmark</string>
 	</dict>
