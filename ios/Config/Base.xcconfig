@@ -1,3 +1,5 @@
 JIRIS_BUNDLE_ID = com.example.jiris
 JIRIS_SERVER =
 #include? "Local.xcconfig"
+// The name in JIRIS_SERVER. Password managers offer in the app what they keep for this address.
+JIRIS_HOST = $(JIRIS_SERVER:file)

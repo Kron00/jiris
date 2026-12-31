@@ -55,6 +55,25 @@ func TestTheInternetGetsLessThanTheHome(t *testing.T) {
 	}
 }
 
+// Apple asks for this from the internet, and only then do password managers fill in the login of the app.
+func TestAppleLearnsWhichAppBelongsToTheAddress(t *testing.T) {
+	b := newBox(t)
+	owner := b.owner()
+	apple := func() (int, string, string) {
+		r := httptest.NewRequest("GET", "/.well-known/apple-app-site-association", nil)
+		w := httptest.NewRecorder()
+		b.server.Handler().ServeHTTP(w, r.WithContext(context.WithValue(b.Context(), tunnelKey{}, true)))
+		return w.Code, w.Header().Get("Content-Type"), strings.TrimSpace(w.Body.String())
+	}
+	if code, _, text := apple(); code != 404 {
+		t.Fatal("a box without an app names one", code, text)
+	}
+	b.want(200, owner, "PATCH", "/settings", object{"push": object{"key_id": "KEY1234567", "team_id": "TEAM123456", "topic": "com.example.jiris", "key": "-----BEGIN TEST-----\nAAAA\n-----END TEST-----\n"}}, nil)
+	if code, kind, text := apple(); code != 200 || kind != "application/json" || text != `{"webcredentials":{"apps":["TEAM123456.com.example.jiris"]}}` {
+		t.Fatal(code, kind, text)
+	}
+}
+
 func TestALostPhoneCannotComeBack(t *testing.T) {
 	b := newBox(t)
 	owner := b.owner()

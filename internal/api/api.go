@@ -153,6 +153,7 @@ func (a *Server) Handler() http.Handler {
 	admin("PATCH /api/v1/settings", a.updateSettings)
 	admin("GET /api/v1/changes", a.listChanges)
 	admin("POST /api/v1/changes/{id}/undo", a.undoChange)
+	mux.Handle("GET /.well-known/apple-app-site-association", a.wrap("", a.getAppSite))
 	mux.Handle("/mcp", a.agents(agent.Handler(a.Version, mux)))
 	mux.Handle("/", a.wrap("", func(http.ResponseWriter, *http.Request, *access.Session) error {
 		return fail(http.StatusNotFound, "not_found", "there is nothing at this address")

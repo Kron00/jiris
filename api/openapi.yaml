@@ -1,7 +1,7 @@
 # The contract of JIris. The iOS app, the `jiris` command and the MCP server use only this. Change it here first, then in the code. Texts here are for developers. Words on a
 # screen are not (see AGENTS.md).
 openapi: 3.1.0
-info: {title: JIris API, version: 0.1.0, description: "Agents: the MCP server at /mcp (outside of /api/v1) has a tool for each operation here, with the same tokens. On the box, the command `jiris` does the same."}
+info: {title: JIris API, version: 0.1.0, description: "Agents: the MCP server at /mcp (outside of /api/v1) has a tool for each operation here, with the same tokens. On the box, the command `jiris` does the same. /.well-known/apple-app-site-association (also outside of /api/v1, without a token) names the iOS app of `push`, so that password managers know the address of the app."}
 servers: [{url: /api/v1}]
 security: [{token: []}]
 
