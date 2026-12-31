@@ -3415,8 +3415,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Too many viewers"
+            "state": "translated",
+            "value": "Too many live views. Close one."
           }
         }
       }
@@ -3427,8 +3427,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Export storage full"
+            "state": "translated",
+            "value": "Export storage is full. Delete old exports and try again."
           }
         }
       }
@@ -3439,8 +3439,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Network archive"
+            "state": "translated",
+            "value": "Archive storage"
           }
         }
       }
@@ -3451,8 +3451,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Archive unavailable. Recordings stay here."
+            "state": "translated",
+            "value": "Can’t reach archive storage. Check connection or sign-in. Recordings stay on the recorder until it’s back."
           }
         }
       }
@@ -3463,8 +3463,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Archive unavailable. Recordings stay here."
+            "state": "translated",
+            "value": "Archive storage unavailable. Recordings stay on the recorder until it’s back."
           }
         }
       }
@@ -3475,8 +3475,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Archive unavailable"
+            "state": "translated",
+            "value": "Archive storage unavailable"
           }
         }
       }
@@ -3487,8 +3487,8 @@
       "localizations": {
         "en": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Check archive access. Recordings stay here."
+            "state": "translated",
+            "value": "Check its connection or sign-in. Recordings stay on the recorder."
           }
         }
       }

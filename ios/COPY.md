@@ -1,18 +1,6 @@
 # iOS copy handoff
 
-The existing English entries are from Neon. Only the keys below need copy. Limits are characters. Preserve format arguments and stable keys. Permission keys belong in the InfoPlist catalog. All other keys belong in Localizable. Camera names and recorder data come from the API.
-
-## Needs Neon
-
-| Key | Screen and place | Facts or intent | Max | Arguments |
-|---|---|---|---:|---|
-| `jiris.tooManyViewers` | Live camera status | Live connection limit reached. Close another stream before retrying | 35 | — |
-| `jiris.exportsFull` | Export alert | Exports reached their storage budget. Delete old exports before trying again | 90 | — |
-| `jiris.archive` | System health disk row | Network archive storage on a NAS | 30 | — |
-| `jiris.archiveProblem` | System health problem | Archive unavailable or sign-in failed. Recordings stay on the recorder until recovery | 110 | — |
-| `push.archive` | APNs system alert | Archive unavailable. Recordings stay on the recorder until recovery | 95 | — |
-| `push.archive.title` | APNs alert title | Network archive unavailable | 35 | — |
-| `push.archive.body` | APNs alert body | Check the NAS connection or sign-in. Recordings stay on the recorder | 90 | — |
+The existing English entries are from Neon. A new key gets a placeholder, and a line in a section "Needs Neon" above this table. Limits are characters. Preserve format arguments and stable keys. Permission keys belong in the InfoPlist catalog. All other keys belong in Localizable. Camera names and recorder data come from the API.
 
 ## Translated
 
@@ -33,7 +21,10 @@ The existing English entries are from Neon. Only the keys below need copy. Limit
 | `jiris.admin` | User and token role | Admin | 30 | — |
 | `jiris.after` | Camera setup | Seconds recorded after event | 30 | — |
 | `jiris.agentToken` | Users and tokens | Agent token | 30 | — |
+| `jiris.alertFallback` | Unknown notification body | General alert for an unknown event label | 60 | No arguments |
 | `jiris.all` | Users and tokens, Rules, detection and profiles, Event list and clip | All | 30 | — |
+| `jiris.archive` | System health disk row | Network archive storage on a NAS | 30 | — |
+| `jiris.archiveProblem` | System health problem | Archive unavailable or sign-in failed. Recordings stay on the recorder until recovery | 110 | — |
 | `jiris.area` | Camera setup | Choose a motion mask or a zone | 30 | — |
 | `jiris.audio` | Camera setup | Audio | 30 | — |
 | `jiris.automatic` | Recorder settings | Automatic | 30 | — |
@@ -47,6 +38,7 @@ The existing English entries are from Neon. Only the keys below need copy. Limit
 | `jiris.camera` | Rules, detection and profiles, Camera setup, Event list and clip | Camera | 30 | — |
 | `jiris.cameraAddress` | Camera setup | Camera address | 30 | — |
 | `jiris.cameraLogin` | API status or error | Check the camera login | 64 | — |
+| `jiris.cameraOffline` | System problem | Camera offline | 40 | No arguments |
 | `jiris.cameras` | Users and tokens, Recorder menu, Camera setup, Timeline and export | Cameras | 30 | — |
 | `jiris.cannotUndo` | Error alert | This change cannot be undone | 64 | — |
 | `jiris.capacity` | Health, updates and history | Capacity (GB) | 30 | — |
@@ -76,6 +68,7 @@ The existing English entries are from Neon. Only the keys below need copy. Limit
 | `jiris.days` | Health, updates and history | How many days of recordings the disk holds | 30 | — |
 | `jiris.deleteAlertRule` | Change history operation | Delete alert rule | 30 | — |
 | `jiris.deleteCamera` | Change history operation | Delete camera | 30 | — |
+| `jiris.deleteEvent` | Event detail | Confirm removal of this event | 30 | No arguments |
 | `jiris.deleteProfile` | Change history operation | Delete profile | 30 | — |
 | `jiris.deleteToken` | Change history operation | Delete token | 30 | — |
 | `jiris.deleteUser` | Change history operation | Delete user | 30 | — |
@@ -84,6 +77,7 @@ The existing English entries are from Neon. Only the keys below need copy. Limit
 | `jiris.disableNotifications` | Account notifications | Disable notifications | 64 | — |
 | `jiris.disabled` | API status or error | Disabled | 30 | — |
 | `jiris.discover` | Camera setup | Discover | 30 | — |
+| `jiris.diskProblem` | System problem | Recording disk problem | 40 | No arguments |
 | `jiris.disks` | Health, updates and history | Disks | 30 | — |
 | `jiris.dog` | Event label and filters | Dog | 30 | — |
 | `jiris.done` | Users and tokens, Event list and clip, Timeline and export, Live wall and camera | Done | 30 | — |
@@ -96,9 +90,11 @@ The existing English entries are from Neon. Only the keys below need copy. Limit
 | `jiris.enableMail` | Recorder settings | Email delivery | 30 | — |
 | `jiris.enabled` | Rules, detection and profiles, Camera setup | Enabled | 30 | — |
 | `jiris.end` | Rules, detection and profiles, Timeline and export | End | 30 | — |
+| `jiris.eventNote` | Event detail | Optional note on this event, editable by viewers | 30 | No arguments |
 | `jiris.events` | Event list and clip, Sign-in and account, Timeline and export, API status or error | Events | 14 | — |
 | `jiris.expired` | Session alerts | Sign in again | 30 | — |
 | `jiris.export` | Event list and clip, Timeline and export | Export | 30 | — |
+| `jiris.exportsFull` | Export alert | Exports reached their storage budget. Delete old exports before trying again | 90 | — |
 | `jiris.failed` | API status or error | Couldn’t complete this request | 64 | — |
 | `jiris.featured` | Live wall and camera | Featured | 30 | — |
 | `jiris.files` | Timeline and export | Save to Files | 30 | — |
@@ -148,6 +144,7 @@ The existing English entries are from Neon. Only the keys below need copy. Limit
 | `jiris.newPassword` | Sign-in and account | New password | 30 | — |
 | `jiris.nextEvent` | Timeline and export | Next event | 30 | — |
 | `jiris.noCameras` | Live wall and camera | No cameras | 30 | — |
+| `jiris.noDetector` | System problem | No working detector | 40 | No arguments |
 | `jiris.noEvents` | Event list and clip | No events | 30 | — |
 | `jiris.noRecording` | Error alert | No recording at this time | 64 | — |
 | `jiris.noRoute` | API status or error | Camera unreachable | 30 | — |
@@ -162,6 +159,8 @@ The existing English entries are from Neon. Only the keys below need copy. Limit
 | `jiris.ok` | Sign-in and account | OK | 30 | — |
 | `jiris.once` | Users and tokens | The new agent secret is visible only now | 120 | — |
 | `jiris.online` | API status or error | Online | 30 | — |
+| `jiris.openvinoGPU` | Detector priority | Intel GPU via OpenVINO | 30 | No arguments |
+| `jiris.openvinoNPU` | Detector priority | Intel NPU via OpenVINO | 30 | No arguments |
 | `jiris.operatorRole` | User and token role | Operator | 30 | — |
 | `jiris.orderCameras` | Change history operation | Order cameras | 30 | — |
 | `jiris.package` | Event label and filters | Package | 30 | — |
@@ -238,6 +237,8 @@ The existing English entries are from Neon. Only the keys below need copy. Limit
 | `jiris.timezone` | Recorder settings | Time zone | 30 | — |
 | `jiris.tokens` | Users and tokens, Recorder menu | Phones and tokens | 30 | — |
 | `jiris.tooLarge` | Error alert | Request too large | 30 | — |
+| `jiris.tooManyExports` | Export error | Wait for running exports before starting another | 64 | No arguments |
+| `jiris.tooManyViewers` | Live camera status | Live connection limit reached. Close another stream before retrying | 35 | — |
 | `jiris.topic` | Rules, detection and profiles | Topic | 30 | — |
 | `jiris.truck` | Event label and filters | Truck | 30 | — |
 | `jiris.tue` | Profile weekday button | Tue | 5 | — |
@@ -269,40 +270,34 @@ The existing English entries are from Neon. Only the keys below need copy. Limit
 | `jiris.window` | Timeline and export | Window | 30 | — |
 | `jiris.zone` | Camera setup, Event list and clip | Zone | 30 | — |
 | `jiris.zones` | Camera setup | Zones | 30 | — |
-| `push.person.title` | APNs alert title | Detected person | 35 | — |
-| `push.person.body` | APNs alert body | Camera reporting person | 90 | One %@ camera name |
-| `push.car.title` | APNs alert title | Detected car | 35 | — |
-| `push.car.body` | APNs alert body | Camera reporting car | 90 | One %@ camera name |
-| `push.truck.title` | APNs alert title | Detected truck | 35 | — |
-| `push.truck.body` | APNs alert body | Camera reporting truck | 90 | One %@ camera name |
-| `push.bus.title` | APNs alert title | Detected bus | 35 | — |
-| `push.bus.body` | APNs alert body | Camera reporting bus | 90 | One %@ camera name |
-| `push.bicycle.title` | APNs alert title | Detected bicycle | 35 | — |
+| `push.archive` | APNs system alert | Archive unavailable. Recordings stay on the recorder until recovery | 95 | — |
+| `push.archive.body` | APNs alert body | Check the NAS connection or sign-in. Recordings stay on the recorder | 90 | — |
+| `push.archive.title` | APNs alert title | Network archive unavailable | 35 | — |
 | `push.bicycle.body` | APNs alert body | Camera reporting bicycle | 90 | One %@ camera name |
-| `push.motorcycle.title` | APNs alert title | Detected motorcycle | 35 | — |
-| `push.motorcycle.body` | APNs alert body | Camera reporting motorcycle | 90 | One %@ camera name |
-| `push.dog.title` | APNs alert title | Detected dog | 35 | — |
-| `push.dog.body` | APNs alert body | Camera reporting dog | 90 | One %@ camera name |
-| `push.cat.title` | APNs alert title | Detected cat | 35 | — |
-| `push.cat.body` | APNs alert body | Camera reporting cat | 90 | One %@ camera name |
-| `push.bird.title` | APNs alert title | Detected bird | 35 | — |
+| `push.bicycle.title` | APNs alert title | Detected bicycle | 35 | — |
 | `push.bird.body` | APNs alert body | Camera reporting bird | 90 | One %@ camera name |
-| `push.package.title` | APNs alert title | Detected package | 35 | — |
-| `push.package.body` | APNs alert body | Camera reporting package | 90 | One %@ camera name |
-| `push.motion.title` | APNs alert title | Detected motion | 35 | — |
-| `push.motion.body` | APNs alert body | Camera reporting motion | 90 | One %@ camera name |
+| `push.bird.title` | APNs alert title | Detected bird | 35 | — |
+| `push.bus.body` | APNs alert body | Camera reporting bus | 90 | One %@ camera name |
+| `push.bus.title` | APNs alert title | Detected bus | 35 | — |
 | `push.camera_offline` | APNs system alert | Camera offline | 80 | — |
-| `push.disk` | APNs system alert | Disk issue | 80 | — |
-| `jiris.openvinoGPU` | Detector priority | Intel GPU via OpenVINO | 30 | No arguments |
-| `jiris.openvinoNPU` | Detector priority | Intel NPU via OpenVINO | 30 | No arguments |
-| `jiris.cameraOffline` | System problem | Camera offline | 40 | No arguments |
-| `jiris.diskProblem` | System problem | Recording disk problem | 40 | No arguments |
-| `jiris.noDetector` | System problem | No working detector | 40 | No arguments |
-| `jiris.tooManyExports` | Export error | Wait for running exports before starting another | 64 | No arguments |
-| `jiris.eventNote` | Event detail | Optional note on this event, editable by viewers | 30 | No arguments |
-| `jiris.deleteEvent` | Event detail | Confirm removal of this event | 30 | No arguments |
-| `jiris.alertFallback` | Unknown notification body | General alert for an unknown event label | 60 | No arguments |
-| `push.camera_offline.title` | APNs alert title | Camera offline | 35 | No arguments |
 | `push.camera_offline.body` | APNs alert body | Camera that went offline | 90 | One %@ camera name |
-| `push.disk.title` | APNs alert title | Recording disk problem | 35 | No arguments |
+| `push.camera_offline.title` | APNs alert title | Camera offline | 35 | No arguments |
+| `push.car.body` | APNs alert body | Camera reporting car | 90 | One %@ camera name |
+| `push.car.title` | APNs alert title | Detected car | 35 | — |
+| `push.cat.body` | APNs alert body | Camera reporting cat | 90 | One %@ camera name |
+| `push.cat.title` | APNs alert title | Detected cat | 35 | — |
+| `push.disk` | APNs system alert | Disk issue | 80 | — |
 | `push.disk.body` | APNs alert body | Check the recording disk | 90 | No arguments |
+| `push.disk.title` | APNs alert title | Recording disk problem | 35 | No arguments |
+| `push.dog.body` | APNs alert body | Camera reporting dog | 90 | One %@ camera name |
+| `push.dog.title` | APNs alert title | Detected dog | 35 | — |
+| `push.motion.body` | APNs alert body | Camera reporting motion | 90 | One %@ camera name |
+| `push.motion.title` | APNs alert title | Detected motion | 35 | — |
+| `push.motorcycle.body` | APNs alert body | Camera reporting motorcycle | 90 | One %@ camera name |
+| `push.motorcycle.title` | APNs alert title | Detected motorcycle | 35 | — |
+| `push.package.body` | APNs alert body | Camera reporting package | 90 | One %@ camera name |
+| `push.package.title` | APNs alert title | Detected package | 35 | — |
+| `push.person.body` | APNs alert body | Camera reporting person | 90 | One %@ camera name |
+| `push.person.title` | APNs alert title | Detected person | 35 | — |
+| `push.truck.body` | APNs alert body | Camera reporting truck | 90 | One %@ camera name |
+| `push.truck.title` | APNs alert title | Detected truck | 35 | — |
