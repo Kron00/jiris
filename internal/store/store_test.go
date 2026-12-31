@@ -153,3 +153,20 @@ func TestRecordings(t *testing.T) {
 		t.Error(has, err)
 	}
 }
+
+// A sign-out or a used pairing code must not come back after a power cut.
+func TestChangesAreOnTheDisk(t *testing.T) {
+	s := open(t)
+	var level int
+	if err := s.db.QueryRow("pragma synchronous").Scan(&level); err != nil || level != 2 {
+		t.Fatalf("synchronous is %d and not 2, which is full: %v", level, err)
+	}
+	const changes = 50
+	start := time.Now()
+	for i := range changes {
+		if err := s.SetState(t.Context(), "test", i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("%v for one change", time.Since(start)/changes)
+}
