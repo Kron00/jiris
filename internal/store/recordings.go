@@ -130,6 +130,10 @@ func (s *Store) Oldest(ctx context.Context, cameraID string, before time.Time, l
 	if err != nil {
 		return nil, err
 	}
+	return scanOld(rows)
+}
+
+func scanOld(rows *sql.Rows) ([]OldSegment, error) {
 	defer rows.Close()
 	var list []OldSegment
 	for rows.Next() {

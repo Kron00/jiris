@@ -26,12 +26,14 @@ import (
 // Server answers requests.
 type Server struct {
 	Version string
-	BoxName string
-	Store   *store.Store
-	Access  *access.Access
-	Cameras *cameras.Manager
-	Events  *Stream
-	WebRTC  *cameras.WebRTC
+	// Fingerprint of the certificate for the direct way at home, and its port.
+	Fingerprint, LocalPort string
+	BoxName                string
+	Store                  *store.Store
+	Access                 *access.Access
+	Cameras                *cameras.Manager
+	Events                 *Stream
+	WebRTC                 *cameras.WebRTC
 	// Apply hands the settings to the parts of the system outside of this program. May be nil.
 	Apply func(model.Settings) error
 }
@@ -63,6 +65,9 @@ func (a *Server) Handler() http.Handler {
 	viewer("POST /api/v1/logout", a.logout)
 	viewer("GET /api/v1/me", a.getMe)
 	viewer("PUT /api/v1/me/password", a.setPassword)
+	viewer("PUT /api/v1/me/push", a.setPush)
+	viewer("DELETE /api/v1/me/push", a.deletePush)
+	viewer("GET /api/v1/local", a.getLocal)
 	viewer("POST /api/v1/pairing-codes", a.createPairingCode)
 	admin("GET /api/v1/users", a.listUsers)
 	admin("POST /api/v1/users", a.createUser)
@@ -98,6 +103,10 @@ func (a *Server) Handler() http.Handler {
 
 func (a *Server) wrap(role string, h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !protected(r) { // before the token is even looked at
+			writeError(w, r, fail(http.StatusForbidden, "use_https", "use the HTTPS port, so that nobody on the network can read along"))
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -233,9 +242,9 @@ func (a *Server) token(w http.ResponseWriter, status int, secret string, s *acce
 
 func (a *Server) pair(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
 	var in struct {
-		Code       string          `json:"code"`
-		DeviceName string          `json:"device_name"`
-		Push       json.RawMessage `json:"push"`
+		Code       string      `json:"code"`
+		DeviceName string      `json:"device_name"`
+		Push       *pushTarget `json:"push"`
 	}
 	if err := read(r, &in); err != nil {
 		return err
@@ -244,15 +253,18 @@ func (a *Server) pair(w http.ResponseWriter, r *http.Request, _ *access.Session)
 	if err != nil {
 		return err
 	}
+	if err := a.savePush(r.Context(), s, in.Push); err != nil {
+		slog.Warn("a phone signed in without notifications", "error", err) // the code is used up, so go on
+	}
 	return a.token(w, 200, secret, s)
 }
 
 func (a *Server) login(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
 	var in struct {
-		Username   string          `json:"username"`
-		Password   string          `json:"password"`
-		DeviceName string          `json:"device_name"`
-		Push       json.RawMessage `json:"push"`
+		Username   string      `json:"username"`
+		Password   string      `json:"password"`
+		DeviceName string      `json:"device_name"`
+		Push       *pushTarget `json:"push"`
 	}
 	if err := read(r, &in); err != nil {
 		return err
@@ -260,6 +272,9 @@ func (a *Server) login(w http.ResponseWriter, r *http.Request, _ *access.Session
 	secret, s, err := a.Access.Login(r.Context(), address(r), in.Username, in.Password, in.DeviceName)
 	if err != nil {
 		return err
+	}
+	if err := a.savePush(r.Context(), s, in.Push); err != nil {
+		slog.Warn("a phone signed in without notifications", "error", err)
 	}
 	return a.token(w, 200, secret, s)
 }
@@ -355,13 +370,20 @@ func (a *Server) createPairingCode(w http.ResponseWriter, r *http.Request, s *ac
 	if err != nil {
 		return err
 	}
-	host := r.Host
-	if settings, err := a.Settings(r.Context()); err != nil {
+	settings, err := a.Settings(r.Context())
+	if err != nil {
 		return err
-	} else if settings.Remote.Enabled {
-		host = settings.Remote.Address // the phone of a relative is seldom at home
 	}
-	link := "jiris://pair?" + url.Values{"host": {host}, "code": {code}}.Encode()
+	query := url.Values{"code": {code}}
+	if local := a.localAddresses(); settings.Remote.Enabled {
+		query.Set("host", settings.Remote.Address) // the phone of a relative is seldom at home
+	} else if len(local) > 0 && a.Fingerprint != "" {
+		query.Set("host", local[0])
+		query.Set("fp", a.Fingerprint)
+	} else {
+		query.Set("host", r.Host)
+	}
+	link := "jiris://pair?" + query.Encode()
 	return reply(w, 201, map[string]any{"code": code, "link": link, "expires_at": until.UTC()})
 }
 
@@ -698,7 +720,7 @@ func (a *Server) getTimeline(w http.ResponseWriter, r *http.Request, s *access.S
 		if !s.Sees(id) {
 			continue
 		}
-		ranges, err := a.Store.Recorded(r.Context(), id, from, to)
+		ranges, err := a.Cameras.Recorded(r.Context(), id, from, to)
 		if err != nil {
 			return err
 		}
@@ -724,7 +746,7 @@ func (a *Server) playRecording(w http.ResponseWriter, r *http.Request, s *access
 	if to.Sub(from) > 25*time.Hour {
 		return &model.Invalid{Code: "range_too_long", Field: "to", Message: "play a day or less at once"}
 	}
-	segments, err := a.Store.Segments(r.Context(), id, from, to)
+	segments, err := a.Cameras.Segments(r.Context(), id, from, to)
 	if err != nil {
 		return err
 	}
@@ -778,7 +800,7 @@ func (a *Server) recordingFile(w http.ResponseWriter, r *http.Request, s *access
 		return store.ErrNotFound
 	}
 	start := time.UnixMilli(ms)
-	segments, err := a.Store.Segments(r.Context(), id, start, start.Add(time.Millisecond))
+	segments, err := a.Cameras.Segments(r.Context(), id, start, start.Add(time.Millisecond))
 	if err != nil {
 		return err
 	}
@@ -797,7 +819,9 @@ func (a *Server) recordingFile(w http.ResponseWriter, r *http.Request, s *access
 	}
 	defer file.Close()
 	w.Header().Set("Content-Type", "video/mp4")
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	if time.Since(found.End) > time.Minute { // the newest file still grows
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+	}
 	http.ServeContent(w, r, "", found.End, file)
 	return nil
 }

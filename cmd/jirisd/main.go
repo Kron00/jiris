@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -64,7 +65,13 @@ func run() error {
 		return err
 	}
 	name, _ := os.Hostname()
-	server := &api.Server{Version: version, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events,
+	certificate, fingerprint, err := api.Certificate(ctx, db)
+	if err != nil {
+		return err
+	}
+	secureAddress := env("JIRIS_LISTEN_TLS", ":8481")
+	_, securePort, _ := net.SplitHostPort(secureAddress)
+	server := &api.Server{Version: version, Fingerprint: fingerprint, LocalPort: securePort, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events,
 		Apply: func(s model.Settings) error { return handOver(data, s) }}
 	settings, err := server.Settings(ctx)
 	if err != nil {
@@ -108,7 +115,7 @@ func run() error {
 			}
 		}
 	}()
-	failed := make(chan error, 2)
+	failed := make(chan error, 3)
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		stop()
@@ -116,6 +123,13 @@ func run() error {
 		return err
 	}
 	go func() { failed <- web.Serve(listener) }()
+	if secure, err := net.Listen("tcp", secureAddress); err != nil {
+		slog.Error("phones at home have no direct way", "error", err)
+	} else {
+		go func() {
+			failed <- web.Serve(tls.NewListener(secure, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}))
+		}()
+	}
 	if path := os.Getenv("JIRIS_TUNNEL_SOCKET"); path != "" {
 		os.Remove(path)
 		tunnel, err := net.Listen("unix", path)

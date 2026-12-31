@@ -70,12 +70,27 @@ func (s *Store) TokenByID(ctx context.Context, id string) (Token, error) {
 
 // Secret is a random key of this box. The first call makes it. It is never in an answer or in the history.
 func (s *Store) Secret(ctx context.Context, name string) ([]byte, error) {
-	value := make([]byte, 32)
-	rand.Read(value)
+	return s.Keep(ctx, name, func() ([]byte, error) {
+		value := make([]byte, 32)
+		rand.Read(value)
+		return value, nil
+	})
+}
+
+// Keep returns a secret of this box. make is called when there is none yet.
+func (s *Store) Keep(ctx context.Context, name string, make func() ([]byte, error)) ([]byte, error) {
+	var value []byte
+	err := s.db.QueryRowContext(ctx, "select value from secrets where name = ?", name).Scan(&value)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return value, err
+	}
+	if value, err = make(); err != nil {
+		return nil, err
+	}
 	if _, err := s.db.ExecContext(ctx, "insert or ignore into secrets (name, value) values (?, ?)", name, value); err != nil {
 		return nil, err
 	}
-	err := s.db.QueryRowContext(ctx, "select value from secrets where name = ?", name).Scan(&value)
+	err = s.db.QueryRowContext(ctx, "select value from secrets where name = ?", name).Scan(&value)
 	return value, err
 }
 
@@ -102,6 +117,10 @@ func (s *Store) DeleteTokens(ctx context.Context, id, userID string) error {
 	if err != nil {
 		return err
 	}
+	// A phone that signed out gets no more notifications.
+	if _, err := s.db.ExecContext(ctx, "delete from push where token_id not in (select id from tokens)"); err != nil {
+		return err
+	}
 	if n, _ := result.RowsAffected(); n == 0 && id != "" {
 		return ErrNotFound
 	}
@@ -126,4 +145,40 @@ func (s *Store) TakeCode(ctx context.Context, hash []byte, now time.Time) (strin
 		return "", ErrNotFound
 	}
 	return userID, err
+}
+
+// Push is where the notifications of one phone go.
+type Push struct{ TokenID, UserID, Kind, Address, Environment string }
+
+func (s *Store) SetPush(ctx context.Context, p Push) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		// The phone was handed on, or signed in again: only the newest sign-in gets notifications.
+		if _, err := tx.ExecContext(ctx, "delete from push where address = ?", p.Address); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "insert or replace into push (token_id, kind, address, environment) values (?, ?, ?, ?)", p.TokenID, p.Kind, p.Address, p.Environment)
+		return err
+	})
+}
+
+func (s *Store) DeletePush(ctx context.Context, tokenID string) error {
+	_, err := s.db.ExecContext(ctx, "delete from push where token_id = ?", tokenID)
+	return err
+}
+
+func (s *Store) PushTargets(ctx context.Context) ([]Push, error) {
+	rows, err := s.db.QueryContext(ctx, "select p.token_id, t.user_id, p.kind, p.address, p.environment from push p join tokens t on t.id = p.token_id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []Push
+	for rows.Next() {
+		var p Push
+		if err := rows.Scan(&p.TokenID, &p.UserID, &p.Kind, &p.Address, &p.Environment); err != nil {
+			return nil, err
+		}
+		list = append(list, p)
+	}
+	return list, rows.Err()
 }

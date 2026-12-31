@@ -204,3 +204,20 @@ type Status struct {
 }
 
 var ErrForbidden = errors.New("not allowed")
+
+// Event is something that a camera saw.
+type Event struct {
+	ID           string     `json:"id"`
+	CameraID     string     `json:"camera_id"`
+	Label        string     `json:"label"`
+	Score        float64    `json:"score"`
+	Zones        []string   `json:"zones"`
+	Box          []float64  `json:"box,omitempty"`
+	Plate        *string    `json:"plate"`
+	StartedAt    time.Time  `json:"started_at"`
+	EndedAt      *time.Time `json:"ended_at"`
+	HasRecording bool       `json:"has_recording"`
+	Starred      bool       `json:"starred"`
+	Reviewed     bool       `json:"reviewed"`
+	Note         string     `json:"note"`
+}

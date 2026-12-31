@@ -233,9 +233,10 @@ func (c *camera) runSub() {
 // --- HLS
 
 type hlsStream struct {
-	muxer *gohlslib.Muxer
-	used  time.Time // guarded by Manager.hlsMutex
-	ended bool
+	muxer  *gohlslib.Muxer
+	tracks map[int]*gohlslib.Track // by the ID of the camera's track
+	used   time.Time               // guarded by Manager.hlsMutex
+	ended  bool
 }
 
 // ServeHLS answers a request for a playlist or a piece of live video.
@@ -281,15 +282,11 @@ func (m *Manager) ServeHLS(w http.ResponseWriter, r *http.Request, id string, su
 	return nil
 }
 
-type hlsTracks struct {
-	from *media.Track
-	to   *gohlslib.Track
-}
-
 func newHLS(feed *Feed) (*hlsStream, error) {
 	// Not the low-latency variant: iPhones stop when its parts have different lengths, and the
 	// pictures of many cameras do not come evenly. WebRTC is there for a short delay.
 	muxer := &gohlslib.Muxer{Variant: gohlslib.MuxerVariantFMP4, SegmentCount: 5, SegmentMinDuration: time.Second}
+	tracks := map[int]*gohlslib.Track{}
 	for _, t := range feed.Tracks {
 		out := &gohlslib.Track{ClockRate: t.ClockRate}
 		switch c := t.Codec.(type) {
@@ -304,9 +301,9 @@ func newHLS(feed *Feed) (*hlsStream, error) {
 		default:
 			continue
 		}
-		muxer.Tracks = append(muxer.Tracks, out)
+		muxer.Tracks, tracks[t.ID] = append(muxer.Tracks, out), out
 	}
-	return &hlsStream{muxer: muxer, used: time.Now()}, muxer.Start()
+	return &hlsStream{muxer: muxer, tracks: tracks, used: time.Now()}, muxer.Start()
 }
 
 func (m *Manager) feedHLS(key string, s *hlsStream, feed *Feed) {
@@ -320,12 +317,6 @@ func (m *Manager) feedHLS(key string, s *hlsStream, feed *Feed) {
 		m.hlsMutex.Unlock()
 		s.muxer.Close()
 	}()
-	tracks := map[int]*gohlslib.Track{}
-	for i, t := range feed.Tracks {
-		if i < len(s.muxer.Tracks) {
-			tracks[t.ID] = s.muxer.Tracks[i]
-		}
-	}
 	check := time.NewTicker(5 * time.Second)
 	defer check.Stop()
 	for {
@@ -334,7 +325,7 @@ func (m *Manager) feedHLS(key string, s *hlsStream, feed *Feed) {
 			if !ok {
 				return
 			}
-			if err := writeHLS(s.muxer, tracks[f.Track.ID], f); err != nil {
+			if err := writeHLS(s.muxer, s.tracks[f.Track.ID], f); err != nil {
 				slog.Warn("live video stopped", "stream", key, "error", err)
 				return
 			}
@@ -434,7 +425,7 @@ func (m *Manager) Snapshot(ctx context.Context, id string, width int, at time.Ti
 		}
 		in = AnnexB(key)
 	} else {
-		segments, err := m.Store.Segments(ctx, id, at, at.Add(time.Millisecond))
+		segments, err := m.Segments(ctx, id, at, at.Add(time.Millisecond))
 		if err != nil {
 			return nil, err
 		}

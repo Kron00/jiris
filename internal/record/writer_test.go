@@ -21,11 +21,14 @@ type toWriter struct {
 }
 
 func (r toWriter) Start(tracks []*media.Track) {
-	if err := r.w.Start(tracks); err != nil {
+	if err := r.w.Start(media.Files(tracks)); err != nil {
 		r.t.Error(err)
 	}
 }
 func (r toWriter) Frame(f *media.Frame) {
+	if f.Track.Codec == nil {
+		return
+	}
 	if err := r.w.Write(f); err != nil {
 		r.t.Error(err)
 	}
@@ -83,13 +86,12 @@ func check(t *testing.T, path string) (codecs map[string]int, seconds float64) {
 
 func TestRecordsWithoutGaps(t *testing.T) {
 	for name, c := range map[string]struct {
-		encoder, codec string
-		audio          bool
-	}{"h264 with sound": {"libx264", "h264", true}, "h265": {"libx265", "hevc", false}} {
+		encoder, codec, audio string
+	}{"h264 with sound": {"libx264", "h264", "aac"}, "h265": {"libx265", "hevc", ""}, "h265 with G.711": {"libx265", "hevc", "pcm_mulaw"}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			folder := t.TempDir()
-			segments := recordFor(t, testcam.Start(t, c.encoder, c.audio), folder, 11*time.Second, true)
+			segments := recordFor(t, testcam.StartWith(t, c.encoder, c.audio, "testsrc2=size=640x360:rate=10"), folder, 11*time.Second, true)
 			if len(segments) < 3 {
 				t.Fatalf("%d files", len(segments))
 			}
@@ -100,7 +102,7 @@ func TestRecordsWithoutGaps(t *testing.T) {
 				if want := int(length*10 + 0.5); codecs[c.codec] < want-1 || codecs[c.codec] > want+1 {
 					t.Errorf("file %d: %d pictures in %.1f s", i, codecs[c.codec], length)
 				}
-				if c.audio && codecs["aac"] < int(length*15*0.7) {
+				if c.audio != "" && codecs["aac"] < int(length*15*0.7) {
 					t.Errorf("file %d: only %d pieces of sound in %.1f s", i, codecs["aac"], length)
 				}
 				if seconds < length-0.3 || seconds > length+0.3 {

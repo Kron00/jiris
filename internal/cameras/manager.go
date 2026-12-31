@@ -53,6 +53,7 @@ type camera struct {
 	sub      *hub
 	mutex    sync.Mutex
 	status   model.Status
+	open     *record.Segment // the file that is recorded right now
 	subRuns  bool
 	subUsed  time.Time
 }
@@ -212,7 +213,7 @@ func (s *sink) Start(tracks []*media.Track) {
 	if !s.audio {
 		tracks = onlyVideo(tracks)
 	}
-	s.frames <- tracks
+	s.frames <- media.Files(tracks)
 	s.c.main.Start(tracks)
 }
 
@@ -233,7 +234,7 @@ func (s *sink) Frame(f *media.Frame) {
 		return
 	}
 	s.c.main.Frame(f)
-	if !s.record {
+	if !s.record || f.Track.Codec == nil {
 		return
 	}
 	if s.dropping && !(f.Track.Video && f.Key) {
@@ -294,7 +295,8 @@ func (s *sink) write() {
 		if err := s.m.Store.AddSegment(context.Background(), id, seg); err != nil {
 			s.log.Error("a recording is not in the index", "error", err)
 		}
-	}}
+		s.c.setOpen(nil)
+	}, Progress: func(seg record.Segment) { s.c.setOpen(&seg) }}
 	broken := false
 	for item := range s.frames {
 		var err error
@@ -326,6 +328,61 @@ func (s *sink) write() {
 	if err := w.Close(); err != nil {
 		s.log.Error("cannot end the recording", "error", err)
 	}
+}
+
+func (c *camera) setOpen(seg *record.Segment) {
+	c.mutex.Lock()
+	c.open = seg
+	c.mutex.Unlock()
+}
+
+// Segments reads the recordings of a camera, with the file that is not complete yet.
+func (m *Manager) Segments(ctx context.Context, id string, from, to time.Time) ([]record.Segment, error) {
+	m.mutex.Lock()
+	c := m.running[id]
+	m.mutex.Unlock()
+	var open *record.Segment
+	if c != nil { // before the index: in between the file can move there, but never the other way
+		c.mutex.Lock()
+		open = c.open
+		c.mutex.Unlock()
+	}
+	list, err := m.Store.Segments(ctx, id, from, to)
+	if err != nil || open == nil || !open.Start.Before(to) || !open.End.After(from) {
+		return list, err
+	}
+	if n := len(list); n > 0 && !list[n-1].Start.Before(open.Start) {
+		return list, nil
+	}
+	return append(list, *open), nil
+}
+
+// Recorded says when a camera has recordings.
+func (m *Manager) Recorded(ctx context.Context, id string, from, to time.Time) ([]store.Range, error) {
+	list, err := m.Store.Recorded(ctx, id, from, to)
+	if err != nil {
+		return nil, err
+	}
+	open, err := m.Segments(ctx, id, to.Add(-time.Millisecond), to)
+	if err == nil && len(open) == 0 {
+		open, err = m.Segments(ctx, id, time.Now().Add(-10*time.Second), time.Now().Add(time.Hour))
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, seg := range open {
+		if !seg.Start.Before(to) || !seg.End.After(from) {
+			continue
+		}
+		if n := len(list); n > 0 && seg.Start.Sub(list[n-1].To) < 2*time.Second {
+			if seg.End.After(list[n-1].To) {
+				list[n-1].To = seg.End
+			}
+			continue
+		}
+		list = append(list, store.Range{From: seg.Start, To: seg.End})
+	}
+	return list, nil
 }
 
 func (s *sink) recording(yes bool) {
