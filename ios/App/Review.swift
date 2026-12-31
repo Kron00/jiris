@@ -106,6 +106,18 @@ import UIKit
 @MainActor @Observable final class ReviewDeck {
     let video = VideoStream()
     let days = ReviewDays()
+    // A new wish replaces all outstanding blocks for that camera. Keep the wide pass
+    // independent so a two-second detail request cannot cancel the rest of the film.
+    private let overview = Strips(memoryLimitBytes: 24 * 1024 * 1024)
+    private let detail = Strips(memoryLimitBytes: 10 * 1024 * 1024)
+
+    func nearest(_ id: String, _ at: Date) -> (image: CGImage, time: Date)? {
+        let broad = overview.nearest(id, at)
+        guard let fine = detail.nearest(id, at) else { return broad }
+        guard let broad else { return fine }
+        return abs(fine.time.timeIntervalSince(at)) <= abs(broad.time.timeIntervalSince(at)) ? fine : broad
+    }
+
     var camera = ""
     var live = true
     var playing = true
@@ -156,6 +168,8 @@ import UIKit
     func activate(_ api: API, ids: [String]) {
         if self.api != api {
             days.reset()
+            overview.clear()
+            detail.clear()
             previousCamera = ""
         }
         self.api = api
@@ -288,7 +302,7 @@ import UIKit
     }
 
     @discardableResult func updatePreview() -> Bool {
-        if let nearest = Strips.shared.nearest(camera, trimTarget ?? position) {
+        if let nearest = nearest(camera, trimTarget ?? position) {
             cover?.show(nearest.image)
             previousCamera = camera
             return true
@@ -301,8 +315,9 @@ import UIKit
 
     func frame() {
         guard active, let api else { return }
-        let changed = lastRevision != Strips.shared.revision
-        lastRevision = Strips.shared.revision
+        let revision = overview.revision &+ detail.revision
+        let changed = lastRevision != revision
+        lastRevision = revision
         let now = CACurrentMediaTime()
         if moving && trimTarget == nil && !requestedStill && now - lastMove >= 0.12 {
             requestedStill = true
@@ -351,7 +366,8 @@ import UIKit
     private func load(force: Bool = false) {
         guard let api else { return }
         lastLoad = CACurrentMediaTime()
-        let stride = ScrubScale(window: window, width: Double(rail?.bounds.width ?? 390)).every
+        let scale = ScrubScale(window: window, width: Double(rail?.bounds.width ?? 390))
+        let stride = max(scale.every, min(3600, Int(ceil(window / 80)) * 2))
         let nearby = min(60.0, window / 8)
         let wide =
             force || abs(position.timeIntervalSince(lastWide)) >= window * 0.12
@@ -365,18 +381,19 @@ import UIKit
             let from = middle.addingTimeInterval(-radius)
             let to = min(.now, middle.addingTimeInterval(radius))
             if to.timeIntervalSince(from) >= 1 {
-                Strips.shared.want(api, camera: id, from: from, to: to, every: step)
+                (step == 2 ? detail : overview).want(api, camera: id, from: from, to: to, every: step)
             }
         }
         if wide {
             lastWide = position
             lastSpan = window
+            lastFine = .distantPast
             for id in ids where id != camera {
                 want(id, origin, radius: window * 0.64, step: min(3600, stride * 3))
             }
             want(camera, origin, radius: window * 0.64, step: stride)
         }
-        if fine {
+        if fine && !wide {
             lastFine = position
             for id in ids where id != camera { want(id, position, radius: nearby / 2, step: 2) }
             want(camera, position, radius: nearby, step: 2)
@@ -435,7 +452,7 @@ private struct Still: UIViewRepresentable {
         if let id {
             view.id = id
             deck.miniatures.add(view)
-            if let result = Strips.shared.nearest(id, deck.position) { view.show(result.image) }
+            if let result = deck.nearest(id, deck.position) { view.show(result.image) }
         } else {
             deck.cover = view
         }
@@ -599,7 +616,7 @@ struct Review: View {
             if !landscape || !hidden {
                 MediaCaption(
                     name: store.camera(deck.camera)?.title ?? deck.camera,
-                    live: deck.live && !deck.stale && deck.video.state == .playing)
+                    live: deck.live && !deck.video.stalled && !deck.stale && deck.video.state == .playing)
             }
         }.overlay {
             if deck.gap || !deck.moving && (deck.stale || deck.video.state == .offline || deck.video.state == .ended) {

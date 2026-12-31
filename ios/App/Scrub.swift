@@ -278,7 +278,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         let start = size.date(0, at: date)
         let last = size.date(end, at: date)
         for image in deck.miniatures.allObjects {
-            if let near = Strips.shared.nearest(image.id, date) { image.show(near.image) }
+            if let near = deck.nearest(image.id, date) { image.show(near.image) }
         }
 
         if tileHeight > 18 {
@@ -289,7 +289,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
                 let x = center + (t - zero) / seconds
                 let stamp = Date(timeIntervalSince1970: t + interval / 2)
                 let target = min(.now, stamp)
-                let near = Strips.shared.nearest(deck.camera, target)
+                let near = deck.nearest(deck.camera, target)
                 let picture = near.flatMap {
                     abs($0.time.timeIntervalSince(target)) < max(interval, 4) ? $0.image : nil
                 }
