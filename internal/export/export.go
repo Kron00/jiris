@@ -23,11 +23,16 @@ import (
 	"github.com/Kron00/jiris/internal/store"
 )
 
-// most is how many exports can wait.
-const most = 20
+// most is how many exports can wait, and share the part of the disk that all exports get. When the disk
+// is full the oldest recordings go, so without a limit somebody could push out all of them.
+const most, share = 20, 5
 
-// ErrBusy says that enough exports wait already.
-var ErrBusy = errors.New("too many exports wait")
+var (
+	// ErrBusy says that enough exports wait already.
+	ErrBusy = errors.New("too many exports wait")
+	// ErrFull says that there is no room for one more.
+	ErrFull = errors.New("the exports need too much space")
+)
 
 // Exports makes one file after the other, so that recording has the disk.
 type Exports struct {
@@ -35,6 +40,7 @@ type Exports struct {
 	Cameras *cameras.Manager
 	Folder  string
 
+	adding sync.Mutex
 	mutex  sync.Mutex
 	wake   chan struct{}
 	stop   map[string]context.CancelFunc
@@ -71,14 +77,28 @@ func (x *Exports) Run(ctx context.Context) {
 	}
 }
 
-// Add starts an export.
-func (x *Exports) Add(ctx context.Context, e model.Export) error {
+// Add starts an export. Until it is ready, Bytes is about what it will need.
+func (x *Exports) Add(ctx context.Context, e *model.Export) error {
+	x.adding.Lock()
+	defer x.adding.Unlock()
+	segments, err := x.Cameras.Segments(ctx, e.CameraID, e.From, e.To)
+	if err != nil {
+		return err
+	}
+	for _, s := range segments {
+		e.Bytes += s.Size / int64(max(e.Timelapse, 1))
+	}
+	size, err := x.Cameras.Size()
+	if err != nil {
+		return err
+	}
 	list, err := x.Store.Exports(ctx)
 	if err != nil {
 		return err
 	}
-	waiting := 0
+	waiting, all := 0, e.Bytes
 	for _, other := range list {
+		all += other.Bytes
 		if other.State == "working" {
 			waiting++
 		}
@@ -86,7 +106,10 @@ func (x *Exports) Add(ctx context.Context, e model.Export) error {
 	if waiting >= most {
 		return ErrBusy
 	}
-	if err := x.Store.SaveExport(ctx, e); err != nil {
+	if all > size/share {
+		return ErrFull
+	}
+	if err := x.Store.SaveExport(ctx, *e); err != nil {
 		return err
 	}
 	select {
@@ -156,7 +179,7 @@ func (x *Exports) one(ctx context.Context, e model.Export) {
 		if errors.Is(err, errNothing) {
 			problem = "no_recording"
 		}
-		e.State, e.Problem = "failed", &problem
+		e.State, e.Problem, e.Bytes = "failed", &problem, 0
 		os.Remove(x.Path(e.ID))
 	}
 	if err := x.Store.SaveExport(ctx, e); err != nil {

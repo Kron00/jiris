@@ -18,8 +18,11 @@ import (
 // ErrOffer says that the phone and the camera have no video format in common. The app uses HLS then.
 var ErrOffer = errors.New("the offer does not fit this camera")
 
-// maxCalls limits the WebRTC connections of the whole box.
-const maxCalls = 64
+// ErrBusy says that there are enough live connections.
+var ErrBusy = errors.New("too many live connections")
+
+// The most WebRTC connections of the whole box, and of one phone, so that one cannot keep the others out.
+const maxCalls, maxOwn = 128, 32
 
 // WebRTC gives live video with less than a second of delay.
 type WebRTC struct {
@@ -65,12 +68,15 @@ func (w *WebRTC) Call(ctx context.Context, owner, cameraID string, sub bool, off
 	if w.api == nil {
 		return "", "", ErrOffer
 	}
-	w.mutex.Lock()
-	full := len(w.calls) >= maxCalls
-	w.mutex.Unlock()
-	if full {
-		return "", "", errors.New("too many live connections")
+	id, mine := store.NewID(), &call{owner: owner}
+	if err := w.enter(id, mine); err != nil {
+		return "", "", err
 	}
+	defer func() {
+		if err != nil {
+			w.forget(id)
+		}
+	}()
 	feed, err := w.Manager.Watch(ctx, cameraID, sub)
 	if err != nil {
 		return "", "", err
@@ -146,9 +152,8 @@ func (w *WebRTC) Call(ctx context.Context, owner, cameraID string, sub bool, off
 	case <-ctx.Done():
 		return fail(ctx.Err())
 	}
-	id = store.NewID()
 	w.mutex.Lock()
-	w.calls[id] = &call{owner, pc}
+	mine.pc = pc
 	w.mutex.Unlock()
 	connected, ended := make(chan struct{}), make(chan struct{})
 	var once, end sync.Once
@@ -240,13 +245,33 @@ func send(feed *Feed, out map[int]*webrtc.TrackLocalStaticSample, connected, end
 	}
 }
 
+// enter counts a call from its start.
+func (w *WebRTC) enter(id string, c *call) error {
+	w.mutex.Lock()
+	defer w.mutex.Unlock()
+	own := 0
+	for _, other := range w.calls {
+		if other.owner == c.owner {
+			own++
+		}
+	}
+	if len(w.calls) >= maxCalls || own >= maxOwn {
+		return ErrBusy
+	}
+	w.calls[id] = c
+	return nil
+}
+
 func (w *WebRTC) forget(id string) {
 	w.mutex.Lock()
-	c := w.calls[id]
+	var pc *webrtc.PeerConnection
+	if c := w.calls[id]; c != nil {
+		pc = c.pc
+	}
 	delete(w.calls, id)
 	w.mutex.Unlock()
-	if c != nil {
-		c.pc.Close()
+	if pc != nil {
+		pc.Close()
 	}
 }
 
