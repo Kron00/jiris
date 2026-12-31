@@ -53,6 +53,22 @@ func (a *Server) getSettings(w http.ResponseWriter, r *http.Request, _ *access.S
 	return reply(w, 200, withoutSecrets(s))
 }
 
+// getAppSite tells Apple that the iOS app and this address belong together. Only then do iCloud Passwords, 1Password
+// and the others offer in the app what they keep for the address. Apple asks from the internet, without a token.
+func (a *Server) getAppSite(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
+	s, err := a.Settings(r.Context())
+	if err != nil {
+		return err
+	}
+	if s.Push == nil {
+		return fail(http.StatusNotFound, "not_found", "there is nothing at this address")
+	}
+	type apps struct {
+		Apps []string `json:"apps"`
+	}
+	return reply(w, 200, map[string]apps{"webcredentials": {[]string{s.Push.TeamID + "." + s.Push.Topic}}})
+}
+
 func (a *Server) updateSettings(w http.ResponseWriter, r *http.Request, s *access.Session) error {
 	var saved model.Settings
 	err := a.Store.Edit(r.Context(), s.Actor(), "updateSettings", store.Settings, boxID, func(now json.RawMessage) (any, error) {

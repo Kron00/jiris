@@ -98,7 +98,8 @@ func (s *Strips) Add(camera string, at time.Time, jpeg []byte) error {
 	return err
 }
 
-// Read gives the first picture of each step between from and to. wanted says if a moment may be shown.
+// Read gives the first picture of each step between from and to, and all of them when a step is as short as
+// Every: they do not come at the exact second, so two can be in one step. wanted says if a moment may be shown.
 func (s *Strips) Read(camera string, from, to time.Time, every time.Duration, wanted func(time.Time) bool, each func(time.Time, []byte) error) error {
 	step := every.Milliseconds()
 	last := int64(-1)
@@ -118,7 +119,7 @@ func (s *Strips) Read(camera string, from, to time.Time, every time.Duration, wa
 			for ; len(index) >= line; index = index[line:] {
 				ms := int64(binary.LittleEndian.Uint64(index))
 				at := time.UnixMilli(ms).UTC()
-				if at.Before(from) || !at.Before(to) || ms/step <= last || !wanted(at) {
+				if at.Before(from) || !at.Before(to) || every > Every && ms/step <= last || !wanted(at) {
 					continue
 				}
 				size := binary.LittleEndian.Uint32(index[12:])
