@@ -24,7 +24,7 @@ struct Health: View {
                             value: Measurement(value: temperature, unit: UnitTemperature.celsius).formatted())
                     }
                 }
-                Section(header: SectionLabel(L.disks, "externaldrive")) {
+                Section(header: Text(L.disks)) {
                     ForEach(system.disks ?? [], id: \.path) { disk in
                         VStack(alignment: .leading) {
                             Label(disk.path == "archive" ? L.archive : disk.path, systemImage: "externaldrive.fill")
@@ -67,7 +67,7 @@ struct Updates: View {
                 LabeledContent(L.status, value: L.term(status.state))
                 if let version = status.version { LabeledContent(L.version, value: version) }
                 if let newest = status.newest { LabeledContent(L.available, value: newest) }
-                if let notes = status.notes { Section(header: SectionLabel(L.notes, "note.text")) { Text(notes) } }
+                if let notes = status.notes { Section(header: Text(L.notes)) { Text(notes) } }
                 if let problem = status.problem { Text(L.failure(APIError(problem))) }
                 Button(L.check, systemImage: "arrow.clockwise") { send("check") }
                 if status.newest != nil && status.newest != status.version {

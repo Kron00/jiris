@@ -6,7 +6,7 @@ struct Detectors: View {
     @State private var settings = Hardware(order: [])
     var body: some View {
         List {
-            Section(header: SectionLabel(L.hardware, "cpu")) {
+            Section(header: Text(L.hardware)) {
                 ForEach(devices) { device in
                     VStack(alignment: .leading, spacing: 6) {
                         Label(device.name, systemImage: "cpu").font(.headline)
@@ -15,7 +15,7 @@ struct Detectors: View {
                     }
                 }
             }
-            Section(header: SectionLabel(L.priority, "list.number")) {
+            Section(header: Text(L.priority)) {
                 ForEach(settings.order, id: \.self) { Text(L.term($0)) }
                     .onMove { settings.order.move(fromOffsets: $0, toOffset: $1) }
             }
@@ -77,7 +77,7 @@ struct ProfileEditor: View {
     var body: some View {
         Form {
             TextField(iris: L.name, text: $draft.name)
-            Section(header: SectionLabel(L.schedule, "calendar")) {
+            Section(header: Text(L.schedule)) {
                 ForEach((draft.schedule ?? []).indices, id: \.self) { index in
                     let period = $draft.schedule.or([])[index]
                     VStack {
@@ -189,7 +189,7 @@ struct RuleEditor: View {
             TextField(iris: L.name, text: $draft.name)
             Toggle(L.enabled, isOn: $draft.enabled)
             CameraSelection(ids: $draft.cameraIds)
-            Section(header: SectionLabel(L.profiles, "house")) {
+            Section(header: Text(L.profiles)) {
                 Toggle(
                     L.all,
                     isOn: Binding(get: { draft.profileIds == nil }, set: { draft.profileIds = $0 ? nil : [] }))
@@ -207,7 +207,7 @@ struct RuleEditor: View {
             Stepper(value: $draft.cooldownSeconds, in: 0...3600, step: 10) {
                 LabeledContent(L.cooldown, value: draft.cooldownSeconds.formatted())
             }
-            Section(header: SectionLabel(L.actions, "bolt")) {
+            Section(header: Text(L.actions)) {
                 ForEach(draft.actions.indices, id: \.self) { i in
                     DeliveryEditor(action: $draft.actions[i])
                 }.onDelete { draft.actions.remove(atOffsets: $0) }

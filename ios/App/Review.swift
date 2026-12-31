@@ -899,7 +899,7 @@ struct Review: View {
                         }
                 }
                 Spacer(minLength: 0)
-                Button(L.export) { exporting = true }.buttonStyle(.borderedProminent)
+                Button(L.export) { exporting = true }.buttonStyle(.plain).font(.headline).foregroundStyle(.white)
                     .accessibilityIdentifier("review.export")
             }.padding(.horizontal, 16).frame(minHeight: 56)
         } else {
@@ -1031,7 +1031,7 @@ struct ExportView: View {
     }
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if let file {
                     Button(L.photos, systemImage: "photo") {
                         Task {
@@ -1051,7 +1051,7 @@ struct ExportView: View {
                     Button(L.export) { job = Task { await makeFile() } }.disabled(start >= end || busy)
                         .accessibilityIdentifier("review.makeFile")
                 }
-            }.irisList().navigationTitle(L.export).toolbar { Button(L.done) { dismiss() } }
+            }.recorderList().navigationTitle(L.export).toolbar { Button(L.done) { dismiss() } }
         }.onDisappear {
             job?.cancel()
             if let file { try? FileManager.default.removeItem(at: file) }

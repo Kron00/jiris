@@ -30,7 +30,7 @@ struct CameraSelection: View {
     @Environment(Store.self) var store
     @Binding var ids: [String]?
     var body: some View {
-        Section(header: SectionLabel(L.cameras, "video")) {
+        Section(header: Text(L.cameras)) {
             Toggle(L.all, isOn: Binding(get: { ids == nil }, set: { ids = $0 ? nil : [] }))
             if ids != nil {
                 ForEach(store.cameras) { camera in Toggle(camera.title, isOn: $ids.or([]).includes(camera.id)) }
@@ -126,7 +126,7 @@ struct Tokens: View {
     @State private var secret: String?
     var body: some View {
         List {
-            Section(header: SectionLabel(L.devices, "iphone")) {
+            Section(header: Text(L.devices)) {
                 ForEach(items) { item in
                     VStack(alignment: .leading) {
                         HStack {
@@ -152,7 +152,7 @@ struct Tokens: View {
                     }.padding(.vertical, 4).swipeActions { Button(L.revoke, role: .destructive) { revoke = item } }
                 }
             }
-            Section(header: SectionLabel(L.agentToken, "key")) {
+            Section(header: Text(L.agentToken)) {
                 TextField(iris: L.name, text: $name)
                 RolePicker(role: $role)
                 SecureField(iris: L.tokenPassword, text: $password).textContentType(.password)

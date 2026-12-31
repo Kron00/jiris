@@ -218,29 +218,36 @@ struct SignInView: View {
     @FocusState private var field: Field?
     private enum Field { case username, password, invitation }
 
+    private func submit() {
+        guard let server, !username.isEmpty, !password.isEmpty, !store.busy else { return }
+        field = nil
+        Task { await store.signIn(server: server, username: username, password: password) }
+    }
+
     var body: some View {
         let login = !useCode && server != nil
-        LensPage(title: login ? L.signIn : L.invitationAction) {
+        LensPage(title: login ? nil : L.invitationAction) {
             if !login {
                 Text(L.inviteHint).foregroundStyle(.primary.opacity(0.7)).multilineTextAlignment(.center)
             }
             VStack(spacing: 0) {
                 if login {
-                    EntryField(symbol: "person") {
+                    EntryField {
                         TextField(iris: L.username, text: $username)
                             .textContentType(.username).autocorrectionDisabled()
                             .textInputAutocapitalization(.never).accessibilityIdentifier("username")
                             .focused($field, equals: .username).submitLabel(.next)
                             .onSubmit { field = .password }
                     }
-                    Divider().padding(.leading, 56)
-                    EntryField(symbol: "lock") {
+                    Divider().padding(.horizontal, 16)
+                    EntryField {
                         SecureField(iris: L.password, text: $password)
                             .textContentType(.password)
                             .accessibilityIdentifier("password").focused($field, equals: .password)
+                            .submitLabel(.go).onSubmit { submit() }
                     }
                 } else {
-                    EntryField(symbol: "link") {
+                    EntryField {
                         let label = server == nil ? L.invitation : L.pairCode
                         TextField(iris: label, text: $code)
                             .autocorrectionDisabled().textInputAutocapitalization(.never)
@@ -248,15 +255,12 @@ struct SignInView: View {
                     }
                 }
             }
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+            .background(Color(white: 0.105), in: .rect(cornerRadius: Iris.radius))
 
-            if login, let server {
-                Button(L.signIn) {
-                    field = nil
-                    Task { await store.signIn(server: server, username: username, password: password) }
-                }.buttonStyle(PrimaryAction(signIn: true)).disabled(username.isEmpty || password.isEmpty)
+            if login {
+                Button(L.signIn, action: submit).buttonStyle(PrimaryAction(signIn: true)).disabled(username.isEmpty || password.isEmpty)
                     .accessibilityIdentifier("login")
-                Button(L.invitationAction) { useCode = true }.font(.headline)
+                Button(L.invitationAction) { useCode = true }.font(.body).frame(minHeight: 44)
             } else {
                 Button(L.pair) {
                     field = nil
@@ -336,9 +340,9 @@ struct PasswordView: View {
                     Text(String(format: L.passwordFor, server.recorderName)).multilineTextAlignment(.center)
                 }
                 Text(L.minimum).foregroundStyle(.secondary)
-                EntryField(symbol: "lock") {
+                EntryField {
                     SecureField(iris: L.newPassword, text: $password).textContentType(.newPassword)
-                }.background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+                }.background(Color(white: 0.105), in: .rect(cornerRadius: Iris.radius))
                 save.buttonStyle(PrimaryAction())
                 SignOut().font(.subheadline)
             }
@@ -369,7 +373,7 @@ struct PasswordView: View {
 struct AccountView: View {
     @Environment(Store.self) var store
     var body: some View {
-        Form {
+        List {
             NavigationLink {
                 PasswordView(first: false)
             } label: {
@@ -400,6 +404,6 @@ struct AccountView: View {
                 .labelStyle(RecorderLabel())
             }
             Section { SignOut() }
-        }.irisList().navigationTitle(store.user?.username ?? L.account)
+        }.recorderList().navigationTitle(store.user?.username ?? L.account)
     }
 }

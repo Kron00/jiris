@@ -15,70 +15,22 @@ struct Admin: View {
         NavigationStack {
             if store.admin {
                 List {
-                    Section {
-                        NavigationLink {
-                            Cameras()
-                        } label: {
-                            Label(L.cameras, systemImage: "video")
-                        }
-                        NavigationLink {
-                            Detectors()
-                        } label: {
-                            Label(L.detection, systemImage: "viewfinder")
-                        }
-                        NavigationLink {
-                            Profiles()
-                        } label: {
-                            Label(L.profiles, systemImage: "house")
-                        }
-                        NavigationLink {
-                            Rules()
-                        } label: {
-                            Label(L.rules, systemImage: "bell.badge")
-                        }
-                    }
-                    Section {
-                        NavigationLink {
-                            Users()
-                        } label: {
-                            Label(L.users, systemImage: "person.2")
-                        }
-                        NavigationLink {
-                            Tokens()
-                        } label: {
-                            Label(L.tokens, systemImage: "key")
-                        }
-                    }
-                    Section {
-                        NavigationLink {
-                            SettingsView()
-                        } label: {
-                            Label(L.settings, systemImage: "slider.horizontal.3")
-                        }.accessibilityIdentifier("admin.settings")
-                        NavigationLink {
-                            Health()
-                        } label: {
-                            Label(L.health, systemImage: "waveform.path.ecg")
-                        }
-                        DisclosureGroup {
-                            NavigationLink {
-                                Updates()
-                            } label: {
-                                Label(L.updates, systemImage: "arrow.triangle.2.circlepath")
-                            }
-                            NavigationLink {
-                                History()
-                            } label: {
-                                Label(L.history, systemImage: "clock.arrow.circlepath")
-                            }
-                        } label: {
-                            Label(L.more, systemImage: "ellipsis")
-                        }
+                    NavigationLink(L.cameras) { Cameras() }
+                    NavigationLink(L.profiles) { Profiles() }
+                    NavigationLink(L.rules) { Rules() }
+                    NavigationLink(L.users) { Users() }
+                    NavigationLink(L.settings) { SettingsView() }
+                        .accessibilityIdentifier("admin.settings")
+                    NavigationLink(L.health) { Health() }
+                    DisclosureGroup(L.more) {
+                        NavigationLink(L.detection) { Detectors() }
+                        NavigationLink(L.tokens) { Tokens() }
+                        NavigationLink(L.updates) { Updates() }
+                        NavigationLink(L.history) { History() }
                     }
                 }
-                .labelStyle(RecorderLabel())
-                .contentMargins(.top, 10, for: .scrollContent)
-                .listSectionSpacing(18)
+                .listStyle(.plain)
+                .environment(\.defaultMinListRowHeight, 56)
                 .irisList()
                 .irisTitle(L.recorder)
             }
