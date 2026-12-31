@@ -1,6 +1,21 @@
 import AVKit
 import SwiftUI
 
+// The system may synchronously negotiate with the current audio route.
+// Serialize category and activation changes away from the UI thread.
+actor PlaybackAudio {
+    static let shared = PlaybackAudio()
+
+    func configure(active: Bool) {
+        guard !Task.isCancelled else { return }
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playback || session.mode != .moviePlayback {
+            try? session.setCategory(.playback, mode: .moviePlayback)
+        }
+        if active { try? session.setActive(true) }
+    }
+}
+
 struct CameraView: View {
     @Environment(Store.self) var store
     @Environment(\.verticalSizeClass) private var vertical
@@ -126,7 +141,10 @@ struct CameraView: View {
             }
             store.notice = L.notLive
         }
-        .onAppear { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
+        .task(id: muted) {
+            await PlaybackAudio.shared.configure(active: !muted)
+            if !Task.isCancelled { mainStream?.muted = muted }
+        }
     }
 
     private var live: Bool {
@@ -154,11 +172,7 @@ struct CameraView: View {
         HStack(spacing: 0) {
             PlayerButton(muted ? L.listen : L.mute, muted ? "speaker.slash" : "speaker.wave.2.fill", "camera.sound") {
                 muted.toggle()
-                if !muted {
-                    try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-                    try? AVAudioSession.sharedInstance().setActive(true)
-                }
-                mainStream?.muted = muted
+                if muted { mainStream?.muted = true }
             }.disabled(offline || camera.can?.audio == false)
             PlayerButton(L.snapshot, "camera", "camera.snapshot") { Task { await saveImage() } }.disabled(offline)
             if !full {

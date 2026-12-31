@@ -647,6 +647,9 @@ struct Review: View {
                     deck.activate(value.api, ids: value.ids)
                 } else { deck.stop() }
             }
+            .task(id: deck.video.muted) {
+                if !deck.video.muted { await PlaybackAudio.shared.configure(active: true) }
+            }
             .onChange(of: reduceMotion, initial: true) { deck.reduceMotion = reduceMotion }
             .onChange(of: store.revision) {
                 if active { deck.days.center(deck.position, api: store.api, camera: deck.camera, refresh: true) }
@@ -1073,7 +1076,6 @@ private struct ClipShare: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller = UIActivityViewController(activityItems: [clip.file], applicationActivities: nil)
-        controller.view.accessibilityIdentifier = "review.share"
         controller.completionWithItemsHandler = { [clip] _, _, _, _ in
             withExtendedLifetime(clip) { dismiss() }
         }
