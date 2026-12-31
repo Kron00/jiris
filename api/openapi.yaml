@@ -112,7 +112,7 @@ paths:
     delete: {tags: [events], operationId: deleteEvent, responses: {"204": {description: "Deleted"}}}
   /events/{id}/thumbnail:
     parameters: [{$ref: "#/components/parameters/id"}]
-    get: {tags: [events], operationId: getEventThumbnail, responses: {"200": {description: "The best picture", content: {image/jpeg: {}}}}}
+    get: {tags: [events], operationId: getEventThumbnail, responses: {"200": {description: "The best picture so far. It can get better while the event goes on", headers: {Jiris-Box: {description: "Where the object is in exactly this picture: x, y, width, height, 0 to 1, with commas. Not there for motion, and for events from before 0.1.2. Take the box from here and not from the event, which can be newer than the picture", schema: {type: string, examples: ["0.4895,0.0921,0.3062,0.9052"]}}}, content: {image/jpeg: {}}}}}
   /stream:
     get: {tags: [events], operationId: openStream, summary: "Server-sent events: camera.status, event.started, event.updated, event.ended, system.status, update.status, settings.changed. Each has the full object as JSON", responses: {"200": {description: "Stream", content: {text/event-stream: {}}}}}
 

@@ -95,6 +95,18 @@ func TestEvents(t *testing.T) {
 	if text := b.want(200, "", "GET", "/events/"+car.ID+"/thumbnail?access_token="+media.Token, nil, nil); text != "jpeg" {
 		t.Fatal(text)
 	}
+	// The box is in the file, so that it belongs to this picture.
+	for file, box := range map[string]string{"jpeg": "", "\xff\xd8\xff\xfe\x00\x21jiris-box 0.5,0.25,0.125,0.0625\xff\xd9": "0.5,0.25,0.125,0.0625"} {
+		os.WriteFile(b.server.Watcher.Picture(car.ID), []byte(file), 0o600)
+		got, err := http.Get(b.url + "/api/v1/events/" + car.ID + "/thumbnail?access_token=" + media.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got.Body.Close()
+		if got.Header.Get("Jiris-Box") != box {
+			t.Fatalf("%q", got.Header)
+		}
+	}
 	b.want(401, "", "GET", "/events/"+car.ID+"?access_token="+media.Token, nil, nil)
 	b.want(401, "", "GET", "/events?access_token="+media.Token, nil, nil)
 
