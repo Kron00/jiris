@@ -38,7 +38,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>JIris uses your local network to connect directly to your recorder.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>NSPhotoLibraryAddUsageDescription</string>
+	<string>JIris saves video clips and pictures to your Photos library.</string>
 	<key>SessionGroup</key>
 	<string>$(AppIdentifierPrefix)$(JIRIS_BUNDLE_ID).session</string>
 	<key>UIBackgroundModes</key>
