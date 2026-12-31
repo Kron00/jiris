@@ -41,11 +41,16 @@ For agents. Update it when you finish a part.
 - The direct stream with the three real 4K cameras, on the PC itself: the first picture is there after less
   than 1 ms, before it was 3,056 ms with WebRTC and 2,684 ms with HLS. 36 viewers of 4K at the same time: 0 to
   11 ms, and 15 % of one core. A recording starts after 1 ms.
+- The same through the Cloudflare Tunnel, with seven streams at once: the first live picture after 0.1 to
+  0.7 s, small pictures after 0.1 s, a recording after 0.7 s. Cloudflare passes the stream on without
+  keeping it back.
 - The picture of an event carries the box of the object in the same file, so both always fit
   (`internal/watch/box.go`). Phones draw it.
 - After a security audit: ffmpeg runs in a jail, the tunnel reaches only the recorder, a PC whose kernel
   hangs restarts, and the owner can let the PC restart for a new kernel (`updates.restart`, off until the
   owner says yes).
+- Password managers fill in the login of the app: the app and the address name each other
+  (`getAppSite` in `internal/api/settings.go`, `webcredentials:` in `ios/Config/App.entitlements`).
 
 ## Next
 
