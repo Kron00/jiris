@@ -32,10 +32,11 @@ cameras = [
          zones=[dict(name='Path', area=[[.2, .9], [.4, .7], [.6, .7], [.8, .9]])],
          motion=dict(enabled=True, sensitivity=55, masks=[]))
     for i, name in enumerate(names)]
+event_labels = ['bird', 'cat', 'car', 'motion', 'dog', 'bicycle', 'horse', 'sheep', 'cow', 'bear', 'fox']
 events = [dict(id=str(i), camera_id=str(i % 4), label=label,
                started_at=iso(-60 - i * 93), ended_at=iso(-52 - i * 93),
                has_recording=True, starred=i == 1, reviewed=i > 2, zones=['Path'])
-          for i, label in enumerate(['bird', 'cat', 'car', 'motion', 'dog', 'bicycle', 'bird', 'motion'])]
+          for i, label in enumerate(event_labels)]
 users = [dict(id=role, username=role, role=role, camera_ids=None) for role in ('admin', 'operator', 'viewer')]
 state = {
     'users': users, 'cameras': cameras, 'events': events, 'exports': [],

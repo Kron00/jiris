@@ -18,6 +18,7 @@ enum L {
     static var automatic: String { String(localized: "jiris.automatic") }
     static var available: String { String(localized: "jiris.available") }
     static var badStream: String { String(localized: "jiris.badStream") }
+    static var bear: String { String(localized: "jiris.bear") }
     static var before: String { String(localized: "jiris.before") }
     static var bicycle: String { String(localized: "jiris.bicycle") }
     static var bird: String { String(localized: "jiris.bird") }
@@ -42,6 +43,7 @@ enum L {
     static var cooldown: String { String(localized: "jiris.cooldown") }
     static var coralpcie: String { String(localized: "jiris.coralpcie") }
     static var coralusb: String { String(localized: "jiris.coralusb") }
+    static var cow: String { String(localized: "jiris.cow") }
     static var cpu: String { String(localized: "jiris.cpu") }
     static var create: String { String(localized: "jiris.create") }
     static var createAlertRule: String { String(localized: "jiris.createAlertRule") }
@@ -89,6 +91,7 @@ enum L {
     static var hardware: String { String(localized: "jiris.hardware") }
     static var health: String { String(localized: "jiris.health") }
     static var history: String { String(localized: "jiris.history") }
+    static var horse: String { String(localized: "jiris.horse") }
     static var hour: String { String(localized: "jiris.hour") }
     static var idle: String { String(localized: "jiris.idle") }
     static var install: String { String(localized: "jiris.install") }
@@ -143,6 +146,7 @@ enum L {
     static var online: String { String(localized: "jiris.online") }
     static var operatorRole: String { String(localized: "jiris.operatorRole") }
     static var orderCameras: String { String(localized: "jiris.orderCameras") }
+    static var other: String { String(localized: "jiris.other") }
     static var package: String { String(localized: "jiris.package") }
     static var pair: String { String(localized: "jiris.pair") }
     static var pairCode: String { String(localized: "jiris.pairCode") }
@@ -196,6 +200,7 @@ enum L {
     static var sensitivity: String { String(localized: "jiris.sensitivity") }
     static var settings: String { String(localized: "jiris.settings") }
     static var shareInvite: String { String(localized: "jiris.shareInvite") }
+    static var sheep: String { String(localized: "jiris.sheep") }
     static var signIn: String { String(localized: "jiris.signIn") }
     static var signOut: String { String(localized: "jiris.signOut") }
     static var size: String { String(localized: "jiris.size") }

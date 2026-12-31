@@ -144,9 +144,23 @@ import Testing
     #expect(!PushInfo.known("push.future.body", title: "push.future.title"))
     #expect(L.failure(APIError("archive")) == L.archiveProblem)
     #expect(L.label("archive") == L.archive)
-    #expect(L.label("future") == L.activity)
     #expect(L.failure(APIError("future")) == L.failed)
     #expect(L.failure(APIError("exports_full", 409)) == L.exportsFull)
     #expect(L.failure(APIError("too_many_viewers", 429)) == L.tooManyViewers)
     #expect(L.failure(APIError("signed_out", 401)) == L.expired)
+}
+
+@Test func animalLabelsAndNotificationFallback() throws {
+    let animals = ["horse", "sheep", "cow", "bear"]
+    let bird = try #require(L.labels.firstIndex(of: "bird"))
+    #expect(Array(L.labels.dropFirst(bird + 1).prefix(animals.count)) == animals)
+    #expect(L.detectionLabels == L.labels.filter { $0 != "motion" })
+    #expect(animals.map(L.label) == [L.horse, L.sheep, L.cow, L.bear])
+    #expect(!L.labels.contains("other"))
+    #expect(L.label("future") == L.other)
+    for name in animals + ["other"] {
+        #expect(PushInfo.known("push.\(name).body", title: "push.\(name).title"))
+    }
+    #expect(!PushInfo.known("push.horse.body", title: "push.other.title"))
+    #expect(EventFilter(label: "horse").query.contains(URLQueryItem(name: "label", value: "horse")))
 }

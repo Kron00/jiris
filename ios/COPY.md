@@ -35,6 +35,7 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.automatic` | Recorder settings | Automatic | 30 | — |
 | `jiris.available` | Health, updates and history | Available | 30 | — |
 | `jiris.badStream` | Timeline and export, API status or error | Video unavailable | 30 | — |
+| `jiris.bear` | Event label and filters | Bear | 30 | — |
 | `jiris.before` | Camera setup | Seconds recorded before event | 30 | — |
 | `jiris.bicycle` | Event label and filters | Bicycle | 30 | — |
 | `jiris.bird` | Event label and filters | Bird | 30 | — |
@@ -60,6 +61,7 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.cooldown` | Rules, detection and profiles | Cooldown in seconds | 30 | — |
 | `jiris.coralpcie` | API status or error | Coral PCIe | 30 | — |
 | `jiris.coralusb` | API status or error | Coral USB | 30 | — |
+| `jiris.cow` | Event label and filters | Cow | 30 | — |
 | `jiris.cpu` | Health, updates and history, API status or error | CPU | 30 | — |
 | `jiris.create` | Users and tokens | Create | 30 | — |
 | `jiris.createAlertRule` | Change history operation | Create alert rule | 30 | — |
@@ -111,6 +113,7 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.hardware` | Rules, detection and profiles | Hardware | 30 | — |
 | `jiris.health` | Recorder menu, Health, updates and history | System health | 30 | — |
 | `jiris.history` | Recorder menu, Health, updates and history | Who changed settings, including agents, and undo | 30 | — |
+| `jiris.horse` | Event label and filters | Horse | 30 | — |
 | `jiris.hour` | Timeline and export | 1 hour | 30 | — |
 | `jiris.idle` | API status or error | Idle | 30 | — |
 | `jiris.install` | Health, updates and history, API status or error | Install | 30 | — |
@@ -168,6 +171,7 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.openvinoNPU` | Detector priority | Intel NPU via OpenVINO | 30 | No arguments |
 | `jiris.operatorRole` | User and token role | Operator | 30 | — |
 | `jiris.orderCameras` | Change history operation | Order cameras | 30 | — |
+| `jiris.other` | Event label | Unrecognized object label | 30 | — |
 | `jiris.package` | Event label and filters | Package | 30 | — |
 | `jiris.pair` | Sign-in and account | Redeem invitation or installer code | 30 | — |
 | `jiris.pairCode` | Sign-in and account | Invitation link or code | 64 | — |
@@ -221,6 +225,7 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.sensitivity` | Camera setup | Sensitivity | 30 | — |
 | `jiris.settings` | Recorder settings | Admin recorder configuration | 30 | — |
 | `jiris.shareInvite` | Users and tokens | Share invite | 30 | — |
+| `jiris.sheep` | Event label and filters | Sheep | 30 | — |
 | `jiris.signIn` | Sign-in and account | Sign in | 30 | — |
 | `jiris.signOut` | Sign-in and account | Sign out | 30 | — |
 | `jiris.size` | Live wall and camera | Size | 30 | — |
@@ -278,6 +283,8 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `push.archive` | APNs system alert | Archive unavailable. Recordings stay on the recorder until recovery | 95 | — |
 | `push.archive.body` | APNs alert body | Check the NAS connection or sign-in. Recordings stay on the recorder | 90 | — |
 | `push.archive.title` | APNs alert title | Network archive unavailable | 35 | — |
+| `push.bear.body` | APNs alert body | Camera reporting bear | 90 | One %@ camera name |
+| `push.bear.title` | APNs alert title | Detected bear | 35 | — |
 | `push.bicycle.body` | APNs alert body | Camera reporting bicycle | 90 | One %@ camera name |
 | `push.bicycle.title` | APNs alert title | Detected bicycle | 35 | — |
 | `push.bird.body` | APNs alert body | Camera reporting bird | 90 | One %@ camera name |
@@ -294,15 +301,23 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `push.disk` | APNs system alert | Disk issue | 80 | — |
 | `push.disk.body` | APNs alert body | Check the recording disk | 90 | No arguments |
 | `push.disk.title` | APNs alert title | Recording disk problem | 35 | No arguments |
+| `push.cow.body` | APNs alert body | Camera reporting cow | 90 | One %@ camera name |
+| `push.cow.title` | APNs alert title | Detected cow | 35 | — |
 | `push.dog.body` | APNs alert body | Camera reporting dog | 90 | One %@ camera name |
 | `push.dog.title` | APNs alert title | Detected dog | 35 | — |
+| `push.horse.body` | APNs alert body | Camera reporting horse | 90 | One %@ camera name |
+| `push.horse.title` | APNs alert title | Detected horse | 35 | — |
 | `push.motion.body` | APNs alert body | Camera reporting motion | 90 | One %@ camera name |
 | `push.motion.title` | APNs alert title | Detected motion | 35 | — |
 | `push.motorcycle.body` | APNs alert body | Camera reporting motorcycle | 90 | One %@ camera name |
 | `push.motorcycle.title` | APNs alert title | Detected motorcycle | 35 | — |
+| `push.other.body` | APNs alert body | Camera reporting an unrecognized object | 90 | One %@ camera name |
+| `push.other.title` | APNs alert title | Detected an unrecognized object | 35 | — |
 | `push.package.body` | APNs alert body | Camera reporting package | 90 | One %@ camera name |
 | `push.package.title` | APNs alert title | Detected package | 35 | — |
 | `push.person.body` | APNs alert body | Camera reporting person | 90 | One %@ camera name |
 | `push.person.title` | APNs alert title | Detected person | 35 | — |
+| `push.sheep.body` | APNs alert body | Camera reporting sheep | 90 | One %@ camera name |
+| `push.sheep.title` | APNs alert title | Detected sheep | 35 | — |
 | `push.truck.body` | APNs alert body | Camera reporting truck | 90 | One %@ camera name |
 | `push.truck.title` | APNs alert title | Detected truck | 35 | — |
