@@ -217,6 +217,7 @@ type Problem struct {
 	Code     string    `json:"code"`
 	CameraID string    `json:"camera_id,omitempty"`
 	Since    time.Time `json:"since"`
+	Detail   string    `json:"detail,omitempty"` // for the owner's agent, not translated
 }
 
 // Problems lists what does not work.
@@ -224,6 +225,11 @@ func (a *Server) Problems(ctx context.Context) ([]Problem, error) {
 	list := []Problem{}
 	if err := a.Cameras.Healthy(); err != nil {
 		list = append(list, Problem{Code: "disk", Since: a.started})
+	}
+	if a.Cameras.Archive != nil {
+		if err, since := a.Cameras.Archive.Problem(); err != nil {
+			list = append(list, Problem{Code: "archive", Since: since.UTC(), Detail: err.Error()})
+		}
 	}
 	all, err := store.List[model.Camera](ctx, a.Store, store.Cameras)
 	if err != nil {
@@ -256,6 +262,13 @@ func (a *Server) getSystem(w http.ResponseWriter, r *http.Request, _ *access.Ses
 		if one, err := space(path); err == nil && !slices.ContainsFunc(disks, func(d disk) bool { return d.TotalGB == one.TotalGB && d.UsedGB == one.UsedGB }) {
 			disks = append(disks, one)
 		}
+	}
+	if settings.Storage.Archive != nil && a.Cameras.Archive != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		if total, used, err := a.Cameras.Archive.Space(ctx); err == nil {
+			disks = append(disks, disk{"archive", round(float64(total) / 1e9), round(float64(used) / 1e9)})
+		}
+		cancel()
 	}
 	var days *float64
 	if old, err := a.Store.Oldest(r.Context(), "", time.Time{}, 1); err == nil && len(old) > 0 {

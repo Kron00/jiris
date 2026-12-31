@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Writes LICENSES/go.txt: the licenses of everything that is compiled into jirisd.
+
+Run it after a change of go.mod. `bin/licenses --check` only says if the file is up to date.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TARGET = ROOT / "LICENSES/go.txt"
+
+
+def modules():
+    text = subprocess.run(["go", "list", "-deps", "-json=Module,Standard", "./cmd/jirisd"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    found, decoder, at = {}, json.JSONDecoder(), 0
+    while at < len(text.rstrip()):
+        package, at = decoder.raw_decode(text, at)
+        at += len(text[at:]) - len(text[at:].lstrip())
+        module = package.get("Module")
+        if module and not module.get("Main"):
+            found[module["Path"]] = module
+    return [found[name] for name in sorted(found)]
+
+
+def main():
+    parts = ["Licenses of the libraries that are compiled into jirisd. Made by bin/licenses.\n"]
+    root = subprocess.run(["go", "env", "GOROOT"], check=True, capture_output=True, text=True).stdout.strip()
+    places = [("Go", "", Path(root))] + [(m["Path"], m["Version"], Path(m["Dir"])) for m in modules()]
+    for name, version, folder in places:
+        files = sorted(f for f in folder.iterdir() if f.is_file() and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "PATENTS")))
+        if name == "Go" and not files:  # Debian has it elsewhere
+            files = [Path("/usr/share/doc/golang-go/copyright")]
+        if not files:
+            sys.exit(f"licenses: {name} has no license file")
+        parts.append("\n" + "=" * 80 + f"\n{name} {version}".rstrip() + "\n" + "=" * 80 + "\n")
+        parts += ["\n" + f.read_text(errors="replace").strip() + "\n" for f in files]
+    text = "".join(parts)
+    if "--check" in sys.argv:
+        sys.exit(0 if TARGET.exists() and TARGET.read_text() == text else "licenses: run bin/licenses, LICENSES/go.txt is old")
+    TARGET.write_text(text)
+    print(f"licenses: {len(places)} in {TARGET.relative_to(ROOT)}")
+
+
+main()

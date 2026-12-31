@@ -17,8 +17,11 @@ For agents. Update it when you finish a part.
     (`internal/detect`);
   - alert rules with push, email, webhook and MQTT (`internal/alert`), modes with a schedule;
   - users, tokens, pairing codes, limits for wrong logins (`internal/access`);
+  - moves recordings to a NAS after some hours, and plays them from there (`internal/archive`). It
+    speaks SMB itself: a mount needs root, and a NAS that hangs would block whoever looks at it;
   - history of all changes with undo (`internal/store`);
   - finds cameras with ONVIF and tries an address before it is added (`internal/onvif`).
+- Finds people, cars and animals with `jiris-detect` (`detector/`, `docs/detection.md`), measured on a CPU.
 - For agents: an MCP server at `/mcp` and the command `jiris`, both made from the contract
   (`internal/agent`).
 

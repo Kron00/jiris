@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Kron00/jiris/internal/archive"
 	"github.com/Kron00/jiris/internal/media"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/record"
@@ -28,6 +29,8 @@ const queueLength = 1000
 type Manager struct {
 	Store  *store.Store
 	Folder string // of all recordings
+	// Archive is the NAS that gets old recordings. May be nil.
+	Archive *archive.Archive
 	// Segment is about how long one file is. Default: record.DefaultSegment.
 	Segment time.Duration
 	// Changed gets each new status. It must not block.
@@ -459,7 +462,11 @@ func (m *Manager) repair(ctx context.Context) error {
 		if err != nil {
 			return nil
 		}
-		if known, err := m.Store.HasSegment(ctx, name); known || err != nil {
+		known, archived, err := m.Store.HasSegment(ctx, name)
+		if archived { // the power went off after the copy to the NAS
+			return os.Remove(path)
+		}
+		if known || err != nil {
 			return err
 		}
 		seg, err := record.Repair(m.Folder, name, start)
@@ -473,41 +480,48 @@ func (m *Manager) repair(ctx context.Context) error {
 }
 
 // Clean deletes the oldest recordings: those older than their camera keeps, and then as many as
-// the disk needs. used says how full the disk is, in percent.
+// the disk needs. used says how full the disk is, in percent. A NAS that does not answer must not
+// stop the rest.
 func (m *Manager) Clean(ctx context.Context, keepFreePercent int, defaultKeepDays *int, used func() (float64, error)) error {
 	list, err := store.List[model.Camera](ctx, m.Store, store.Cameras)
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, c := range list {
 		days := c.Record.KeepDays
 		if days == nil {
 			days = defaultKeepDays
 		}
-		for days != nil {
-			old, err := m.Store.Oldest(ctx, c.ID, time.Now().AddDate(0, 0, -*days), 500)
-			if err != nil {
-				return err
-			}
-			if err := m.delete(ctx, old); err != nil || len(old) < 500 {
-				if err != nil {
-					return err
-				}
-				break
+		if days != nil {
+			for _, archived := range []bool{false, true} {
+				errs = append(errs, m.tooOld(ctx, c.ID, time.Now().AddDate(0, 0, -*days), archived))
 			}
 		}
+		errs = append(errs, m.cleanCamera(ctx, c))
 	}
-	for _, c := range list {
-		if err := m.cleanCamera(ctx, c); err != nil {
+	return errors.Join(append(errs, m.makeRoom(ctx, keepFreePercent, used))...)
+}
+
+func (m *Manager) tooOld(ctx context.Context, cameraID string, before time.Time, archived bool) error {
+	for {
+		old, err := m.Store.OldestIn(ctx, archived, cameraID, before, 500)
+		if err != nil || len(old) == 0 {
+			return err
+		}
+		if err := m.delete(ctx, old); err != nil {
 			return err
 		}
 	}
+}
+
+func (m *Manager) makeRoom(ctx context.Context, keepFreePercent int, used func() (float64, error)) error {
 	for {
 		percent, err := used()
 		if err != nil || percent <= float64(100-keepFreePercent) {
 			return err
 		}
-		old, err := m.Store.Oldest(ctx, "", time.Time{}, 50)
+		old, err := m.Store.OldestIn(ctx, false, "", time.Time{}, 50)
 		if err != nil || len(old) == 0 {
 			return err
 		}
@@ -557,18 +571,31 @@ func (m *Manager) cleanCamera(ctx context.Context, c model.Camera) error {
 }
 
 func (m *Manager) delete(ctx context.Context, list []store.OldSegment) error {
+	gone := list[:0:0]
+	var failed error
 	for _, old := range list {
-		path := filepath.Join(m.Folder, old.Path)
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+		if failed = m.remove(ctx, old); failed != nil {
+			break
 		}
-		os.Remove(filepath.Dir(path)) // the hour, and then the day, when they are empty
-		os.Remove(filepath.Dir(filepath.Dir(path)))
+		gone = append(gone, old)
 	}
-	if len(list) == 0 {
-		return nil
+	if len(gone) == 0 {
+		return failed
 	}
-	return m.Store.ForgetSegments(ctx, list)
+	return errors.Join(failed, m.Store.ForgetSegments(ctx, gone))
+}
+
+func (m *Manager) remove(ctx context.Context, old store.OldSegment) error {
+	if old.Archived {
+		return m.removeArchived(ctx, old.Path)
+	}
+	path := filepath.Join(m.Folder, old.Path)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	os.Remove(filepath.Dir(path)) // the hour, and then the day, when they are empty
+	os.Remove(filepath.Dir(filepath.Dir(path)))
+	return nil
 }
 
 // Size is how many bytes the disk of the recordings has.

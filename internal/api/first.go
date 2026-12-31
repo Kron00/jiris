@@ -14,8 +14,6 @@ import (
 )
 
 // PeopleRule is the name of the alert that a new box has. The words are Gemini Neon's, see AGENTS.md.
-//
-// copy: placeholder
 const PeopleRule = "People"
 
 var installer = store.Actor{Name: "installer"}
