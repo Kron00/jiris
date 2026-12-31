@@ -59,11 +59,11 @@ the database as the user `jiris`, and reads the owner's choice only from a plain
 | Key | Where | For |
 |---|---|---|
 | `release-key` | `~/.config/jiris/` on the owner's computer | signs each release |
-| `release-key-spare` | on a USB drive in a drawer | the day that the first one is lost or stolen |
+| `release-key-spare` | on another computer, or on a USB drive in a drawer | the day that the first one is lost or stolen |
 
 **Move the spare key away from the computer.** While both are there, one break-in gets both. Copy
-`release-key-spare` to a USB drive, compare the copy, delete the file here, and leave
-`release-key-spare.pub`. `ssh-keygen -p -f ~/.config/jiris/release-key` adds a passphrase. Then
+`release-key-spare` to another computer (over an encrypted connection, mode 600) or to a USB drive,
+compare the copy, delete the file here, and leave `release-key-spare.pub`. `ssh-keygen -p -f ~/.config/jiris/release-key` adds a passphrase. Then
 `bin/publish` asks for it.
 
 A PC that was off for months goes from its old release directly to the newest one. So **sign only with
@@ -75,7 +75,7 @@ All PCs know the spare key already.
 
 1. Stolen: change the GitHub password and delete its tokens first. The thief needs both, the key and
    the account.
-2. Copy the spare key from the drive to `~/.config/jiris/release-key`, with its `.pub` file. Move the
+2. Copy the spare key from where it is to `~/.config/jiris/release-key`, with its `.pub` file. Move the
    old files away first.
 3. Move the old `release-key-spare.pub` away and run `bin/release-key`. It makes a new spare key.
 4. Put the two lines that it prints into `stick/root/etc/jiris/release-signers`, in place of the old
@@ -83,7 +83,7 @@ All PCs know the spare key already.
 5. Raise `VERSION` and make a release as above. From this release on, no PC takes the lost key.
 6. Stolen: do not wait for the night. Run `sudo jiris-update now` on each PC, and compare
    `/etc/jiris/release-signers` with the repo.
-7. Move the new spare key to the drive. Make new sticks: an old stick installs the old keys.
+7. Move the new spare key away from here, as above. Make new sticks: an old stick installs the old keys.
 
 ### The spare key is lost
 

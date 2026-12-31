@@ -239,6 +239,10 @@ func (a *Alerts) push(ctx context.Context, settings model.Settings, action model
 		if err != nil || e.CameraID != "" && !session.Sees(e.CameraID) {
 			continue
 		}
+		// Who can repair it hears of a problem, and the family does not, unless the rule names them.
+		if action.UserIDs == nil && slices.Contains(Problems, e.Label) && !session.Can("admin") {
+			continue
+		}
 		message := map[string]any{"aps": map[string]any{
 			"alert": map[string]any{"title-loc-key": "push." + words + ".title", "loc-key": "push." + words + ".body", "loc-args": []string{camera}},
 			"sound": "default", "thread-id": e.CameraID, "category": "EVENT", "mutable-content": 1, "interruption-level": "time-sensitive"},

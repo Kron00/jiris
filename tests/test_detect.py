@@ -138,7 +138,11 @@ class Client:
     def __init__(self, path):
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.settimeout(30)
-        self.socket.connect(path)
+        try:
+            self.socket.connect(path)
+        except OSError:
+            self.socket.close()
+            raise
         self.file = self.socket.makefile("rwb")
         self.status = self.read()
 
@@ -198,12 +202,17 @@ class ServerCase(unittest.TestCase):
                                        stderr=log, stdout=log)
         self.addCleanup(self.server.wait)
         self.addCleanup(self.server.terminate)
+        return self.first_connect()
+
+    def first_connect(self):
         end = time.monotonic() + 10
-        while not os.path.exists(self.path):
-            self.assertIsNone(self.server.poll())
-            self.assertLess(time.monotonic(), end)
-            time.sleep(0.02)
-        return self.connect()
+        while True:
+            try:
+                return self.connect()
+            except (FileNotFoundError, ConnectionRefusedError):  # the file is there a moment before it listens
+                self.assertIsNone(self.server.poll())
+                self.assertLess(time.monotonic(), end)
+                time.sleep(0.02)
 
     def connect(self):
         client = Client(self.path)
@@ -343,9 +352,7 @@ class ServerTest(ServerCase):
                                        stderr=subprocess.DEVNULL)
         self.addCleanup(self.server.wait)
         self.addCleanup(self.server.terminate)
-        while not os.path.exists(self.path):
-            time.sleep(0.02)
-        client = self.connect()
+        client = self.first_connect()
         self.assertEqual(client.status["active"], "cpu")
         client.until("coral_usb")
 
