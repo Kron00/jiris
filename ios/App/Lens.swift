@@ -150,7 +150,6 @@ struct EntryField<Content: View>: View {
 struct PrimaryAction: ButtonStyle {
     var forward = true
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.headline)
@@ -162,7 +161,7 @@ struct PrimaryAction: ButtonStyle {
                         true)
                 }
             }
-            .foregroundStyle(enabled ? (scheme == .dark ? Color.black : .white) : Iris.accent)
+            .foregroundStyle(enabled ? Color.black : Iris.accent)
             .background(enabled ? Iris.accent : Iris.orange.opacity(0.16), in: .capsule)
             .opacity(configuration.isPressed ? 0.72 : 1)
             .contentShape(.capsule)

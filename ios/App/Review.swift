@@ -288,13 +288,12 @@ struct Review: View {
 private struct TransportButton: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .frame(width: 56, height: 56)
-            .foregroundStyle(primary ? (scheme == .dark ? Color.black : .white) : Color.primary)
+            .foregroundStyle(primary ? Color.black : Color.primary)
             .background(primary ? Iris.accent : .clear, in: .circle)
             .contentShape(.circle)
             .opacity(!enabled ? 0.33 : configuration.isPressed ? 0.65 : 1)

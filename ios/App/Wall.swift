@@ -363,7 +363,7 @@ struct CameraView: View {
             }
             .padding().buttonStyle(.glass).controlSize(.large).labelStyle(.iconOnly)
         }
-        .preferredColorScheme(.dark).tint(.white)
+        .tint(.white)
         .task(id: pipRequested) {
             guard pipRequested else { return }
             defer { pipRequested = false }
