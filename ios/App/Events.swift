@@ -136,6 +136,7 @@ struct EventView: View {
     @State var event: Event
     @State private var export = false
     @State private var draft: String?
+    @FocusState private var editingNote: Bool
     @State private var confirmDelete = false
     var range: Span {
         Span(from: event.startedAt.addingTimeInterval(-3), to: event.endedAt?.addingTimeInterval(3) ?? .now)
@@ -161,12 +162,7 @@ struct EventView: View {
                             ), axis: .vertical
                         )
                         .lineLimit(1...6).textFieldStyle(.roundedBorder)
-                        .accessibilityIdentifier("event.note")
-                        if let draft, draft != (event.note ?? "") {
-                            Button(L.save) { edit(EventEdit(note: draft)) }
-                                .disabled(draft.unicodeScalars.count > 1000)
-                                .accessibilityIdentifier("event.save")
-                        }
+                        .focused($editingNote).accessibilityIdentifier("event.note")
                         Group {
                             Button(
                                 event.starred == true ? L.unstar : L.star,
@@ -200,8 +196,20 @@ struct EventView: View {
                     }.padding(.horizontal).buttonStyle(.bordered)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(L.label(event.label))
-            .toolbar { Button(L.done) { dismiss() } }
+            .toolbar {
+                if let draft, draft != (event.note ?? "") {
+                    Button(L.save) {
+                        editingNote = false
+                        edit(EventEdit(note: draft))
+                    }
+                    .disabled(draft.unicodeScalars.count > 1000)
+                    .accessibilityIdentifier("event.save")
+                } else {
+                    Button(L.done) { dismiss() }.accessibilityIdentifier("event.done")
+                }
+            }
             .sheet(isPresented: $export) { ExportView(camera: event.cameraId, span: range).modifier(Feedback()) }
             .task(id: store.revision) {
                 if let updated = try? await store.api.send(Route<Event>("events/\(event.id)")) { event = updated }

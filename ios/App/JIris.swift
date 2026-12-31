@@ -37,13 +37,7 @@ import os
                 }
             }
             .environment(store)
-            .tint(
-                Color(
-                    uiColor: UIColor { traits in
-                        traits.userInterfaceStyle == .dark
-                            ? .systemMint : UIColor(red: 0, green: 0.39, blue: 0.39, alpha: 1)
-                    })
-            )
+            .tint(Color("Iris"))
             .task(id: Connection(session: store.session, active: phase == .active, network: store.networkRevision))
             {
                 if phase == .active { await store.listen() }

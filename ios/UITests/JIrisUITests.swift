@@ -39,8 +39,19 @@ final class JIrisUITests: XCTestCase {
         event.tap()
         XCTAssertTrue(app.buttons["event.star"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["event.review"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["event.note"].exists)
+        let note = app.descendants(matching: .any)["event.note"]
+        XCTAssertTrue(note.exists)
         XCTAssertFalse(app.buttons["event.delete"].exists)
+        note.tap()
+        note.typeText(" checked")
+        let save = app.buttons["event.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 4))
+        XCTAssertTrue(save.isHittable)
+        save.tap()
+        let done = app.buttons["event.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        done.tap()
+        XCTAssertTrue(event.waitForExistence(timeout: 6))
     }
 
     @MainActor
