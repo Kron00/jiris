@@ -118,7 +118,26 @@ final class JIrisUITests: XCTestCase {
         point(0.62, 0.4).press(forDuration: 0.2, thenDragTo: point(0.54, 0.4))
         XCTAssertNotEqual(end.label, last)
         app.buttons["review.export"].tap()
-        let sheet = app.descendants(matching: .any)["review.share"]
+        assertClipShareSheet(in: app)
+    }
+
+    @MainActor
+    func testEventSharesWithoutAnotherExportAction() {
+        let app = login("viewer")
+        selectTab(1, in: app)
+        let event = app.buttons["event.0"]
+        XCTAssertTrue(event.waitForExistence(timeout: 8))
+        event.tap()
+        let share = app.buttons["event.export"]
+        XCTAssertTrue(share.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        share.tap()
+        assertClipShareSheet(in: app)
+    }
+
+    @MainActor
+    private func assertClipShareSheet(in app: XCUIApplication) {
+        // The remote activity service replaces the presenter's accessibility tree.
+        let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 12))
     }
 }
