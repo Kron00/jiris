@@ -30,6 +30,7 @@ struct Wall: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var focus: Selection?
     @State private var editing = false
+    @State private var account = false
     @State private var motion = WallMotion()
     var ordered: [Camera] {
         let ids = (try? JSONDecoder().decode([String].self, from: order)) ?? []
@@ -77,27 +78,28 @@ struct Wall: View {
             }
             .background(Iris.canvas)
             .irisTitle(L.live)
+            .navigationDestination(isPresented: $account) { AccountView() }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        AccountView()
-                    } label: {
-                        Label(L.account, systemImage: "person.crop.circle")
-                    }
-                }
-                if store.controls && !store.profiles.isEmpty {
-                    ToolbarItem {
-                        Menu(
-                            store.profiles.first(where: { $0.active == true })?.name ?? L.profiles,
-                            systemImage: "house"
-                        ) {
+                Menu(L.more, systemImage: "ellipsis") {
+                    if store.controls && !store.profiles.isEmpty {
+                        Section(L.profiles) {
                             ForEach(store.profiles) { profile in
-                                Button(profile.name) { Task { await store.activate(profile) } }
+                                Button {
+                                    Task { await store.activate(profile) }
+                                } label: {
+                                    if profile.active == true {
+                                        Label(profile.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(profile.name)
+                                    }
+                                }
                             }
-                        }.labelStyle(.titleAndIcon)
+                        }
                     }
+                    Button(L.layout, systemImage: "square.grid.2x2") { editing = true }
+                    Button(L.account, systemImage: "person.crop.circle") { account = true }
                 }
-                ToolbarItem { Button(L.layout, systemImage: "square.grid.2x2") { editing = true } }
+                .accessibilityIdentifier("wall.menu")
             }
             .refreshable { await store.perform { try await store.reload() } }
             .sheet(isPresented: $editing) {

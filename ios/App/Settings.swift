@@ -63,14 +63,14 @@ struct SettingsView: View {
     @State private var confirmRemote = false
     @State private var saving = false
     var body: some View {
-        Form {
+        List {
             Section {
                 TextField(iris: L.name, text: $draft.name).accessibilityIdentifier("settings.name")
                 Picker(L.timezone, selection: $draft.timezone) {
                     ForEach(TimeZone.knownTimeZoneIdentifiers + ["UTC"], id: \.self) { Text($0).tag($0) }
                 }
             }
-            Section(header: SectionLabel(L.disks, "externaldrive")) {
+            DisclosureGroup(L.disks) {
                 Stepper(value: $draft.storage.keepFreePercent, in: 1...50) {
                     LabeledContent(L.reserve, value: draft.storage.keepFreePercent.formatted())
                 }
@@ -85,8 +85,8 @@ struct SettingsView: View {
                     }
                 }
             }
-            Section(header: SectionLabel(L.updates, "arrow.triangle.2.circlepath")) {
-                Picker(L.mode, selection: $draft.updates.mode) {
+            DisclosureGroup(L.updates) {
+                Picker(L.updates, selection: $draft.updates.mode) {
                     Text(L.automatic).tag("automatic")
                     Text(L.notify).tag("notify")
                     Text(L.off).tag("off")
@@ -100,22 +100,21 @@ struct SettingsView: View {
                     }
                 }
             }
-            Section {
+            DisclosureGroup(L.remote) {
                 Toggle(L.remote, isOn: $draft.remote.enabled)
                 if draft.remote.enabled {
                     TextField(iris: L.remoteHost, text: $draft.remote.address)
                     SecureField(iris: L.tunnel, text: $draft.remote.tunnelToken.or(""))
                     TextField(iris: L.stun, text: $draft.remote.stun)
                 }
-            } footer: {
-                Text(L.remoteExplain)
+                Text(L.remoteExplain).font(.subheadline).foregroundStyle(.secondary)
             }
             delivery
         }
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .disabled(initial == nil || saving)
-        .irisList().navigationTitle(L.settings)
+        .recorderList().navigationTitle(L.settings)
         .toolbar {
             Button(L.save) {
                 if draft.remote.enabled
@@ -140,7 +139,7 @@ struct SettingsView: View {
     }
     var delivery: some View {
         Group {
-            Section(header: SectionLabel(L.email, "envelope")) {
+            DisclosureGroup(L.email) {
                 Toggle(
                     L.enableMail,
                     isOn: Binding(get: { draft.email != nil }, set: { draft.email = $0 ? .init() : nil }))
@@ -153,7 +152,7 @@ struct SettingsView: View {
                     SecureField(iris: L.password, text: mail.password.or(""))
                 }
             }
-            Section(header: SectionLabel(L.mqtt, "antenna.radiowaves.left.and.right")) {
+            DisclosureGroup(L.mqtt) {
                 Toggle(
                     L.enableMQTT,
                     isOn: Binding(get: { draft.mqtt != nil }, set: { draft.mqtt = $0 ? .init() : nil }))
