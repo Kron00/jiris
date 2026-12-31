@@ -3,12 +3,15 @@ package access
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +31,10 @@ type Access struct {
 	store *store.Store
 	mutex sync.Mutex
 	wrong map[string]*tries
+	// Addresses that somebody signed in from, and the wrong tries of all others in this minute.
+	known        map[string]time.Time
+	strange      int
+	strangeSince time.Time
 	// One password check needs 64 MB, so strangers must not start many at once.
 	checks chan struct{}
 	now    func() time.Time
@@ -39,7 +46,7 @@ type tries struct {
 }
 
 func New(s *store.Store) *Access {
-	return &Access{store: s, wrong: map[string]*tries{}, checks: make(chan struct{}, 2), now: time.Now}
+	return &Access{store: s, wrong: map[string]*tries{}, known: map[string]time.Time{}, checks: make(chan struct{}, 2), now: time.Now}
 }
 
 // Session is who makes a request.
@@ -93,6 +100,50 @@ func passwordFits(hash, password string) bool {
 // A user that does not exist takes as long as a wrong password.
 var nobody = HashPassword(rand.Text())
 
+// keys are what wrong tries count for. A name counts only together with the address: otherwise a
+// stranger who knows a name could keep that person out with wrong passwords. Many addresses at
+// once are slowed by the total of all wrong tries, which never stops an address that got in before.
+func (a *Access) keys(address, username string) []string {
+	keys := []string{"address " + wide(address)}
+	if username != "" {
+		keys = append(keys, "user "+strings.ToLower(username)+" from "+wide(address))
+	}
+	return keys
+}
+
+// wide is the network of an IPv6 address, because one customer has very many addresses.
+func wide(address string) string {
+	way, text, ok := strings.Cut(address, " ")
+	if !ok {
+		way, text = "", address
+	}
+	if ip, err := netip.ParseAddr(text); err == nil && ip.Is6() && !ip.Is4In6() {
+		if network, err := ip.Prefix(56); err == nil {
+			text = network.String()
+		}
+	}
+	return way + " " + text
+}
+
+const (
+	strangeTries = 30 // wrong tries from all new addresses together
+	strangeTime  = time.Minute
+	knownTime    = 90 * 24 * time.Hour
+)
+
+// crowded says if a new address has to wait because many others try passwords right now.
+func (a *Access) crowded(address string) bool {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if at, ok := a.known[wide(address)]; ok && a.now().Sub(at) < knownTime {
+		return false
+	}
+	if a.now().Sub(a.strangeSince) > strangeTime {
+		a.strangeSince, a.strange = a.now(), 0
+	}
+	return a.strange >= strangeTries
+}
+
 // wait says if somebody has to wait. Five tries are free, then the wait doubles up to 15 minutes.
 func (a *Access) wait(keys []string) error {
 	a.mutex.Lock()
@@ -115,6 +166,7 @@ func (a *Access) failed(keys []string) {
 			}
 		}
 	}
+	a.strange++
 	for _, key := range keys {
 		t := a.wrong[key]
 		if t == nil || a.now().Sub(t.until) > time.Hour && !t.until.IsZero() {
@@ -137,9 +189,12 @@ func (a *Access) worked(keys []string) {
 
 // Login checks a name and a password and makes a token for the phone.
 func (a *Access) Login(ctx context.Context, address, username, password, device string) (string, *Session, error) {
-	keys := []string{"address " + address, "user " + strings.ToLower(username)}
+	keys := a.keys(address, username)
 	if err := a.wait(keys); err != nil {
 		return "", nil, err
+	}
+	if a.crowded(address) {
+		return "", nil, ErrTooMany
 	}
 	users, err := store.List[model.User](ctx, a.store, store.Users)
 	if err != nil {
@@ -164,7 +219,17 @@ func (a *Access) Login(ctx context.Context, address, username, password, device 
 		return "", nil, ErrWrong
 	}
 	a.worked(keys)
+	a.remember(address)
 	return a.NewToken(ctx, user, device, user.Role, false)
+}
+
+func (a *Access) remember(address string) {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if len(a.known) > 1000 {
+		clear(a.known)
+	}
+	a.known[wide(address)] = a.now()
 }
 
 // Hash is the form of a token or a code that the store keeps.
@@ -199,6 +264,10 @@ func (a *Access) Check(ctx context.Context, secret string) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	return a.session(ctx, token)
+}
+
+func (a *Access) session(ctx context.Context, token store.Token) (*Session, error) {
 	var user model.User
 	if err := a.store.Get(ctx, store.Users, token.UserID, &user); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -213,6 +282,62 @@ func (a *Access) Check(ctx context.Context, secret string) (*Session, error) {
 	return &Session{TokenID: token.ID, User: user, Role: role, Agent: token.Agent, Name: sessionName(user, token.Name, token.Agent)}, nil
 }
 
+// ByID finds the session of a token that was checked before, for something that goes on for a long time.
+func (a *Access) ByID(ctx context.Context, id string) (*Session, error) {
+	token, err := a.store.TokenByID(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrWrong
+	}
+	if err != nil {
+		return nil, err
+	}
+	return a.session(ctx, token)
+}
+
+const mediaLife = 12 * time.Hour
+
+// MediaToken makes a token for addresses of video. Addresses end up in logs, so it can only watch,
+// and it ends soon, or when the token behind it is deleted.
+func (a *Access) MediaToken(ctx context.Context, s *Session) (string, time.Time, error) {
+	until := a.now().Add(mediaLife)
+	text := s.TokenID + "." + strconv.FormatInt(until.Unix(), 36)
+	seal, err := a.seal(ctx, text)
+	return text + "." + seal, until, err
+}
+
+func (a *Access) seal(ctx context.Context, text string) (string, error) {
+	key, err := a.store.Secret(ctx, "media")
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(text))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), err
+}
+
+// CheckMedia finds the session of a media token. It never has more than the role viewer.
+func (a *Access) CheckMedia(ctx context.Context, secret string) (*Session, error) {
+	cut := strings.LastIndexByte(secret, '.')
+	if cut < 0 {
+		return nil, ErrWrong
+	}
+	text, given := secret[:cut], secret[cut+1:]
+	want, err := a.seal(ctx, text)
+	if err != nil {
+		return nil, err
+	}
+	if !hmac.Equal([]byte(want), []byte(given)) {
+		return nil, ErrWrong
+	}
+	id, end, _ := strings.Cut(text, ".")
+	until, err := strconv.ParseInt(end, 36, 64)
+	if err != nil || a.now().Unix() > until {
+		return nil, ErrWrong
+	}
+	s, err := a.ByID(ctx, id)
+	if err == nil {
+		s.Role = "viewer"
+	}
+	return s, err
+}
+
 // NewCode makes a pairing code for a user.
 func (a *Access) NewCode(ctx context.Context, userID string, valid time.Duration) (string, time.Time, error) {
 	text := rand.Text()
@@ -223,7 +348,8 @@ func (a *Access) NewCode(ctx context.Context, userID string, valid time.Duration
 
 // UseCode trades a code for a token. A code works once.
 func (a *Access) UseCode(ctx context.Context, address, code, device string) (string, *Session, error) {
-	keys := []string{"address " + address}
+	// Codes have 80 random bits. Nobody can guess one, so the total of all others does not count.
+	keys := a.keys(address, "")
 	if err := a.wait(keys); err != nil {
 		return "", nil, err
 	}
@@ -240,6 +366,7 @@ func (a *Access) UseCode(ctx context.Context, address, code, device string) (str
 		return "", nil, ErrWrong
 	}
 	a.worked(keys)
+	a.remember(address)
 	return a.NewToken(ctx, user, device, user.Role, false)
 }
 
@@ -259,7 +386,7 @@ func (a *Access) First(ctx context.Context, code string) error {
 
 // Confirm checks the password of somebody who is signed in, with the same limits as a login.
 func (a *Access) Confirm(ctx context.Context, address string, user model.User, password string) error {
-	keys := []string{"address " + address, "user " + strings.ToLower(user.Username)}
+	keys := a.keys(address, user.Username)
 	if err := a.wait(keys); err != nil {
 		return err
 	}

@@ -2,9 +2,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -61,16 +64,41 @@ func run() error {
 		return err
 	}
 	name, _ := os.Hostname()
-	server := &http.Server{
-		Addr:              env("JIRIS_LISTEN", ":8480"),
-		Handler:           (&api.Server{Version: version, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events}).Handler(),
-		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10,
+	server := &api.Server{Version: version, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events,
+		Apply: func(s model.Settings) error { return handOver(data, s) }}
+	settings, err := server.Settings(ctx)
+	if err != nil {
+		return err
 	}
+	if err := server.ApplySettings(settings); err != nil {
+		slog.Error("cannot hand over the settings", "error", err)
+	}
+	address := env("JIRIS_LISTEN", ":8480")
+	server.WebRTC = &cameras.WebRTC{Manager: manager,
+		Stun: func() []string { // nobody outside hears of this box before its owner wants that
+			if s, err := server.Settings(ctx); err == nil && s.Remote.Enabled && s.Remote.Stun != "" {
+				return []string{s.Remote.Stun}
+			}
+			return nil
+		},
+		Allowed: func(token, cameraID string) bool {
+			s, err := who.ByID(ctx, token)
+			return err == nil && s.Sees(cameraID)
+		}}
+	if err := server.WebRTC.Open(); err != nil {
+		slog.Error("no WebRTC, the apps use HLS", "error", err)
+	}
+	web := &http.Server{Handler: server.Handler(), ConnContext: api.FromTunnel,
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	go func() {
 		clean := time.NewTicker(time.Minute)
 		defer clean.Stop()
 		for {
-			if err := manager.Clean(ctx, 5, nil, manager.Used); err != nil && ctx.Err() == nil {
+			s, err := server.Settings(ctx)
+			if err == nil {
+				err = manager.Clean(ctx, s.Storage.KeepFreePercent, s.Storage.DefaultKeepDays, manager.Used)
+			}
+			if err != nil && ctx.Err() == nil {
 				slog.Error("cannot delete old recordings", "error", err)
 			}
 			select {
@@ -80,9 +108,27 @@ func run() error {
 			}
 		}
 	}()
-	failed := make(chan error, 1)
-	go func() { failed <- server.ListenAndServe() }()
-	slog.Info("jirisd runs", "version", version, "address", server.Addr)
+	failed := make(chan error, 2)
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		stop()
+		manager.Wait()
+		return err
+	}
+	go func() { failed <- web.Serve(listener) }()
+	if path := os.Getenv("JIRIS_TUNNEL_SOCKET"); path != "" {
+		os.Remove(path)
+		tunnel, err := net.Listen("unix", path)
+		if err == nil {
+			err = os.Chmod(path, 0o660) // for the group that cloudflared is in
+		}
+		if err != nil {
+			slog.Error("no entrance for the tunnel", "error", err)
+		} else {
+			go func() { failed <- web.Serve(tunnel) }()
+		}
+	}
+	slog.Info("jirisd runs", "version", version, "address", listener.Addr().String())
 	select {
 	case err := <-failed:
 		if !errors.Is(err, http.ErrServerClosed) {
@@ -96,6 +142,32 @@ func run() error {
 	manager.Wait()
 	end, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	server.Shutdown(end)
+	web.Shutdown(end)
 	return nil
+}
+
+// handOver writes what the updater and jiris-apply, which run as root, need from the settings.
+func handOver(data string, s model.Settings) error {
+	type tunnel struct {
+		Enabled bool   `json:"enabled"`
+		Token   string `json:"token"`
+	}
+	return errors.Join(
+		writeJSON(filepath.Join(data, "update-policy.json"), s.Updates),
+		writeJSON(filepath.Join(data, "system.json"), map[string]any{"timezone": s.Timezone, "tunnel": tunnel{s.Remote.Enabled, s.Remote.TunnelToken}}))
+}
+
+// writeJSON replaces a file at once, and only when it changes, because systemd watches it.
+func writeJSON(path string, v any) error {
+	text, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, text) {
+		return nil
+	}
+	if err := os.WriteFile(path+".new", text, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
 }

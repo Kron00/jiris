@@ -31,6 +31,7 @@ type box struct {
 	folder  string
 	db      *store.Store
 	manager *cameras.Manager
+	applied []model.Settings
 }
 
 func newBox(t *testing.T) *box {
@@ -51,7 +52,12 @@ func newBox(t *testing.T) *box {
 	if err := b.manager.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer((&Server{Version: "1.2.3", BoxName: "test", Store: db, Access: who, Cameras: b.manager, Events: events}).Handler())
+	calls := &cameras.WebRTC{Manager: b.manager}
+	if err := calls.Open(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer((&Server{Version: "1.2.3", BoxName: "test", Store: db, Access: who, Cameras: b.manager, Events: events, WebRTC: calls,
+		Apply: func(s model.Settings) error { b.applied = append(b.applied, s); return nil }}).Handler())
 	b.url = server.URL
 	t.Cleanup(func() { cancel(); b.manager.Wait(); server.CloseClientConnections(); server.Close(); db.Close() })
 	return b
@@ -224,6 +230,8 @@ func TestStrangersGetNothing(t *testing.T) {
 	b := newBox(t)
 	for _, r := range [][2]string{{"GET", "/me"}, {"GET", "/cameras"}, {"POST", "/cameras"}, {"GET", "/cameras/x"}, {"PATCH", "/cameras/x"}, {"DELETE", "/cameras/x"},
 		{"PUT", "/cameras/order"}, {"GET", "/timeline"}, {"GET", "/cameras/x/recording/index.m3u8"}, {"GET", "/cameras/x/recording/file/1"}, {"GET", "/stream"},
+		{"GET", "/cameras/x/live/index.m3u8"}, {"POST", "/cameras/x/live/whep"}, {"DELETE", "/cameras/x/live/whep/x"}, {"GET", "/cameras/x/snapshot"},
+		{"POST", "/media-token"}, {"GET", "/settings"}, {"PATCH", "/settings"},
 		{"GET", "/users"}, {"POST", "/users"}, {"PATCH", "/users/x"}, {"DELETE", "/users/x"}, {"GET", "/tokens"}, {"POST", "/tokens"}, {"DELETE", "/tokens/x"},
 		{"GET", "/changes"}, {"POST", "/changes/1/undo"}, {"POST", "/logout"}, {"PUT", "/me/password"}, {"POST", "/pairing-codes"}} {
 		b.want(401, "", r[0], r[1], nil, nil)

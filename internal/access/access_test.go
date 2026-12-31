@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -83,14 +84,50 @@ func TestWrongPasswordsHaveToWait(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, address := range []string{"192.0.2.1", "192.0.2.2"} { // another address does not help
-		if _, _, err := a.Login(ctx, address, "SAM", "correct horse", "phone"); !errors.Is(err, ErrTooMany) {
-			t.Fatal(address, err)
-		}
+	if _, _, err := a.Login(ctx, "192.0.2.1", "SAM", "correct horse", "phone"); !errors.Is(err, ErrTooMany) {
+		t.Fatal(err)
+	}
+	// Sam is somewhere else, and the stranger cannot keep them out.
+	if _, _, err := a.Login(ctx, "192.0.2.2", "sam", "correct horse", "phone"); err != nil {
+		t.Fatal(err)
 	}
 	*now = now.Add(5 * time.Second)
 	if _, _, err := a.Login(ctx, "192.0.2.1", "sam", "correct horse", "phone"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Somebody tries passwords from very many addresses at once.
+func TestManyAddressesAreSlowedButTheFamilyGetsIn(t *testing.T) {
+	a, db, now := open(t)
+	ctx := t.Context()
+	addUser(t, db, model.User{Username: "sam", Role: "viewer", PasswordHash: HashPassword("correct horse")})
+	if _, _, err := a.Login(ctx, "tunnel 192.0.2.1", "sam", "correct horse", "phone"); err != nil {
+		t.Fatal(err)
+	}
+	a.strangeSince = *now
+	checked := 0
+	for i := range 40 {
+		_, _, err := a.Login(ctx, fmt.Sprintf("tunnel 198.51.100.%d", i), "sam", "wrong", "phone")
+		if errors.Is(err, ErrWrong) {
+			checked++
+		} else if !errors.Is(err, ErrTooMany) {
+			t.Fatal(err)
+		}
+	}
+	if checked != strangeTries {
+		t.Fatal("passwords checked:", checked)
+	}
+	if _, _, err := a.Login(ctx, "tunnel 192.0.2.1", "sam", "correct horse", "tablet"); err != nil {
+		t.Fatal("the family is locked out", err)
+	}
+	*now = now.Add(2 * time.Minute)
+	if _, _, err := a.Login(ctx, "tunnel 203.0.113.9", "sam", "correct horse", "tablet"); err != nil {
+		t.Fatal(err)
+	}
+	// One customer has a whole IPv6 network.
+	if wide("tunnel 2001:db8:0:1::5") != wide("tunnel 2001:db8:0:1:9::1") || wide("2001:db8::1") == wide("tunnel 2001:db8::1") {
+		t.Fatal(wide("tunnel 2001:db8:0:1::5"))
 	}
 }
 

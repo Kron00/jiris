@@ -31,6 +31,9 @@ type Server struct {
 	Access  *access.Access
 	Cameras *cameras.Manager
 	Events  *Stream
+	WebRTC  *cameras.WebRTC
+	// Apply hands the settings to the parts of the system outside of this program. May be nil.
+	Apply func(model.Settings) error
 }
 
 type problem struct {
@@ -74,10 +77,17 @@ func (a *Server) Handler() http.Handler {
 	viewer("GET /api/v1/cameras/{id}", a.getCamera)
 	admin("PATCH /api/v1/cameras/{id}", a.updateCamera)
 	admin("DELETE /api/v1/cameras/{id}", a.deleteCamera)
+	viewer("GET /api/v1/cameras/{id}/snapshot", a.snapshot)
+	viewer("POST /api/v1/cameras/{id}/live/whep", a.startCall)
+	viewer("DELETE /api/v1/cameras/{id}/live/whep/{call}", a.endCall)
+	viewer("GET /api/v1/cameras/{id}/live/{file}", a.liveHLS)
+	viewer("POST /api/v1/media-token", a.mediaToken)
 	viewer("GET /api/v1/timeline", a.getTimeline)
 	viewer("GET /api/v1/cameras/{id}/recording/index.m3u8", a.playRecording)
 	viewer("GET /api/v1/cameras/{id}/recording/file/{start}", a.recordingFile)
 	viewer("GET /api/v1/stream", a.openStream)
+	admin("GET /api/v1/settings", a.getSettings)
+	admin("PATCH /api/v1/settings", a.updateSettings)
 	admin("GET /api/v1/changes", a.listChanges)
 	admin("POST /api/v1/changes/{id}/undo", a.undoChange)
 	mux.Handle("/", a.wrap("", func(http.ResponseWriter, *http.Request, *access.Session) error {
@@ -95,7 +105,9 @@ func (a *Server) wrap(role string, h handler) http.Handler {
 		if role != "" {
 			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 			var err error
-			if !ok {
+			if media := forMedia(r); !ok && media != "" {
+				session, err = a.Access.CheckMedia(r.Context(), media)
+			} else if !ok {
 				err = access.ErrWrong
 			} else {
 				session, err = a.Access.Check(r.Context(), token)
@@ -136,6 +148,10 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 401, code: "wrong_login", message: "the name, password or code is wrong"}
 	case errors.Is(err, access.ErrTooMany):
 		p = &problem{status: 429, code: "too_many_tries", message: "too many wrong tries, wait a moment"}
+	case errors.Is(err, cameras.ErrOffline):
+		p = &problem{status: 503, code: "camera_offline", message: "the camera sends no picture now"}
+	case errors.Is(err, cameras.ErrOffer):
+		p = &problem{status: 406, code: "use_hls", message: "this camera and this phone have no WebRTC format in common"}
 	case r.Context().Err() != nil:
 		return // the app went away
 	default:
@@ -170,16 +186,25 @@ func read(r *http.Request, v any) error {
 	return nil
 }
 
-// address is who asks. Tailscale Funnel and Serve connect from this PC and name the real one.
+type tunnelKey struct{}
+
+// FromTunnel notes which connections come through the Cloudflare tunnel: those on the Unix
+// socket, which only cloudflared can open. Use it as http.Server.ConnContext.
+func FromTunnel(ctx context.Context, c net.Conn) context.Context {
+	if _, ok := c.(*net.UnixConn); ok {
+		return context.WithValue(ctx, tunnelKey{}, true)
+	}
+	return ctx
+}
+
+// address is who asks. Cloudflare's header counts only in the tunnel. Anybody else could make it up.
 func address(r *http.Request) string {
+	if r.Context().Value(tunnelKey{}) != nil {
+		return "tunnel " + r.Header.Get("CF-Connecting-IP")
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		host = r.RemoteAddr
-	}
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		if list := strings.Split(r.Header.Get("X-Forwarded-For"), ","); list[len(list)-1] != "" {
-			return strings.TrimSpace(list[len(list)-1])
-		}
+		return r.RemoteAddr
 	}
 	return host
 }
@@ -330,7 +355,13 @@ func (a *Server) createPairingCode(w http.ResponseWriter, r *http.Request, s *ac
 	if err != nil {
 		return err
 	}
-	link := "jiris://pair?" + url.Values{"host": {r.Host}, "code": {code}}.Encode()
+	host := r.Host
+	if settings, err := a.Settings(r.Context()); err != nil {
+		return err
+	} else if settings.Remote.Enabled {
+		host = settings.Remote.Address // the phone of a relative is seldom at home
+	}
+	link := "jiris://pair?" + url.Values{"host": {host}, "code": {code}}.Encode()
 	return reply(w, 201, map[string]any{"code": code, "link": link, "expires_at": until.UTC()})
 }
 
@@ -700,8 +731,12 @@ func (a *Server) playRecording(w http.ResponseWriter, r *http.Request, s *access
 	var body strings.Builder
 	var longest time.Duration
 	count := 0
+	query := ""
+	if token := r.URL.Query().Get("access_token"); token != "" {
+		query = "?" + url.Values{"access_token": {token}}.Encode()
+	}
 	for i, seg := range segments {
-		file := "file/" + strconv.FormatInt(seg.Start.UnixMilli(), 10)
+		file := "file/" + strconv.FormatInt(seg.Start.UnixMilli(), 10) + query
 		at, header := seg.Start, false
 		for j := 0; j < len(seg.Parts); {
 			piece := seg.Parts[j]
@@ -775,12 +810,21 @@ func hide(data json.RawMessage) any {
 	if data == nil || json.Unmarshal(data, &v) != nil {
 		return nil
 	}
-	for _, secret := range []string{"password", "password_hash"} {
-		if _, ok := v[secret]; ok {
-			v[secret] = "(hidden)"
+	hideIn(v)
+	return v
+}
+
+func hideIn(v map[string]any) {
+	for key, value := range v {
+		switch key {
+		case "password", "password_hash", "tunnel_token":
+			v[key] = "(hidden)"
+		default:
+			if inner, ok := value.(map[string]any); ok {
+				hideIn(inner)
+			}
 		}
 	}
-	return v
 }
 
 func (a *Server) listChanges(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
@@ -837,5 +881,14 @@ func (a *Server) undoChange(w http.ResponseWriter, r *http.Request, s *access.Se
 		}
 	}
 	a.applied(c.Kind, c.Target, camera)
+	if c.Kind == store.Settings {
+		settings, err := a.Settings(r.Context())
+		if err != nil {
+			return err
+		}
+		if err := a.ApplySettings(settings); err != nil {
+			return err
+		}
+	}
 	return none(w)
 }

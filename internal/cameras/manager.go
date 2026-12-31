@@ -37,14 +37,24 @@ type Manager struct {
 	running map[string]*camera
 	disk    error // why recordings cannot be written, or nil
 	ctx     context.Context
+
+	hlsMutex sync.Mutex
+	hls      map[string]*hlsStream
+	once     sync.Once
+	slots    chan struct{} // how many pictures are made at once
 }
 
 type camera struct {
 	settings model.Camera
+	ctx      context.Context
 	cancel   context.CancelFunc
 	done     chan struct{}
+	main     *hub
+	sub      *hub
 	mutex    sync.Mutex
 	status   model.Status
+	subRuns  bool
+	subUsed  time.Time
 }
 
 // Start repairs what a power cut left, then connects all cameras. They run until ctx ends.
@@ -83,14 +93,13 @@ func (m *Manager) Apply(settings model.Camera) {
 	old := m.running[settings.ID]
 	if old != nil {
 		if sameConnection(old.settings, settings) {
-			old.settings = settings
-			return
+			return // settings of a running camera never change, so that nobody needs a lock to read them
 		}
 		old.cancel()
 		<-old.done
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	c := &camera{settings: settings, cancel: cancel, done: make(chan struct{})}
+	c := &camera{settings: settings, ctx: ctx, cancel: cancel, done: make(chan struct{}), main: newHub(), sub: newHub()}
 	c.status = model.Status{State: "connecting", Since: time.Now().UTC()}
 	m.running[settings.ID] = c
 	if !settings.Enabled {
@@ -103,7 +112,8 @@ func (m *Manager) Apply(settings model.Camera) {
 
 func sameConnection(a, b model.Camera) bool {
 	return a.Enabled == b.Enabled && a.Username == b.Username && a.Password == b.Password && a.Main == b.Main &&
-		a.Audio == b.Audio && (a.Record.Mode == "off") == (b.Record.Mode == "off")
+		a.Audio == b.Audio && (a.Record.Mode == "off") == (b.Record.Mode == "off") &&
+		(a.Sub == nil) == (b.Sub == nil) && (a.Sub == nil || *a.Sub == *b.Sub)
 }
 
 // Remove stops a camera.
@@ -155,6 +165,7 @@ func (m *Manager) run(ctx context.Context, c *camera, settings model.Camera) {
 		var writer sync.WaitGroup
 		writer.Go(sink.write)
 		err := src.Run(ctx, sink)
+		c.main.stop()
 		close(sink.frames)
 		writer.Wait()
 		if ctx.Err() != nil {
@@ -199,15 +210,20 @@ type sink struct {
 
 func (s *sink) Start(tracks []*media.Track) {
 	if !s.audio {
-		video := tracks[:0:0]
-		for _, t := range tracks {
-			if t.Video {
-				video = append(video, t)
-			}
-		}
-		tracks = video
+		tracks = onlyVideo(tracks)
 	}
 	s.frames <- tracks
+	s.c.main.Start(tracks)
+}
+
+func onlyVideo(tracks []*media.Track) []*media.Track {
+	video := tracks[:0:0]
+	for _, t := range tracks {
+		if t.Video {
+			video = append(video, t)
+		}
+	}
+	return video
 }
 
 func (s *sink) Frame(f *media.Frame) {
@@ -216,6 +232,7 @@ func (s *sink) Frame(f *media.Frame) {
 	} else if !s.audio {
 		return
 	}
+	s.c.main.Frame(f)
 	if !s.record {
 		return
 	}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -57,6 +58,25 @@ func (s *Store) TokenByHash(ctx context.Context, hash []byte, now time.Time) (To
 		_, err = s.db.ExecContext(ctx, "update tokens set used_at = ? where id = ?", now.UnixMilli(), t.ID)
 	}
 	return t, err
+}
+
+func (s *Store) TokenByID(ctx context.Context, id string) (Token, error) {
+	t, err := scanToken(s.db.QueryRowContext(ctx, "select "+tokenColumns+" from tokens where id = ?", id).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, ErrNotFound
+	}
+	return t, err
+}
+
+// Secret is a random key of this box. The first call makes it. It is never in an answer or in the history.
+func (s *Store) Secret(ctx context.Context, name string) ([]byte, error) {
+	value := make([]byte, 32)
+	rand.Read(value)
+	if _, err := s.db.ExecContext(ctx, "insert or ignore into secrets (name, value) values (?, ?)", name, value); err != nil {
+		return nil, err
+	}
+	err := s.db.QueryRowContext(ctx, "select value from secrets where name = ?", name).Scan(&value)
+	return value, err
 }
 
 func (s *Store) Tokens(ctx context.Context) ([]Token, error) {

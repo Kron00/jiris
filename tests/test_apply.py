@@ -1,0 +1,70 @@
+"""jiris-apply in a folder of its own, with a stand-in for systemctl."""
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).parent.parent / "stick/root/usr/local/sbin/jiris-apply"
+TOKEN = "eyJ" + "a" * 60
+
+
+class Apply(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.data = self.root / "srv/jiris/data"
+        self.data.mkdir(parents=True)
+        (self.root / "etc").mkdir()
+        zones = self.root / "usr/share/zoneinfo/America"
+        zones.mkdir(parents=True)
+        (zones / "Chicago").write_text("x")
+        self.log = self.root / "log"
+        self.hook = self.root / "hook"
+        self.hook.write_text(f'#!/bin/sh\necho "$@" >>{self.log}\n')
+        self.hook.chmod(0o755)
+
+    def apply(self, wanted):
+        self.log.write_text("")
+        if wanted is not None:
+            (self.data / "system.json").write_text(json.dumps(wanted))
+        subprocess.run([SCRIPT], check=True, env={**os.environ, "JIRIS_ROOT": str(self.root), "JIRIS_RUN": str(self.hook)})
+        return self.log.read_text().splitlines()
+
+    def test_tunnel_on_change_and_off(self):
+        token = self.root / "etc/jiris/tunnel-token"
+        on = {"tunnel": {"enabled": True, "token": TOKEN}}
+        self.assertEqual(self.apply(on), ["systemctl enable jiris-tunnel.service", "systemctl restart jiris-tunnel.service"])
+        self.assertEqual((token.read_text(), token.stat().st_mode & 0o777), (TOKEN, 0o600))
+        self.assertEqual(self.apply(on), [])
+        self.assertEqual(self.apply({"tunnel": {"enabled": False, "token": TOKEN}}), ["systemctl disable --now jiris-tunnel.service"])
+        self.assertFalse(token.exists())
+        self.assertEqual(self.apply({"tunnel": {"enabled": False, "token": ""}}), [])
+
+    def test_strange_input_does_nothing(self):
+        for wanted in [{"tunnel": {"enabled": True, "token": "x\n--config=/etc/shadow" + "a" * 50}}, {"tunnel": {"enabled": "yes", "token": TOKEN}},
+                       {"tunnel": 5, "timezone": 7}, {"timezone": "../../etc/passwd"}, {"timezone": "Mars/Base"}, []]:
+            self.assertEqual(self.apply(wanted), [], wanted)
+
+    def test_timezone(self):
+        self.assertEqual(self.apply({"timezone": "America/Chicago"}), ["timedatectl set-timezone America/Chicago"])
+
+    def test_a_link_to_another_file_is_not_read(self):
+        secret = self.root / "secret"
+        secret.write_text(json.dumps({"timezone": "America/Chicago"}))
+        (self.data / "system.json").symlink_to(secret)
+        self.assertEqual(self.apply(None), [])
+
+    def test_update_request(self):
+        request = self.data / "update-request"
+        for text, starts in [("now", True), ("rollback\n", True), ("now; reboot", False)]:
+            request.write_text(text)
+            log = self.apply(None)
+            self.assertEqual(len(log), int(starts), text)
+            self.assertFalse(request.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
