@@ -40,6 +40,8 @@ struct JIrisApp: App {
                     SignInView()
                 } else if store.session?.needsPassword == true {
                     PasswordView(first: true)
+                } else if !store.cameras.isEmpty && !store.wallPresented {
+                    LaunchWall()
                 } else if (store.user != nil || !store.cameras.isEmpty) && !store.showingLaunchStill {
                     Home()
                 } else if store.offline {
@@ -52,12 +54,12 @@ struct JIrisApp: App {
             .tint(Iris.accent)
             .onChange(of: store.bootstrapping, initial: true) { _, loading in
                 guard !loading else { return }
-                if !store.wallPresented { FirstFrame.afterCommit { store.markWallPresented() } }
+                if !store.wallPresented { AfterDisplay { store.markWallPresented() }.start() }
                 if store.showingLaunchStill { AfterDisplay { store.showingLaunchStill = false }.start() }
             }
             .onChange(of: phase) { _, next in
                 if next == .background {
-                    EarlyStreamHub.shared.cancelAll()
+                    PrewarmedStreamHub.shared.cancelAll()
                     store.streams.suspendAll(except: store.pipStreamKey)
                 } else if next == .active {
                     store.streams.reconnectAll()
@@ -98,24 +100,6 @@ struct JIrisApp: App {
         let network: Int
     }
 }
-// Runs right after the initial CoreAnimation commit (one display-link tick)
-// so live video handoff and background sync never contend with Frame 1.
-@MainActor final class FirstFrame: NSObject {
-    private var action: (() -> Void)?
-    private init(_ action: @escaping () -> Void) { self.action = action }
-    static func afterCommit(_ action: @escaping () -> Void) {
-        let waiter = FirstFrame(action)
-        let link = CADisplayLink(target: waiter, selector: #selector(tick))
-        link.add(to: .main, forMode: .common)
-    }
-    @objc private func tick(_ link: CADisplayLink) {
-        link.invalidate()
-        let run = action
-        action = nil
-        run?()
-    }
-}
-
 // Keep a fast local response from replacing the still with the full grid
 // during the initial scene transaction. Requests can run concurrently.
 @MainActor final class AfterDisplay: NSObject {

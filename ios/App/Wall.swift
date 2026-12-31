@@ -21,6 +21,101 @@ enum WallSize: Int {
     case grid = 2
 }
 
+/// Featherweight Frame 1 wall: draws every visible camera's pre-decoded still at
+/// full strength in exact `Wall` positions with zero TabView, NavigationStack,
+/// ScrollView, or decoder setup on the main thread before Frame 1 commits.
+struct LaunchWall: View {
+    @Environment(Store.self) var store
+    @Environment(\.dynamicTypeSize) var type
+    @AppStorage("wall.size") private var size = WallSize.large
+    @AppStorage("wall.order") private var order = Data()
+
+    private var visible: [Camera] {
+        let all: [Camera]
+        if !order.isEmpty, let ids = try? JSONDecoder().decode([String].self, from: order), !ids.isEmpty {
+            let byID = Dictionary(uniqueKeysWithValues: store.cameras.map { ($0.id, $0) })
+            let idSet = Set(ids)
+            all = ids.compactMap { byID[$0] } + store.cameras.filter { !idSet.contains($0.id) }
+        } else {
+            all = store.cameras
+        }
+        let limit = (type.isAccessibilitySize || size == .large) ? 4 : size == .featured ? 5 : 6
+        return Array(all.prefix(limit))
+    }
+
+    var body: some View {
+        let list = visible
+        let token = store.session?.token
+        let singleColumn = type.isAccessibilitySize || size == .large
+        VStack(spacing: 0) {
+            HStack {
+                Text(L.live).font(.title.bold()).tracking(-0.8)
+                    .lineLimit(1).minimumScaleFactor(0.68)
+                    .foregroundStyle(.white)
+                Spacer()
+            }
+            .frame(height: 44)
+            .padding(.horizontal, Iris.inset)
+
+            Color.clear
+                .overlay(alignment: .top) {
+                    VStack(spacing: 10) {
+                        if singleColumn {
+                            ForEach(list) { camera in tile(camera, token: token) }
+                        } else if size == .featured {
+                            if let first = list.first { tile(first, token: token) }
+                            pairRows(Array(list.dropFirst()), token: token)
+                        } else {
+                            pairRows(list, token: token)
+                        }
+                    }
+                    .padding(.horizontal, Iris.inset)
+                    .padding(.top, 8)
+                }
+                .clipped()
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Iris.canvas.ignoresSafeArea())
+        .onAppear {
+            #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
+                Diagnostics.mark("layout")
+                if list.contains(where: { Frames.preloaded(token, id: $0.id) != nil }) {
+                    Diagnostics.cachedPicture()
+                }
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private func pairRows(_ items: [Camera], token: String?) -> some View {
+        ForEach(Array(stride(from: 0, to: items.count, by: 2)), id: \.self) { index in
+            HStack(spacing: 10) {
+                tile(items[index], token: token)
+                if index + 1 < items.count {
+                    tile(items[index + 1], token: token)
+                } else {
+                    Color.clear.aspectRatio(16 / 9, contentMode: .fit)
+                }
+            }
+        }
+    }
+
+    private func tile(_ camera: Camera, token: String?) -> some View {
+        Color(white: 0.085)
+            .overlay {
+                if let preview = Frames.preloaded(token, id: camera.id) {
+                    Image(uiImage: preview).resizable().scaledToFit().clipped()
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                MediaCaption(name: camera.title, live: false)
+            }
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .clipShape(.rect(cornerRadius: Iris.radius))
+    }
+}
+
 struct Wall: View {
     @Environment(Store.self) var store
     @Environment(\.dynamicTypeSize) var type
@@ -73,7 +168,7 @@ struct Wall: View {
             }
             #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
                 .onAppear {
-                    Diagnostics.mark("layout")
+                    Diagnostics.mark("wall ready")
                     Diagnostics.sample()
                 }
             #endif

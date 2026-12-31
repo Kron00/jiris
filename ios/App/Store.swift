@@ -107,9 +107,13 @@ final class LaunchBootstrap: @unchecked Sendable {
         if !savedCameras.isEmpty {
             let (ordered, items) = Self.initialVisibleItems(cameras: savedCameras)
             let visibleCameras = Array(ordered.prefix(items.count))
-            // Open raw HTTP live requests immediately in parallel with UIKit boot,
-            // without touching AVFoundation or the main actor before frame 1 draws.
-            EarlyStreamHub.shared.prewarm(api: origin, cameras: visibleCameras)
+            // Decode all visible stills first so LaunchSnapshot is ready with zero contention.
+            Frames.preloadParallel(session.token, items: items)
+            publish(LaunchSnapshot(session: session, cameras: savedCameras, user: savedUser, firstStill: nil))
+            // Immediately connect and pre-decode live sub streams off the main thread while UIKit finishes boot.
+            DispatchQueue.global(qos: .userInitiated).async {
+                PrewarmedStreamHub.shared.prewarm(api: origin, cameras: visibleCameras)
+            }
             if session.server.scheme == "https", session.fingerprint == nil, let local = session.local {
                 Task.detached(priority: .userInitiated) {
                     if let home = await local.direct(for: origin) {
@@ -117,8 +121,6 @@ final class LaunchBootstrap: @unchecked Sendable {
                     }
                 }
             }
-            Frames.preloadParallel(session.token, items: items)
-            publish(LaunchSnapshot(session: session, cameras: savedCameras, user: savedUser, firstStill: nil))
         } else {
             let firstStill = Frames.preloadFirstSync(session.token)
             publish(LaunchSnapshot(session: session, cameras: [], user: savedUser, firstStill: firstStill))
@@ -177,6 +179,7 @@ final class LaunchBootstrap: @unchecked Sendable {
     }
     func markWallPresented() {
         guard !wallPresented else { return }
+        if session != nil { streams.adoptPrewarmed(api: api) }
         wallPresented = true
     }
     func adoptDirect(_ home: API, for saved: Session) {
@@ -245,7 +248,7 @@ final class LaunchBootstrap: @unchecked Sendable {
     private func setDirect(_ next: API?) {
         guard direct != next else { return }
         direct = next
-        if next != nil { EarlyStreamHub.shared.cancelAll() }
+        if next != nil { PrewarmedStreamHub.shared.cancelAll() }
         streams.switchAPI(api)
     }
     var api: API {
@@ -324,7 +327,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         session = saved
     }
     func clear() {
-        EarlyStreamHub.shared.cancelAll()
+        PrewarmedStreamHub.shared.cancelAll()
         streams.stopAll()
         pipStreamKey = nil
         UIApplication.shared.unregisterForRemoteNotifications()

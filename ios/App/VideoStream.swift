@@ -725,7 +725,7 @@ private struct ParsedVideoFrame: Sendable {
     let isJump: Bool
 }
 
-private final class StreamWorker: @unchecked Sendable {
+fileprivate final class StreamWorker: @unchecked Sendable {
     enum Mode: Sendable {
         case live(api: API, camera: String, main: Bool, audio: Bool)
         case recording(api: API, camera: String, from: Date, speed: Double, audio: Bool)
@@ -742,7 +742,6 @@ private final class StreamWorker: @unchecked Sendable {
         let api: API
         let audioRequested: Bool
         var task: URLSessionDataTask?
-        var earlyStream: EarlyStream?
         var statusCode: Int?
         var errorBody = Data()
         var parser = StreamParser()
@@ -770,8 +769,6 @@ private final class StreamWorker: @unchecked Sendable {
             burstTimer = nil
             task?.cancel()
             task = nil
-            earlyStream?.cancel()
-            earlyStream = nil
         }
     }
 
@@ -1115,60 +1112,6 @@ private final class StreamWorker: @unchecked Sendable {
             } else if case .recording = mode {
                 startRecordingTimeObserver(gen: gen)
             }
-        }
-
-        if !staged, case .live(let a, let camera, let main, let audio) = mode, !main, !audio,
-            let early = EarlyStreamHub.shared.claim(key: StreamKey(camera: camera, main: false), api: a)
-        {
-            let consumer = EarlyStream.Consumer(
-                onResponse: { [weak self, weak attempt] code in
-                    guard let self, let attempt else { return }
-                    self.queue.async { [weak self, weak attempt] in
-                        guard let self, let attempt, self.generation == gen else { return }
-                        attempt.statusCode = code
-                    }
-                },
-                onData: { [weak self, weak attempt] data in
-                    guard let self, let attempt else { return }
-                    self.queue.async { [weak self, weak attempt] in
-                        guard let self, let attempt, self.generation == gen else { return }
-                        guard attempt === self.active || attempt === self.standby else { return }
-                        self.handleData(data, for: attempt)
-                    }
-                },
-                onComplete: { [weak self, weak attempt] error in
-                    guard let self, let attempt else { return }
-                    self.queue.async { [weak self, weak attempt] in
-                        guard let self, let attempt, self.generation == gen else { return }
-                        guard attempt === self.active || attempt === self.standby else { return }
-                        self.handleComplete(error, for: attempt)
-                    }
-                }
-            )
-            if let snapshot = early.attach(consumer) {
-                attempt.earlyStream = early
-                if let code = snapshot.statusCode {
-                    attempt.statusCode = code
-                }
-                for chunk in snapshot.chunks {
-                    handleData(chunk, for: attempt)
-                    if attempt !== active { break }
-                }
-                if attempt === active, !attempt.burst.finishedBurst,
-                    let lastWall = snapshot.lastChunkWall,
-                    CACurrentMediaTime() - lastWall >= attempt.burst.idleWindow,
-                    let action = attempt.burst.flushNow()
-                {
-                    attempt.burstTimer?.cancel()
-                    attempt.burstTimer = nil
-                    applyLiveBurstAction(action, for: attempt, main: false, now: CACurrentMediaTime())
-                }
-                if snapshot.completed && attempt === active {
-                    handleComplete(snapshot.error, for: attempt)
-                }
-                return
-            }
-            early.cancel()
         }
 
         let task = api.streamTask(
@@ -1785,11 +1728,7 @@ private final class StreamWorker: @unchecked Sendable {
                 onState: { [weak self] nextState, nextHasPicture, nextStalled, nextCapacity in
                     Task { @MainActor [weak self] in
                         guard let self else { return }
-                        if self.state != nextState { self.state = nextState }
-                        if self.hasPicture != nextHasPicture { self.hasPicture = nextHasPicture }
-                        if self.stalled != nextStalled { self.stalled = nextStalled }
-                        if self.capacityLimited != nextCapacity { self.capacityLimited = nextCapacity }
-                        self.pipProxy?.setIsPlaying(nextState == .playing)
+                        self.applyWorkerState(nextState, nextHasPicture, nextStalled, nextCapacity)
                     }
                 },
                 onTime: { [weak self] date in
@@ -1802,6 +1741,41 @@ private final class StreamWorker: @unchecked Sendable {
     }
 
     deinit { worker?.retire() }
+
+    /// Adopts a live sub stream that was already connected and decoded off the main thread during launch.
+    fileprivate init(adopting prewarmed: PrewarmedStream) {
+        self.layer = prewarmed.layer
+        self.worker = prewarmed.worker
+        self.activeLiveKey = (prewarmed.key.camera, prewarmed.key.main)
+        let snapshot = prewarmed.bind(
+            onState: { [weak self] nextState, nextHasPicture, nextStalled, nextCapacity in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.applyWorkerState(nextState, nextHasPicture, nextStalled, nextCapacity)
+                }
+            },
+            onTime: { [weak self] date in
+                Task { @MainActor [weak self] in
+                    self?.time = date
+                }
+            }
+        )
+        self.state = snapshot.state
+        self.hasPicture = snapshot.hasPicture
+        self.stalled = snapshot.stalled
+        self.capacityLimited = snapshot.capacityLimited
+        self.time = snapshot.time
+    }
+
+    private func applyWorkerState(
+        _ nextState: State, _ nextHasPicture: Bool, _ nextStalled: Bool, _ nextCapacity: Bool
+    ) {
+        if state != nextState { state = nextState }
+        if hasPicture != nextHasPicture { hasPicture = nextHasPicture }
+        if stalled != nextStalled { stalled = nextStalled }
+        if capacityLimited != nextCapacity { capacityLimited = nextCapacity }
+        pipProxy?.setIsPlaying(nextState == .playing)
+    }
 
     /// Live. main: the large picture, else the small one.
     func live(_ api: API, camera: String, main: Bool) {
@@ -1951,201 +1925,159 @@ struct VideoSurface: UIViewRepresentable {
     }
 }
 
-// MARK: - Launch HTTP Prewarm (Off-Main-Thread Raw Stream Buffer)
+// MARK: - Off-Main-Thread Launch Stream Prewarm
 
-/// Raw HTTP live-stream prewarm started off the main thread during launch.
-/// Buffers incoming bytes in RAM without touching AVFoundation or the main actor
-/// until a `StreamWorker` adopts the exact same HTTP request.
-final class EarlyStream: @unchecked Sendable {
-    struct Consumer: Sendable {
-        let onResponse: @Sendable (Int) -> Void
-        let onData: @Sendable (Data) -> Void
-        let onComplete: @Sendable ((any Error)?) -> Void
-    }
-
+/// Connects and decodes a live sub stream entirely off the main thread during app launch
+/// so its AVSampleBufferDisplayLayer already holds a decoded live frame before Wall mounts.
+final class PrewarmedStream: @unchecked Sendable {
     struct Snapshot: Sendable {
-        let statusCode: Int?
-        let chunks: [Data]
-        let lastChunkWall: Double?
-        let completed: Bool
-        let error: (any Error)?
+        var state: VideoStream.State = .connecting
+        var hasPicture = false
+        var stalled = false
+        var capacityLimited = false
+        var time: Date?
     }
 
-    private struct State {
-        var task: URLSessionDataTask?
-        var statusCode: Int?
-        var chunks: [Data] = []
-        var bufferedBytes = 0
-        var lastChunkWall: Double?
-        var completed = false
-        var error: (any Error)?
-        var consumer: Consumer?
-        var cancelled = false
+    private struct Sink {
+        var snapshot = Snapshot()
+        var onState: (@Sendable (VideoStream.State, Bool, Bool, Bool) -> Void)?
+        var onTime: (@Sendable (Date) -> Void)?
     }
 
     let api: API
     let key: StreamKey
-    private let state = Mutex(State())
-    private let maxBufferBytes = 1024 * 1024
+    let layer: AVSampleBufferDisplayLayer
+    fileprivate let worker: StreamWorker
+    private let sink = Mutex(Sink())
 
-    init?(api: API, camera: String) {
-        let query = [URLQueryItem(name: "stream", value: "sub")]
-        guard let request = try? api.request(api.url("cameras/\(camera)/live/stream", query)) else { return nil }
+    init(api: API, camera: String) {
         self.api = api
         self.key = StreamKey(camera: camera, main: false)
-        let dataTask = api.streamTask(
-            request,
-            onResponse: { [weak self] response in
-                guard let self else { return .cancel }
-                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                let forward: (@Sendable (Int) -> Void)? = self.state.withLock { s in
-                    guard !s.cancelled else { return nil }
-                    s.statusCode = code
-                    return s.consumer?.onResponse
-                }
-                forward?(code)
-                return code == 200 ? .allow : .cancel
-            },
-            onData: { [weak self] chunk in
-                guard let self else { return }
-                let now = CACurrentMediaTime()
-                let (forward, taskToCancel): ((@Sendable (Data) -> Void)?, URLSessionDataTask?) = self.state.withLock { s in
-                    guard !s.cancelled else { return (nil, nil) }
-                    if let consumer = s.consumer {
-                        return (consumer.onData, nil)
-                    }
-                    if s.bufferedBytes + chunk.count > self.maxBufferBytes {
-                        s.cancelled = true
-                        s.chunks.removeAll(keepingCapacity: false)
-                        s.bufferedBytes = 0
-                        let t = s.task
-                        s.task = nil
-                        return (nil, t)
-                    }
-                    s.chunks.append(chunk)
-                    s.bufferedBytes += chunk.count
-                    s.lastChunkWall = now
-                    return (nil, nil)
-                }
-                if let taskToCancel {
-                    taskToCancel.cancel()
-                } else {
-                    forward?(chunk)
-                }
-            },
-            onComplete: { [weak self] error in
-                guard let self else { return }
-                let forward: (@Sendable ((any Error)?) -> Void)? = self.state.withLock { s in
-                    s.completed = true
-                    s.error = error
-                    return s.consumer?.onComplete
-                }
-                forward?(error)
-            }
-        )
-        let shouldResume = state.withLock { s -> Bool in
-            guard !s.cancelled else { return false }
-            s.task = dataTask
-            return true
-        }
-        if shouldResume {
-            dataTask.resume()
-        } else {
-            dataTask.cancel()
-        }
-    }
+        let displayLayer = AVSampleBufferDisplayLayer()
+        displayLayer.videoGravity = .resizeAspect
+        displayLayer.isOpaque = false
+        displayLayer.backgroundColor = nil
+        self.layer = displayLayer
 
-    /// Atomically installs a consumer and drains all buffered chunks. Returns nil if unusable.
-    func attach(_ consumer: Consumer) -> Snapshot? {
-        state.withLock { s in
-            guard !s.cancelled, s.consumer == nil else { return nil }
-            if let code = s.statusCode, code != 200 { return nil }
-            if s.completed && s.chunks.isEmpty { return nil }
-            s.consumer = consumer
-            let snap = Snapshot(
-                statusCode: s.statusCode,
-                chunks: s.chunks,
-                lastChunkWall: s.lastChunkWall,
-                completed: s.completed,
-                error: s.error
+        let sinkRef = sink
+        self.worker = StreamWorker(
+            videoRenderer: displayLayer.sampleBufferRenderer,
+            callbacks: StreamWorker.Callbacks(
+                onState: { nextState, nextHasPicture, nextStalled, nextCapacity in
+                    let forward: (@Sendable (VideoStream.State, Bool, Bool, Bool) -> Void)? = sinkRef.withLock { s in
+                        s.snapshot.state = nextState
+                        s.snapshot.hasPicture = nextHasPicture
+                        s.snapshot.stalled = nextStalled
+                        s.snapshot.capacityLimited = nextCapacity
+                        return s.onState
+                    }
+                    forward?(nextState, nextHasPicture, nextStalled, nextCapacity)
+                },
+                onTime: { date in
+                    let forward: (@Sendable (Date) -> Void)? = sinkRef.withLock { s in
+                        s.snapshot.time = date
+                        return s.onTime
+                    }
+                    forward?(date)
+                }
             )
-            s.chunks.removeAll(keepingCapacity: false)
-            s.bufferedBytes = 0
-            return snap
+        )
+        self.worker.start(.live(api: api, camera: camera, main: false, audio: false), muted: true)
+    }
+
+    func bind(
+        onState: @escaping @Sendable (VideoStream.State, Bool, Bool, Bool) -> Void,
+        onTime: @escaping @Sendable (Date) -> Void
+    ) -> Snapshot {
+        sink.withLock { s in
+            s.onState = onState
+            s.onTime = onTime
+            return s.snapshot
         }
     }
 
-    func cancel() {
-        let taskToCancel: URLSessionDataTask? = state.withLock { s in
-            if s.cancelled { return nil }
-            s.cancelled = true
-            s.consumer = nil
-            s.chunks.removeAll(keepingCapacity: false)
-            s.bufferedBytes = 0
-            let t = s.task
-            s.task = nil
-            return t
+    func stop() {
+        sink.withLock { s in
+            s.onState = nil
+            s.onTime = nil
         }
-        taskToCancel?.cancel()
+        worker.stop()
     }
 }
 
-final class EarlyStreamHub: @unchecked Sendable {
-    static let shared = EarlyStreamHub()
-    private let streams = Mutex<[StreamKey: EarlyStream]>([:])
+final class PrewarmedStreamHub: @unchecked Sendable {
+    static let shared = PrewarmedStreamHub()
+    private let streams = Mutex<[StreamKey: PrewarmedStream]>([:])
 
     func prewarm(api: API, cameras: [Camera]) {
-        var created: [(StreamKey, EarlyStream)] = []
+        var created: [(StreamKey, PrewarmedStream)] = []
         for camera in cameras where camera.status.state == "online" {
             let key = StreamKey(camera: camera.id, main: false)
             let exists = streams.withLock { $0[key] != nil }
-            if !exists, let early = EarlyStream(api: api, camera: camera.id) {
-                created.append((key, early))
+            if !exists {
+                created.append((key, PrewarmedStream(api: api, camera: camera.id)))
             }
         }
         guard !created.isEmpty else { return }
         streams.withLock { map in
-            for (key, early) in created {
-                map[key]?.cancel()
-                map[key] = early
+            for (key, item) in created {
+                map[key]?.stop()
+                map[key] = item
             }
         }
         let batch = created
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(5)) { [weak self] in
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(6)) { [weak self] in
             guard let self else { return }
-            let stale: [EarlyStream] = self.streams.withLock { map in
-                var expired: [EarlyStream] = []
-                for (key, early) in batch where map[key] === early {
+            let stale: [PrewarmedStream] = self.streams.withLock { map in
+                var expired: [PrewarmedStream] = []
+                for (key, item) in batch where map[key] === item {
                     map.removeValue(forKey: key)
-                    expired.append(early)
+                    expired.append(item)
                 }
                 return expired
             }
-            for early in stale { early.cancel() }
+            for item in stale { item.stop() }
         }
     }
 
-    func claim(key: StreamKey, api: API) -> EarlyStream? {
-        let found: EarlyStream? = streams.withLock { map in
+    func claim(key: StreamKey, api: API) -> PrewarmedStream? {
+        let found: PrewarmedStream? = streams.withLock { map in
             guard let entry = map[key] else { return nil }
             map.removeValue(forKey: key)
             return entry
         }
         guard let found else { return nil }
         if found.api != api {
-            found.cancel()
+            found.stop()
             return nil
         }
         return found
     }
 
-    func cancelAll() {
-        let all: [EarlyStream] = streams.withLock { map in
+    func claimAll(api: API) -> [PrewarmedStream] {
+        let all: [PrewarmedStream] = streams.withLock { map in
             let values = Array(map.values)
             map.removeAll()
             return values
         }
-        for early in all { early.cancel() }
+        var matched: [PrewarmedStream] = []
+        for item in all {
+            if item.api == api {
+                matched.append(item)
+            } else {
+                item.stop()
+            }
+        }
+        return matched
+    }
+
+    func cancelAll() {
+        let all: [PrewarmedStream] = streams.withLock { map in
+            let values = Array(map.values)
+            map.removeAll()
+            return values
+        }
+        for item in all { item.stop() }
     }
 }
 
@@ -2200,6 +2132,13 @@ struct StreamKey: Hashable, Sendable {
             }
             return entry.stream
         }
+        if !main, let prewarmed = PrewarmedStreamHub.shared.claim(key: key, api: api) {
+            let stream = VideoStream(adopting: prewarmed)
+            let entry = Entry(stream: stream, api: api)
+            entry.leases.insert(lease)
+            entries[key] = entry
+            return stream
+        }
         let stream = VideoStream()
         if main { stream.muted = muted }
         let entry = Entry(stream: stream, api: api)
@@ -2207,6 +2146,25 @@ struct StreamKey: Hashable, Sendable {
         entries[key] = entry
         stream.live(api, camera: camera, main: main)
         return stream
+    }
+
+    /// Promotes any background-prewarmed launch streams into the pool right before Wall mounts
+    /// so tiles inherit already-decoded live layers synchronously on their very first frame.
+    func adoptPrewarmed(api: API, grace: Duration = .seconds(3)) {
+        for prewarmed in PrewarmedStreamHub.shared.claimAll(api: api) {
+            let key = prewarmed.key
+            guard entries[key] == nil else {
+                prewarmed.stop()
+                continue
+            }
+            let stream = VideoStream(adopting: prewarmed)
+            let entry = Entry(stream: stream, api: api)
+            let temp = UUID()
+            entry.prewarmLease = temp
+            entry.leases.insert(temp)
+            entries[key] = entry
+            release(camera: key.camera, main: key.main, lease: temp, grace: grace)
+        }
     }
 
     /// Starts the main stream immediately on tap before fullScreenCover finishes mounting.
