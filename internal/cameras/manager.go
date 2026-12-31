@@ -469,12 +469,8 @@ func (m *Manager) repair(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		parts := strings.Split(name, string(filepath.Separator)) // camera, day, hour, minute
-		if len(parts) != 4 {
-			return nil
-		}
-		start, err := time.Parse("2006-01-02 15 04-05.000.mp4", parts[1]+" "+parts[2]+" "+parts[3])
-		if err != nil {
+		cameraID, start, ok := record.ReadName(name)
+		if !ok {
 			return nil
 		}
 		known, archived, err := m.Store.HasSegment(ctx, name)
@@ -490,7 +486,7 @@ func (m *Manager) repair(ctx context.Context) error {
 			return os.Remove(path)
 		}
 		slog.Info("repaired a recording", "path", name)
-		return m.Store.AddSegment(ctx, parts[0], seg)
+		return m.Store.AddSegment(ctx, cameraID, seg)
 	})
 }
 

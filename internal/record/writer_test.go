@@ -306,6 +306,21 @@ func TestSavesOpenFiles(t *testing.T) {
 	}
 }
 
+func TestNames(t *testing.T) {
+	t.Parallel()
+	for start := time.Date(2026, 3, 9, 23, 0, 7, 596e6, time.UTC); start.Hour() != 1; start = start.Add(61 * time.Second) {
+		name := Name("door", start)
+		if id, at, ok := ReadName(name); !ok || id != "door" || !at.Equal(start) {
+			t.Fatalf("%s is %s %v and not %v", name, id, at, start)
+		}
+	}
+	for _, name := range []string{"", "a.mp4", ".health-1", "door/2026-03-09/23/00-07.596.mp4.part", "door/2026-03-09/23/x.mp4", "/2026-03-09/23/00-07.596.mp4"} {
+		if _, _, ok := ReadName(name); ok {
+			t.Errorf("%q is no recording", name)
+		}
+	}
+}
+
 func TestSaysThatTheDiskIsBroken(t *testing.T) {
 	t.Parallel()
 	broken := errors.New("input/output error")
