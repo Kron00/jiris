@@ -37,10 +37,14 @@
 #   JIRIS_ADDRESS                 the public name for phones that are not at home, such as
 #                                 jiris.example.com, and the token of its Cloudflare tunnel.
 #   JIRIS_TUNNEL_TOKEN_FILE       With both, access from outside is on from the start.
+#   JIRIS_SETUP                   a JSON file with more: the settings of the API (updateSettings), and
+#                                 cameras, profiles, alert_rules and detection, each as the API takes
+#                                 them. It has passwords, so only you may be able to read it. The
+#                                 settings above win over it. internal/api/first.go reads it on the PC
 #
 # Output: stick/.cache/jiris-<version>-<commit>.iso, and next to it a file with the pairing link,
 # which makes the first phone the owner. The ISO holds that code, the Wi-Fi password, the Tailscale
-# key, the tunnel token, the console password hash, and the SSH host key, so keep the stick
+# key, the tunnel token, the passwords of the cameras, the console password hash, and the SSH host key, so keep the stick
 # private. .cache/ stays out of git.
 # EXTRA_CMDLINE adds kernel flags, for example console=ttyS0 for a VM test.
 # Needs Git, Go, zstd, xorriso, curl, ssh-keygen, and python3. Works on macOS and Linux.
@@ -63,7 +67,7 @@ version=$(field_of version) release_stage=$(field_of stage)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $release_stage =~ ^[a-z]*$ ]] || fail "no version in $root/VERSION"
 prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z $prefix ]] && commit=$(git -C "$root" rev-parse HEAD) ||
   fail "cannot tell which commit $root is. Use a clone of https://github.com/Kron00/jiris" # copy: placeholder
-changes=$(git -C "$root" status --porcelain -- VERSION bin cmd detector go.mod go.sum internal stick)
+changes=$(git -C "$root" status --porcelain -- VERSION api bin cmd detector go.mod go.sum internal stick)
 modified=$([[ -z $changes ]] && echo false || echo true)
 name=jiris-$version${release_stage:+-$release_stage}-${commit:0:7}
 [[ $modified == false ]] || name+=-modified
@@ -133,7 +137,7 @@ allowed = {
     "JIRIS_HOSTNAME_PREFIX", "JIRIS_TIMEZONE", "JIRIS_PASSWORD_HASH", "JIRIS_APP",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
     "TS_TAGS", "JIRIS_HOME", "EXTRA_CMDLINE", "JIRIS_LAYER", "JIRIS_ADDRESS",
-    "JIRIS_TUNNEL_TOKEN_FILE", "BASE_ISO",
+    "JIRIS_TUNNEL_TOKEN_FILE", "JIRIS_SETUP", "BASE_ISO",
 }
 # Two ways to give the same setting: one in the environment also wins over the other in the file.
 pairs = [("SSH_KEYS_FILE", "GITHUB_USER"), ("JIRIS_HOSTNAME", "JIRIS_HOSTNAME_PREFIX"),
@@ -152,7 +156,7 @@ with open(sys.argv[1]) as f:
             sys.exit(f"build: expected a supported KEY=value on config line {line_no}")
         if key in os.environ or os.environ.get(other.get(key, "")):
             continue
-        if value and (key.endswith("_FILE") or key in ("JIRIS_HOME", "JIRIS_APP", "JIRIS_LAYER", "BASE_ISO")):
+        if value and (key.endswith("_FILE") or key in ("JIRIS_HOME", "JIRIS_APP", "JIRIS_LAYER", "JIRIS_SETUP", "BASE_ISO")):
             if value.startswith(("~/", "$HOME/", "${HOME}/")):
                 value = os.environ["HOME"] + "/" + value.split("/", 1)[1]
             if not os.path.isabs(value):
@@ -193,7 +197,26 @@ prefix=${JIRIS_HOSTNAME_PREFIX:-jiris}
 for n in "$prefix" "${JIRIS_HOSTNAME:-ok}"; do
   (LC_ALL=C; [[ $n =~ ^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$ ]]) || fail "'$n' is not a valid host name: use a-z, 0-9 and -"
 done
-zone=${JIRIS_TIMEZONE:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*zoneinfo/||p' || true)}
+# The file with more settings for the recorder. The time zone in it is for the PC too.
+setup_zone=
+if [[ -n ${JIRIS_SETUP:-} ]]; then
+  setup_zone=$(python3 - "$JIRIS_SETUP" <<'PY'
+import json, os, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as file:
+        if os.fstat(file.fileno()).st_mode & 0o077:
+            sys.exit(f"build: others can read {sys.argv[1]}. Run: chmod 600 {sys.argv[1]}") # copy: placeholder
+        setup = json.load(file)
+except (OSError, ValueError) as reason:
+    sys.exit(f"build: JIRIS_SETUP: {reason}")
+if not isinstance(setup, dict) or not isinstance(setup.get("remote", {}), dict):
+    sys.exit("build: JIRIS_SETUP must be a JSON object, as the API takes it") # copy: placeholder
+print(setup.get("timezone", ""))
+PY
+  )
+fi
+zone=${JIRIS_TIMEZONE:-$setup_zone}
+zone=${zone:-$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*zoneinfo/||p' || true)}
 zone=${zone:-UTC}
 (LC_ALL=C; [[ $zone =~ ^[A-Za-z0-9_+/-]+$ ]]) || fail "JIRIS_TIMEZONE '$zone' is not a time zone name"
 # Ubuntu's installer stops at a zone that it does not know. That includes old names, and a Mac
@@ -309,12 +332,16 @@ code = base64.b32encode(secrets.token_bytes(10)).decode()
 print("-".join(code[i:i + 4] for i in range(0, 16, 4)))' >"$stage/jiris/pairing-code"
   python3 -c 'import json, sys
 name, zone, address, token = sys.stdin.read().split("\n")
-settings = {"name": name.strip(), "timezone": zone, "remote": {"enabled": True, "address": address, "tunnel_token": token}}
-if not name: del settings["name"]
-if not address: del settings["remote"]
-print(json.dumps(settings, ensure_ascii=False))' \
+settings = json.load(open(sys.argv[1], encoding="utf-8")) if sys.argv[1] else {}
+settings["timezone"] = zone
+if name: settings["name"] = name.strip()
+if address: settings["remote"] = {**settings.get("remote", {}), "enabled": True, "address": address, "tunnel_token": token}
+print(json.dumps(settings, ensure_ascii=False))' "${JIRIS_SETUP:-}" \
     < <(printf '%s\n%s\n%s\n%s' "${JIRIS_NAME:-}" "$zone" "${JIRIS_ADDRESS:-}" "$tunnel_token") >"$stage/jiris/initial-settings.json"
 )
+# The recorder itself checks the file, now and not on the PC.
+[[ -z ${JIRIS_SETUP:-} ]] || (cd "$root" && go run ./stick/checksetup "$stage/jiris/initial-settings.json") ||
+  fail "JIRIS_SETUP is not right" # copy: placeholder
 
 if [[ -n ${WIFI_SSID:-} ]]; then
   # Apple devices type ’ for ', and routers keep it, so list both spellings.
@@ -427,7 +454,10 @@ xorriso -indev "$base" -outdev "$out.part" \
   -boot_image any replay || { rm -f "$out.part"; fail "could not write the ISO. See the error above"; }
 mv "$out.part" "$out"
 # Without a public address, the app has to find the box on the network at home.
-link="jiris://pair?${JIRIS_ADDRESS:+host=$JIRIS_ADDRESS&}code=$(<"$stage/jiris/pairing-code")"
+address=$(python3 -c 'import json, sys
+remote = json.load(open(sys.argv[1], encoding="utf-8")).get("remote", {})
+print(remote.get("address", "") if remote.get("enabled") else "")' "$stage/jiris/initial-settings.json")
+link="jiris://pair?${address:+host=$address&}code=$(<"$stage/jiris/pairing-code")"
 printf '%s\n' "$link" >"$pairing"
 
 # What leaves this computer.
@@ -442,6 +472,7 @@ row "SSH host key" "$keys/ssh_host_ed25519_key"
 if [[ -n ${WIFI_SSID:-} ]]; then row "Wi-Fi password" "${WIFI_PASS_FILE:-WIFI_PASS}"; fi
 if [[ -n ${TS_AUTHKEY:-} ]]; then row "Tailscale key" "${TS_AUTHKEY_FILE:-TS_AUTHKEY}"; fi
 if [[ -n ${JIRIS_PASSWORD_HASH:-} ]]; then row "Password hash" JIRIS_PASSWORD_HASH; fi
+if [[ -n ${JIRIS_SETUP:-} ]]; then row "Cameras" "$JIRIS_SETUP"; fi # copy: placeholder
 if [[ -n $tunnel_token ]]; then row "Tunnel token" "$JIRIS_TUNNEL_TOKEN_FILE"; fi # copy: placeholder
 echo
 # copy: placeholder

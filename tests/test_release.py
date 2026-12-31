@@ -99,6 +99,7 @@ class ReleaseTest(BuildTest):
                                                                                         "system/etc/jiris/firewall.nft")},
                              {"bin/jirisd": 0o755, "system/usr/local/sbin/jiris-update": 0o755, "system/etc/jiris/firewall.nft": 0o644})
             binary = tar.extractfile("bin/jirisd").read()
+            self.assertEqual(tar.getmember("bin/jiris").linkname, "jirisd")
         self.assertIn(b"1.2.3", binary)
         for private in (str(Path.home()), str(self.tmp)):
             self.assertNotIn(private.encode(), binary)

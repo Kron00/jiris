@@ -149,6 +149,11 @@ def point_to(version):
         link.unlink()
     link.symlink_to(Path("releases") / version)
     os.replace(link, CURRENT)
+    # The command jiris. It is a link, so system/ cannot bring it.
+    command = ROOT / "usr/local/bin/jiris"
+    if not os.path.lexists(command):
+        command.parent.mkdir(parents=True, exist_ok=True)
+        command.symlink_to("/opt/jiris/current/bin/jiris")
     os.sync()
 
 

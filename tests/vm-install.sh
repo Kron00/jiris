@@ -8,9 +8,9 @@
 # a VM from a virtual USB drive. The VM starts with a wrong hardware clock, and NTP and NTS are blocked,
 # so chrony cannot fix it first. The VM has no Tailscale key.
 #
-# The checks: services, storage, secrets, pairing, the tunnel switch, a power cut, and updates from a
-# server on this computer that plays GitHub: a good release, one that does not start, one with a wrong
-# signature, and a power cut in the middle.
+# The checks: services, storage, secrets, the first settings, pairing, the command jiris, the tunnel
+# switch, a power cut, and updates from a server on this computer that plays GitHub: a good release,
+# going back, one with a wrong signature, one that does not start, and a power cut in the middle.
 #
 # The ISO never gets real credentials: build.sh runs with a clean environment.
 #   VM_WORK          folder for about 30 GB. Default: ~/.cache/jiris-vm/run. It is deleted first
@@ -28,6 +28,7 @@ work=${VM_WORK:-$HOME/.cache/jiris-vm/run}
 ssh_port=${VM_SSH_PORT:-2222}
 api_port=${VM_API_PORT:-2280}
 web_port=${VM_WEB_PORT:-2281}
+camera_password=made-up-camera-password
 api=http://127.0.0.1:$api_port/api/v1
 version=$(sed -n 's/^version=//p' "$root/VERSION")
 next() { echo "${version%.*}.$((${version##*.} + $1))"; } # the version after this one, and so on
@@ -113,6 +114,17 @@ remake() { # <bundle> <version> <out> [broken]
   tar --zstd -cf "$3" -C "$tmp" .
   rm -rf "$tmp"
 }
+answers() { # one number for each answer of the recorder: the milliseconds since the one before
+  local last now
+  last=$(date +%s%3N)
+  while sleep 0.1; do
+    if health >/dev/null; then now=$(date +%s%3N); echo $((now - last)); last=$now; fi
+  done
+}
+settled() { # the updater checks the health for some seconds after the switch
+  box 'timeout 60 sh -c "sleep 1; while systemctl is-active -q jiris-update-now jiris-update-rollback || sudo jiris-update status | grep -q pending; do sleep 1; done"' ||
+    fail "the updater does not end"
+}
 release() { # <bundle> <version>: what bin/publish uploads, with a key that exists only for this test
   mkdir -p "$work/web"
   rm -f "$work"/web/*
@@ -131,9 +143,12 @@ install_pc() {
   # Not in the clean environment below, where Go would download everything again.
   "$root/bin/bundle" "$version" "$work/app.tar.zst"
   "$root/bin/bundle" "$(next 1)" "$work/next.tar.zst"
+  "$root/bin/bundle" "$(next 2)" "$work/after.tar.zst"
+  jq -n --arg p "$camera_password" '{cameras: [{id: "door", name: "Door", username: "u", password: $p, main: {url: "rtsp://192.0.2.10/main"}}]}' >"$work/setup.json"
   head -c 60 /dev/zero | tr '\0' e >"$work/tunnel-token"
   env -i HOME="$work" PATH="$PATH" JIRIS_HOME="$work/keys" SSH_KEYS_FILE="$work/id.pub" BASE_ISO="${BASE_ISO:-}" \
     JIRIS_USER=tester JIRIS_HOSTNAME=jiris-vm JIRIS_NAME="Test Box" JIRIS_TIMEZONE=America/Los_Angeles \
+    JIRIS_SETUP="$work/setup.json" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
     JIRIS_APP="$work/app.tar.zst" OUT_ISO="$work/jiris.iso" JIRIS_LAYER="${JIRIS_LAYER:-}" \
     EXTRA_CMDLINE="console=tty0 console=ttyS0" "$root/stick/build.sh" >"$work/build.log" 2>&1 ||
     { tail -n 20 "$work/build.log"; fail "build.sh failed"; }
@@ -233,7 +248,7 @@ check_pc() {
 
   echo "== services"
   box 'timeout 120 systemctl is-system-running --wait >/dev/null || true
-    systemctl is-active jirisd jiris-apply.path jiris-update.timer jiris-firewall net-watchdog.timer
+    systemctl is-active jirisd jiris-apply jiris-update.timer jiris-firewall net-watchdog.timer
     systemctl is-enabled jirisd jiris-apply.service jiris-update-recover.service' || fail "a service does not run"
   # There is no release on GitHub before the first one, so only this one may fail.
   local bad
@@ -251,7 +266,10 @@ check_pc() {
   box 'stat -c "%a %U %n" /var/lib/jiris/history.jsonl; ! sudo sh -c ": >/var/lib/jiris/history.jsonl" 2>/dev/null' || fail "the history can be overwritten"
   bad=$(box 'sudo find /etc/jiris \( -name pairing-code -o -name initial-settings.json -o -name tailscale-authkey \)')
   [[ -z $bad ]] || fail "a secret of the stick is still there: $bad"
-  box 'sudo stat -c "%a %U %n" /srv/jiris/data/pairing-code; sudo stat -c "%a %U %n" /srv/jiris/data/initial-settings.json 2>/dev/null || echo "the recorder took initial-settings.json"'
+  box 'sudo stat -c "%a %U %n" /srv/jiris/data/pairing-code; sudo ls /srv/jiris/data; ! sudo ls /srv/jiris/data | grep initial-settings' ||
+    fail "the recorder did not take the first settings"
+  ! grep -qF "$camera_password" "$work/build.log" "$work/journal.log" || fail "the password of a camera is in a log"
+  [[ -z $(box "sudo journalctl -b all -o cat --no-pager | grep -F $camera_password | grep -v 'COMMAND='") ]] || fail "the password of a camera is in the journal"
   [[ -z $(box 'sudo find /srv/jiris/data -perm /o+rwx ! -type l') ]] || fail "others can read the data of the recorder"
 
   echo "== kernel and packages"
@@ -291,10 +309,18 @@ check_pc() {
   [[ $(curl -sS -o /dev/null -w '%{http_code}' -d "{\"code\":\"$code\",\"device_name\":\"x\"}" "$api/pair") == 401 ]] || fail "the code works twice"
   ask() { curl -fsS -H "Authorization: Bearer $token" "$@"; }
   ask "$api/settings" | jq -c '{name, timezone, remote}' | tee "$work/settings.json"
-  box 'timedatectl show -p Timezone --value'
-  if [[ $(jq -r '.name + " " + .timezone' "$work/settings.json") != "Test Box America/Los_Angeles" ]]; then
-    echo "WARNING: the recorder does not read initial-settings.json yet"
-  fi
+  [[ $(jq -r '.name + " " + .timezone' "$work/settings.json") == "Test Box America/Los_Angeles" ]] || fail "the first settings are wrong"
+  [[ $(box 'timedatectl show -p Timezone --value') == America/Los_Angeles ]] || fail "the PC has another time zone"
+  ask "$api/cameras" >"$work/cameras.json"
+  jq -c '.[] | {id, name, username, main, status}' "$work/cameras.json"
+  [[ $(jq -r '.[].id' "$work/cameras.json") == door ]] || fail "the camera of the setup file is not there"
+  ! grep -qF "$camera_password" "$work/cameras.json" || fail "the API gives away the password of a camera"
+
+  echo "== the command jiris"
+  box 'readlink -f /usr/local/bin/jiris; sudo jiris getHealth && sudo jiris getSystem' || fail "sudo jiris does not work"
+  box 'jiris getSystem' 2>&1 | tee "$work/no-sudo" | grep -q "use sudo" || fail "everybody can use the API without a token: $(<"$work/no-sudo")"
+  box 'sudo -u jiris cat /var/lib/jiris/update.json >/dev/null && sudo jiris getUpdate; for p in ffmpeg nice tailscale; do sudo -u jiris sh -c "command -v $p"; done
+    ls /usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so /usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so' || fail "the recorder misses something"
 
   echo "== the tunnel is off until the owner turns it on"
   tunnel() { box 'systemctl is-enabled jiris-tunnel; systemctl is-active jiris-tunnel; sudo stat -c "%a %U" /etc/jiris/tunnel-token' 2>/dev/null | paste -sd' ' || true; }
@@ -330,7 +356,7 @@ check_pc() {
 
   echo "== updates"
   local gateway good broken
-  good=$(next 1) broken=$(next 2)
+  good=$(next 1) broken=$(next 3)
   remake "$work/next.tar.zst" "$good" "$work/good.tar.zst"
   remake "$work/next.tar.zst" "$broken" "$work/broken.tar.zst" broken
   python3 -m http.server -b 127.0.0.1 -d "$work/web" "$web_port" >"$work/web.log" 2>&1 &
@@ -346,11 +372,34 @@ check_pc() {
   box "sudo tee -a /etc/jiris/release-signers >/dev/null" <<<"jiris-release namespaces=\"jiris-release\" $(cut -d' ' -f1,2 "$work/release-key.pub")"
   say "the VM now trusts the key of this test"
 
-  updater now || fail "a good release does not install"
-  wait_healthy "$good" 5
+  # As the app does it: the recorder asks jiris-apply, and that starts the updater.
+  box "sudo systemctl set-environment JIRIS_RELEASES_URL=http://$gateway:$web_port"
+  answers >"$work/answers" &
+  local watcher=$!
+  box 'sudo jiris startUpdate action=install' || fail "the API cannot start an update"
+  wait_healthy "$good" 120
+  settled
+  kill $watcher
+  say "the longest time without an answer during the update: $(sort -n "$work/answers" | tail -n 1) ms"
   status
+  [[ $(status | jq -r '"\(.version) \(.previous)"') == "$good $version" ]] || fail "the update did not end"
   [[ $(box cat /etc/jiris/vm-test) == "from $good" ]] || fail "the update did not bring its system file"
   ask "$api/me" >/dev/null || fail "the phone has to pair again after an update"
+  box 'sudo jiris getUpdate; sudo systemctl show -p ActiveState --value jiris-apply'
+
+  box 'sudo jiris startUpdate action=rollback' || fail "the API cannot go back"
+  wait_healthy "$version" 120
+  settled
+  status
+  box '! test -e /etc/jiris/vm-test && sudo jiris getHealth' || fail "going back left a file of the newer release"
+  ask "$api/me" >/dev/null || fail "the phone has to pair again after going back"
+
+  good=$(next 2)
+  remake "$work/after.tar.zst" "$good" "$work/good.tar.zst"
+  release "$work/good.tar.zst" "$good"
+  updater now || fail "the release after it does not install"
+  wait_healthy "$good" 5
+  status
 
   release "$work/broken.tar.zst" "$broken"
   local start=$SECONDS
@@ -362,7 +411,7 @@ check_pc() {
   updater now | grep "did not work here before" || fail "it tries a broken release again"
 
   echo "== power cut in the middle of a broken update"
-  broken=$(next 3)
+  broken=$(next 4)
   remake "$work/next.tar.zst" "$broken" "$work/broken.tar.zst" broken
   release "$work/broken.tar.zst" "$broken"
   updater now >"$work/cut.log" 2>&1 &

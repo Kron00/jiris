@@ -256,6 +256,40 @@ class StageTests(BuildTest):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("e" * 60, result.stdout + result.stderr)
 
+    def test_the_owner_can_bring_cameras_and_the_recorder_checks_them(self):
+        password = "camera-secret-1"
+        setup = {"name": "From the file", "timezone": "America/Chicago", "remote": {"stun": ""},
+                 "cameras": [{"id": "door", "name": "Door", "username": "u", "password": password,
+                              "main": {"url": "rtsp://192.0.2.10/main"}}]}
+        file = self.tmp / "setup.json"
+        # Go keeps its packages in the home folder of this user, and the build has another one here.
+        caches = subprocess.run(["go", "env", "GOCACHE", "GOMODCACHE"], capture_output=True, text=True, check=True).stdout.splitlines()
+        env = {"JIRIS_LAYER": str(self.tmp / "id.pub"), "JIRIS_SETUP": str(file), "JIRIS_TIMEZONE": "",
+               "GOCACHE": caches[0], "GOMODCACHE": caches[1]}
+
+        def build(change=(), mode=0o600, **more):
+            file.write_text(json.dumps({**setup, **dict(change)}))
+            file.chmod(mode)
+            result = self.run_build(**env, **more)
+            self.assertNotIn(password, result.stdout + result.stderr)
+            self.assertNotIn(password, (self.tmp / "xorriso").read_text() if (self.tmp / "xorriso").exists() else "")
+            return result
+        self.assertEqual(build().returncode, 0)
+        path = self.stage("jiris/initial-settings.json")
+        self.assertEqual(json.loads(path.read_text()), setup)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertIn("timezone: America/Chicago", self.stage("autoinstall.yaml").read_text())
+        # The settings of the build win, and the rest of the file stays.
+        (self.tmp / "token").write_text("e" * 60)
+        self.assertEqual(build(JIRIS_NAME="Farm", JIRIS_ADDRESS="cams.example.com", JIRIS_TUNNEL_TOKEN_FILE=str(self.tmp / "token")).returncode, 0)
+        self.assertEqual(json.loads(path.read_text()), {**setup, "name": "Farm", "remote": {
+            "stun": "", "enabled": True, "address": "cams.example.com", "tunnel_token": "e" * 60}})
+        for change, mode, reason in (({}, 0o644, "chmod 600"), ({"remote": 5}, 0o600, "JSON object"), ({"camreas": []}, 0o600, "camreas"),
+                                     ({"cameras": [{"name": "Door", "password": password}]}, 0o600, "RTSP")):
+            result = build(change, mode)
+            self.assertNotEqual(result.returncode, 0, reason)
+            self.assertIn(reason, result.stderr)
+
     def test_no_secret_is_an_argument_of_a_program(self):
         """Other users of this computer can see those."""
         secrets = {"WIFI_PASS_FILE": "wifi-secret-1", "TS_AUTHKEY_FILE": "tskey-auth-" + "2" * 6, "JIRIS_TUNNEL_TOKEN_FILE": "t" * 60}

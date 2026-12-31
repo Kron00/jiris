@@ -6,6 +6,7 @@
 What is in it, as jiris-update expects it:
   manifest.json     {"version", "commit", "stage"}, and "modified" when the checkout has changes
   bin/jirisd        the recorder, for amd64
+  bin/jiris         a link to it. With this name it is the command for the API
   detector/         when this repo has that folder
   system/...        the files of stick/root. An update writes them to / on each PC
 
@@ -68,7 +69,7 @@ def main(version, out):
     except subprocess.CalledProcessError:
         fail(f"{ROOT} is not a clone of the repo")
     manifest = {"version": version, "commit": commit, "stage": fields.get("stage", "")}
-    if git("status", "--porcelain", "--", "cmd", "internal", "go.mod", "go.sum", "detector", "stick/root", "VERSION"):
+    if git("status", "--porcelain", "--", "api", "cmd", "internal", "go.mod", "go.sum", "detector", "stick/root", "VERSION"):
         manifest["modified"] = True
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -77,16 +78,19 @@ def main(version, out):
         for source, target in (("detector", "detector"), ("stick/root", "system")):
             for path, name in tracked(source):
                 files[f"{target}/{name}"] = path.read_bytes(), bool(path.stat().st_mode & 0o100)
+        links = {"bin/jiris": "jirisd"}
         folders = {str(parent) for name in files for parent in Path(name).parents} - {"."}
         plain = Path(tmp, "app.tar")
         with tarfile.open(plain, "w", format=tarfile.PAX_FORMAT) as tar:
-            for name in sorted({*folders, *files}):
+            for name in sorted({*folders, *files, *links}):
                 entry = tarfile.TarInfo(name)
                 entry.mtime = int(date)
                 data, runs = files.get(name, (b"", True))
                 entry.mode = 0o755 if runs else 0o644
                 if name in folders:
                     entry.type = tarfile.DIRTYPE
+                elif name in links:
+                    entry.type, entry.linkname = tarfile.SYMTYPE, links[name]
                 entry.size = len(data)
                 tar.addfile(entry, io.BytesIO(data))
         # It gets its name when it is complete.

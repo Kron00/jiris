@@ -111,6 +111,8 @@ class UpdateTest(unittest.TestCase):
     def test_the_stick_installs_the_first_release(self):
         self.assertEqual(self.box.version(), "0.1.0")
         self.assertEqual(self.box.file(UNIT), "one\n")
+        self.assertEqual(os.readlink(self.box.root / "usr/local/bin/jiris"), "/opt/jiris/current/bin/jiris")
+        self.assertEqual((self.box.root / "var/lib/jiris/update.json").stat().st_mode & 0o777, 0o644)  # the recorder reads it
 
     def test_first_boot_can_try_again_after_a_power_cut(self):
         bundle = str(self.box.bundle("0.1.0", {UNIT: "one\n", "etc/old": "old\n"}))
