@@ -1,6 +1,11 @@
 # iOS copy handoff
 
-The existing English entries are from Neon. A new key gets a placeholder, and a line in a section "Needs Neon" above this table. Limits are characters. Preserve format arguments and stable keys. Permission keys belong in the InfoPlist catalog. All other keys belong in Localizable. Camera names and recorder data come from the API.
+The existing English entries are from Neon. A new key gets a placeholder, and a line in the section below until Neon has written it. Limits are characters. Preserve format arguments and stable keys. Permission keys belong in the InfoPlist catalog. All other keys belong in Localizable. Camera names and recorder data come from the API.
+
+## Needs Neon
+
+| Key | Screen and place | Facts or intent | Max | Arguments |
+|---|---|---|---:|---|
 
 ## Translated
 
