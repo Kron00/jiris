@@ -1,0 +1,17 @@
+#!/bin/sh
+# Restarts a PC whose kernel hangs. Many PCs have no hardware watchdog, or none that Linux knows. The one
+# of the kernel (softdog) needs only a timer that still runs. PID 1 feeds it (system.conf.d/90-jiris.conf).
+# When not even a timer runs, the lockup detectors of 90-jiris.conf restart the PC.
+set -eu
+# A VM gets no time while its host sleeps, moves it or has too much to do. For the kernel in the VM
+# that looks like a hang. The host can restart a VM.
+if systemd-detect-virt --quiet --vm; then
+  sysctl -q kernel.softlockup_panic=0 kernel.hardlockup_panic=0
+  exit
+fi
+# At the start they are set already. After an update they are not.
+sysctl -q -p /etc/sysctl.d/90-jiris.conf
+# hw-watchdog-load.service needs a moment.
+sleep 20
+# With a panic and not just a restart, the reason is in the log after the restart (jiris-kernel-check).
+[ -e "${JIRIS_ROOT:-}/dev/watchdog0" ] || modprobe softdog soft_panic=1

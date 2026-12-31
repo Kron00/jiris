@@ -1,6 +1,7 @@
 """Syntax checks for the files that only a real install would load.
 Run: python3 -m unittest discover tests"""
 
+import ipaddress
 import os
 import re
 import shutil
@@ -151,7 +152,51 @@ class FileTests(unittest.TestCase):
         """Nothing is reachable from the internet until the owner says yes. Only jiris-apply enables it."""
         for path in [STICK / "late.sh", *(ROOT / "usr/local/sbin").iterdir()]:
             if path.is_file() and path.name != "jiris-apply":
-                self.assertNotRegex(path.read_text(), r"systemctl[^\n]*(\\\n[^\n]*)*jiris-tunnel", path)
+                # try-restart does nothing with a tunnel that is off.
+                self.assertNotRegex(path.read_text(), r"systemctl[^\n]*(\\\n[^\n]*)*(?<!try-)\b(re)?(start|enable)\b[^\n]*(\\\n[^\n]*)*jiris-tunnel", path)
+
+    def test_the_tunnel_reaches_only_the_recorder(self):
+        """Its routes come from Cloudflare. An address of this PC opens everything that listens on all addresses,
+        also 127.0.0.53, where the DNS of Ubuntu is."""
+        unit = (ROOT / "etc/systemd/system/jiris-tunnel.service").read_text()
+        self.assertNotIn("\nIPAddressAllow=", unit)
+        for line in ("RestrictNetworkInterfaces=~lo", "TemporaryFileSystem=/run:ro", "BindReadOnlyPaths=/run/jiris"):
+            self.assertIn(f"\n{line}\n", unit)
+        self.assertNotRegex(unit, r"(?m)^RestrictAddressFamilies=.*AF_INET6")
+        [denied] = re.findall(r"(?m)^IPAddressDeny=(.*)$", unit)
+        for network in ("localhost", "link-local", "multicast", "10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"):
+            self.assertIn(network, denied.split())
+        [servers] = re.findall(r"(?m)^BindReadOnlyPaths=(\S+):", unit)
+        for server in re.findall(r"(?m)^nameserver (.*)$", (ROOT / servers.lstrip("/")).read_text()):
+            self.assertTrue(ipaddress.ip_address(server).is_global, server)
+        # Its folder stays the same one when the recorder restarts.
+        self.assertIn("\nRuntimeDirectoryPreserve=yes\n", (ROOT / "etc/systemd/system/jirisd.service").read_text())
+
+    def script(self, name, **programs):
+        """Runs a script with stand-ins for programs, and gives what it called."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for program in ("systemctl", "sysctl", "modprobe", "sleep", "systemd-detect-virt", "find", "cmp"):
+                path = Path(tmp, program)
+                path.write_text(f'#!/bin/sh\necho "{program} $*" >>{tmp}/log\n{programs.get(program.replace("-", "_"), "")}\n')
+                path.chmod(0o755)
+            subprocess.run([ROOT / "usr/local/sbin" / name], check=True, stdout=subprocess.DEVNULL,
+                           env={**os.environ, "JIRIS_ROOT": tmp, "PATH": f"{tmp}:/usr/bin:/bin"})
+            return Path(tmp, "log").read_text().splitlines()
+
+    def test_only_a_pc_restarts_when_its_kernel_hangs(self):
+        vm = self.script("jiris-watchdog")
+        self.assertIn("sysctl -q kernel.softlockup_panic=0 kernel.hardlockup_panic=0", vm)
+        self.assertNotIn("modprobe", "".join(vm))
+        pc = self.script("jiris-watchdog", systemd_detect_virt="exit 1")
+        self.assertEqual(pc[-3:], ["sysctl -q -p /etc/sysctl.d/90-jiris.conf", "sleep 20", "modprobe softdog soft_panic=1"])
+        pc = self.script("jiris-watchdog", systemd_detect_virt="exit 1", sleep='mkdir "$JIRIS_ROOT/dev" && touch "$JIRIS_ROOT/dev/watchdog0"')
+        self.assertEqual(pc[-1], "sleep 20")  # the hardware has one
+
+    def test_a_tunnel_from_before_the_update_starts_again(self):
+        again = "systemctl try-restart --no-block jiris-tunnel.service"
+        self.assertIn(again, self.script("jiris-packages", systemctl="echo @1798700000", find="echo newer"))
+        self.assertNotIn(again, self.script("jiris-packages", systemctl="echo @1798700000"))
+        self.assertNotIn(again, self.script("jiris-packages", find="echo newer"))  # it is off
 
     def test_every_script_and_unit_that_first_boot_enables_exists(self):
         units = {path.name for path in (ROOT / "etc/systemd/system").iterdir()}

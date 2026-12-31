@@ -1,10 +1,12 @@
 """jiris-apply in a folder of its own, with a stand-in for systemctl."""
+import fcntl
 import json
 import os
 import subprocess
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 SCRIPT = Path(__file__).parent.parent / "stick/root/usr/local/sbin/jiris-apply"
@@ -77,8 +79,53 @@ class Apply(unittest.TestCase):
         request.mkdir()  # only this one stays, and does nothing
         self.assertEqual(self.apply(None), [])
 
+    def restarts(self, **changes):
+        policy = {"mode": "off", "restart": "automatic", "from_hour": 0, "to_hour": 0, **changes}  # all day
+        (self.data / "update-policy.json").write_text(json.dumps(policy))
+        return self.apply(None)
+
+    def test_a_restart_for_a_new_kernel(self):
+        for folder in ("run", "var/lib/jiris", "var/lib/dpkg"):
+            (self.root / folder).mkdir(parents=True)
+        self.assertEqual(self.restarts(), [])  # nobody needs one
+        (self.root / "run/reboot-required").touch()
+        hour = datetime.now().hour
+        for change in ({"restart": "off"}, {"restart": None}, {"restart": ["automatic"]}, {"to_hour": "5"}, {"from_hour": None},
+                       {"from_hour": (hour + 2) % 24, "to_hour": (hour + 3) % 24}):
+            self.assertEqual(self.restarts(**change), [], change)
+        (self.data / "update-policy.json").write_text("[]")
+        self.assertEqual(self.apply(None), [])
+        for name in ("run/jiris-update.lock", "var/lib/dpkg/lock-frontend", "var/lib/dpkg/lock"):
+            with self.subTest(lock=name), open(self.root / name, "w") as lock:
+                (fcntl.flock if "jiris" in name else fcntl.lockf)(lock, fcntl.LOCK_EX)
+                self.assertEqual(self.restarts(), [])  # an update runs
+        self.assertEqual(self.restarts(from_hour=hour, to_hour=(hour + 2) % 24), ["systemctl reboot"])
+        self.assertEqual(self.restarts(), [])  # still needed, but not again
+        last = self.root / "var/lib/jiris/restarted"
+        for days, log in ((6.9, []), (-6.9, []), (7.1, ["systemctl reboot"])):
+            os.utime(last, (time.time() - days * 86400,) * 2)
+            self.assertEqual(self.restarts(), log, days)
+
+    def test_no_update_can_start_after_a_restart_began(self):
+        for folder in ("run", "var/lib/jiris", "var/lib/dpkg"):
+            (self.root / folder).mkdir(parents=True)
+        (self.root / "run/reboot-required").touch()
+        (self.data / "update-policy.json").write_text(json.dumps({"restart": "automatic", "from_hour": 0, "to_hour": 0}))
+        self.log.write_text("")
+        with subprocess.Popen([SCRIPT], env={**os.environ, "JIRIS_ROOT": str(self.root), "JIRIS_RUN": str(self.hook)}, stdout=subprocess.DEVNULL) as script:
+            end = time.monotonic() + 5
+            while not self.log.read_text() and time.monotonic() < end:
+                time.sleep(0.01)
+            time.sleep(0.2)
+            free = subprocess.run(["flock", "-n", self.root / "run/jiris-update.lock", "true"], check=False).returncode == 0
+            script.terminate()
+        self.assertFalse(free)
+        self.assertEqual(self.log.read_text(), "systemctl reboot\n")
+
     def test_nothing_in_the_folder_can_stop_it(self):
-        for name in ("system.json", "update-request"):
+        (self.root / "run").mkdir()
+        (self.root / "run/reboot-required").touch()
+        for name in ("system.json", "update-request", "update-policy.json"):
             os.mkfifo(self.data / name)
         self.assertEqual(self.apply(None), [])  # does not hang
         (self.data / "system.json").unlink()

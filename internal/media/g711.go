@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/Kron00/jiris/internal/jail"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 )
 
@@ -34,7 +35,7 @@ func toAAC(ctx context.Context, running *sync.WaitGroup, format string, rate, ch
 			"-ac", "1", "-ar", strconv.Itoa(aacRate), "-c:a", "aac", "-b:a", "32k", "-flush_packets", "1", "-f", "adts", "pipe:1")
 		in, err1 := cmd.StdinPipe()
 		out, err2 := cmd.StdoutPipe()
-		if err1 != nil || err2 != nil || cmd.Start() != nil {
+		if err1 != nil || err2 != nil || jail.Start(cmd, jail.Files{}) != nil {
 			slog.Error("no sound: ffmpeg does not start")
 			return
 		}

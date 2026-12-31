@@ -4,6 +4,12 @@
 # a package that the owner removes later stays away.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
+# The jiris-update of 0.1.1 and before does not restart the tunnel, which then keeps the rights of its old
+# unit. It is right to do that only now: when an update goes back, the old tunnel is the one that works.
+started=$(systemctl show --timestamp=unix -P ActiveEnterTimestamp jiris-tunnel.service)
+if [[ -n $started && -n $(find /etc/systemd/system/jiris-tunnel.service -newermt "$started") ]]; then
+  systemctl try-restart --no-block jiris-tunnel.service
+fi
 list=/usr/local/lib/jiris/packages.sh
 stamp=/var/lib/jiris/packages.installed
 ! cmp -s "$list" "$stamp" || exit 0

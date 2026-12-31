@@ -9,15 +9,18 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Kron00/jiris/internal/cameras"
+	"github.com/Kron00/jiris/internal/jail"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/record"
 	"github.com/Kron00/jiris/internal/safefile"
@@ -254,6 +257,10 @@ func (x *Exports) make(ctx context.Context, e model.Export) error {
 		return err
 	}
 	defer os.Remove(input)
+	// ffmpeg may write into this file, but not make one.
+	if err := os.WriteFile(output, nil, 0o640); err != nil {
+		return err
+	}
 	defer os.Remove(output)
 	args := []string{"-n", "10", "ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-allowed_extensions", "ALL", "-extension_picky", "0"}
 	if e.Timelapse > 1 {
@@ -276,7 +283,7 @@ func (x *Exports) make(ctx context.Context, e model.Export) error {
 	if err != nil {
 		return err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := jail.Start(cmd, jail.Files{Read: append(slices.Collect(maps.Values(here)), input), Write: []string{output}}); err != nil {
 		return err
 	}
 	for lines := bufio.NewScanner(out); lines.Scan(); {
