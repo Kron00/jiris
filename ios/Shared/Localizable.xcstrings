@@ -1,6 +1,30 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "jiris.sameDay": {
+      "comment": "Event viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More from the same day"
+          }
+        }
+      }
+    },
+    "jiris.showInTimeline": {
+      "comment": "Event viewer. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Timeline"
+          }
+        }
+      }
+    },
     "jiris.allEvents": {
       "comment": "Single camera viewer. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -1557,18 +1581,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mark as unseen"
-          }
-        }
-      }
-    },
-    "jiris.markReviewed": {
-      "comment": "Event list and clip. Set the reviewed flag on this event. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mark as seen"
           }
         }
       }

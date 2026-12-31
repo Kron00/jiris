@@ -635,6 +635,12 @@ struct Review: View {
                 if value.active {
                     if let id = store.recordingsCamera {
                         deck.choose(id)
+                        if let time = store.recordingsTime {
+                            deck.live = false
+                            deck.position = time
+                            deck.playing = true
+                            store.recordingsTime = nil
+                        }
                         store.recordingsCamera = nil
                     }
                     deck.activate(value.api, ids: value.ids)

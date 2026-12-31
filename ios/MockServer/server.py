@@ -92,7 +92,7 @@ cameras = [
 event_labels = ['person', 'cat', 'car', 'motion', 'dog', 'bird', 'bicycle', 'horse', 'sheep', 'cow', 'bear', 'fox']
 events = [dict(id=str(i), camera_id=str(i % 4), label=label,
                started_at=iso(-60 - i * 93), ended_at=iso(-52 - i * 93),
-               has_recording=True, starred=i == 1, reviewed=i > 2, zones=['Path'])
+               has_recording=i != 3, starred=i == 1, reviewed=i > 2, zones=['Path'])
           for i, label in enumerate(event_labels)]
 users = [dict(id=role, username=role, role=role, camera_ids=None) for role in ('admin', 'operator', 'viewer')]
 state = {

@@ -38,10 +38,12 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(event.waitForExistence(timeout: 8))
         event.tap()
         XCTAssertTrue(app.buttons["event.star"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["event.review"].exists)
-        let note = app.descendants(matching: .any)["event.note"]
-        XCTAssertTrue(note.exists)
+        app.buttons["event.more"].tap()
+        XCTAssertTrue(app.buttons["event.review"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["event.delete"].exists)
+        app.buttons["event.addNote"].tap()
+        let note = app.descendants(matching: .any)["event.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 4))
         note.tap()
         note.typeText(" checked")
         let save = app.buttons["event.save"]

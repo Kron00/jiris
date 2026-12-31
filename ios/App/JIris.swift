@@ -206,7 +206,9 @@ struct Home: View {
                     .padding(8).foregroundStyle(Iris.accent).background(Iris.canvas)
             }
         }
-        .sheet(item: $store.selectedEvent) { EventView(event: $0).modifier(Feedback()) }
+        .fullScreenCover(item: $store.selectedEvent, onDismiss: {
+            if store.recordingsCamera != nil { store.tab = 2 }
+        }) { EventView(selection: $0).modifier(Feedback()) }
     }
 }
 struct SignOut: View {

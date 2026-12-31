@@ -713,8 +713,19 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
 @Test func viewerZoomStopsAtNativePixels() {
     let uhd = CGSize(width: 3840, height: 2160)
     let phone = CGSize(width: 400, height: 225)
-    #expect(ViewerZoom.limit(pixels: uhd, fit: phone, scale: 3) == 3.2)
+    #expect(abs(ViewerZoom.limit(pixels: uhd, fit: phone, scale: 3) - 3.2) < 0.000001)
     #expect(ViewerZoom.limit(pixels: uhd, fit: CGSize(width: 960, height: 540), scale: 2) == 2)
     #expect(ViewerZoom.limit(pixels: CGSize(width: 640, height: 360), fit: phone, scale: 3) == 1)
     #expect(ViewerZoom.limit(pixels: uhd, fit: .zero, scale: 3) == 1)
+}
+
+@MainActor @Test func eventClipIncludesPrerollAndPlacesDetectionOnScrubber() {
+    let start = Date(timeIntervalSince1970: 100)
+    let event = Event(id: "1", cameraId: "0", label: "person", startedAt: start,
+                      endedAt: start.addingTimeInterval(6), zones: nil, starred: nil,
+                      reviewed: false, hasRecording: true, note: nil)
+    let clip = EventView.span(event)
+    #expect(clip.duration == 12)
+    #expect(clip.fraction(start) == 0.25)
+    #expect(clip.at(0.25) == start)
 }

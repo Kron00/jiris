@@ -15,16 +15,8 @@ struct CameraView: View {
     @State private var muted = true
     @State private var pipRequested = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.dynamicTypeSize) private var type
-    @State private var rotation = ViewerRotation()
-    @State private var expanded = false
-    @State private var fullscreen = false
-    @State private var hidden = false
-    @State private var zoomed = false
-    @State private var lastTouch = ContinuousClock.now
-    @State private var event: Event?
+    @State private var event: EventSelection?
 
     init(cameras: [Camera], initialID: String) {
         self.cameras = cameras
@@ -50,66 +42,27 @@ struct CameraView: View {
         let mainReady = mainStream?.hasPicture == true
         let handoff = active && !mainReady && (subStream?.hasPicture == true || subStream?.state == .playing)
 
-        GeometryReader { proxy in
-            let wide = proxy.size.width > proxy.size.height
-            let tablet = UIDevice.current.userInterfaceIdiom == .pad
-            let full = wide && (!tablet || expanded)
-            let split = wide && tablet && !full
-            let rail = split ? min(420, proxy.size.width * 0.35) : 0
-            let width = proxy.size.width - rail
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    if !full { header(false) }
-                    ViewerPicture(
-                        camera: current, preview: preview, main: mainStream,
-                        bridge: handoff ? subStream : nil, ready: mainReady,
-                        tap: { if full { reveal() } }, step: stepCamera, close: { dismiss() },
-                        rotation: rotation, reduceMotion: reduceMotion, zoomed: $zoomed
-                    )
-                    .ignoresSafeArea(edges: full ? .all : [])
-                    .frame(
-                        width: width, height: full ? proxy.size.height : min(width * 9 / 16, proxy.size.height * 0.65))
-                    if !full {
-                        actions(false)
-                        if split { Spacer() } else { details }
-                    }
-                }
-                .frame(width: width)
-                if split { details.frame(width: rail) }
-            }
-            .overlay {
-                if full {
-                    VStack {
-                        header(true)
-                        Spacer()
-                        actions(true).frame(maxWidth: 410)
-                    }
-                    .padding(.vertical, 6)
-                    .opacity(hidden && !voiceOver ? 0 : 1)
-                    .allowsHitTesting(!hidden || voiceOver)
-                    .accessibilityHidden(hidden && !voiceOver)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: hidden)
+        PlayerFrame(
+            id: currentID, title: current.title, camera: current, preview: preview,
+            main: mainStream, bridge: handoff ? subStream : nil, step: stepCamera, prefix: "camera"
+        ) {
+            liveStatus
+        } transport: { full, expand in
+            actions(full, expand)
+        } details: {
+            details
+        }
+        .fullScreenCover(
+            item: $event,
+            onDismiss: {
+                if store.recordingsCamera != nil {
+                    dismiss()
+                    store.tab = 2
                 }
             }
-            .onChange(of: wide) { if !wide { expanded = false } }
-            .onChange(of: full, initial: true) {
-                fullscreen = full
-                reveal()
-            }
+        ) { selection in
+            EventView(selection: selection).modifier(Feedback())
         }
-        .background(Color.black.ignoresSafeArea())
-        .statusBarHidden(fullscreen)
-        .persistentSystemOverlays(fullscreen ? .hidden : .automatic)
-        .onChange(of: voiceOver) { reveal() }
-        .task(id: lastTouch) {
-            guard fullscreen, !voiceOver else { return }
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            hidden = true
-        }
-        .onDisappear { rotation.restore() }
-        .interactiveDismissDisabled(zoomed)
-        .sheet(item: $event) { EventView(event: $0).modifier(Feedback()) }
-
         .task(id: SelectionKey(id: currentID, active: active)) {
             guard active else { return }
             let id = currentID
@@ -172,77 +125,40 @@ struct CameraView: View {
         .onAppear { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback) }
     }
 
-    private func reveal() {
-        hidden = false
-        lastTouch = .now
-    }
-
-    private func header(_ full: Bool) -> some View {
+    @ViewBuilder private var liveStatus: some View {
         let stream = mainStream?.hasPicture == true ? mainStream : subStream ?? mainStream
         let live = stream?.state == .playing && stream?.stalled == false
-        let state =
-            mainStream?.capacityLimited == true
-            ? L.tooManyViewers
-            : live
-                ? L.live
-                : camera.status.state != "online" ? L.offline : mainStream?.stalled == true ? L.notLive : L.connecting
-        return HStack(spacing: 8) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 44, height: 44)
-            }.accessibilityLabel(L.close).accessibilityIdentifier("camera.close")
-            Text(camera.title).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
-            if !full { Spacer(minLength: 0) }
-            Circle().fill(live ? Color.green : Iris.orange).frame(width: 7, height: 7)
-            Text(state).font(.subheadline.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.leading, full ? 0 : 6).padding(.trailing, 18)
-        .background(full ? Color.black.opacity(0.68) : .clear, in: Capsule())
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
+        let state = if mainStream?.capacityLimited == true { L.tooManyViewers }
+            else if live { L.live }
+            else if camera.status.state != "online" || mainStream?.state == .offline { L.offline }
+            else if mainStream?.stalled == true { L.notLive }
+            else { L.connecting }
+        Circle().fill(live ? Iris.orange : Color.secondary).frame(width: 7, height: 7)
+        Text(state).font(.subheadline.weight(.medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func actions(_ full: Bool) -> some View {
+    private func actions(_ full: Bool, _ expand: PlayerButton) -> some View {
         HStack(spacing: 0) {
-            control(muted ? L.listen : L.mute, muted ? "speaker.slash" : "speaker.wave.2.fill", "sound") {
+            PlayerButton(muted ? L.listen : L.mute, muted ? "speaker.slash" : "speaker.wave.2.fill", "camera.sound") {
                 muted.toggle()
                 if !muted {
                     try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
                     try? AVAudioSession.sharedInstance().setActive(true)
                 }
                 mainStream?.muted = muted
-            }.disabled(camera.can?.audio == false).foregroundStyle(muted ? Color.white : Iris.accent)
-            control(L.snapshot, "camera", "snapshot") { Task { await saveImage() } }
-            control(L.pip, "pip.enter", "pip") { pipRequested = true }
+            }.disabled(camera.can?.audio == false).foregroundStyle(.white)
+            PlayerButton(L.snapshot, "camera", "camera.snapshot") { Task { await saveImage() } }
+            PlayerButton(L.pip, "pip.enter", "camera.pip") { pipRequested = true }
                 .disabled(!AVPictureInPictureController.isPictureInPictureSupported())
-            control(L.review, "clock.arrow.trianglehead.counterclockwise.rotate.90", "recordings") {
+            PlayerButton(L.review, "clock.arrow.trianglehead.counterclockwise.rotate.90", "camera.recordings") {
                 store.recordingsCamera = currentID
                 dismiss()
                 store.tab = 2
             }
-            control(
-                full ? L.exitFullScreen : L.fullScreen,
-                full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", "fullscreen"
-            ) {
-                expanded = !full
-                if UIDevice.current.userInterfaceIdiom != .pad || !full {
-                    rotation.request(full ? .portrait : .landscape)
-                }
-            }
+            expand
         }
         .padding(.horizontal, 6).padding(.vertical, 5)
         .background(full ? Color.black.opacity(0.68) : .clear, in: Capsule())
-    }
-
-    private func control(_ title: String, _ icon: String, _ id: String, action: @escaping () -> Void) -> some View {
-        Button {
-            reveal()
-            action()
-        } label: {
-            Image(systemName: icon).font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
-        }.accessibilityLabel(title).accessibilityIdentifier("camera." + id)
     }
 
     private var details: some View {
@@ -291,11 +207,11 @@ struct CameraView: View {
         mainLease = UUID()
         subLease = UUID()
         mainStream = nil
+        pipRequested = false
+        if store.camera(nextID)?.can?.audio == false { muted = true }
         subStream = store.streams.existing(camera: nextID, main: false)
         preview = Frames.preloaded(store.session?.token, id: nextID)
-        zoomed = false
         currentID = nextID
-        reveal()
     }
 
     func saveImage() async {
@@ -311,7 +227,7 @@ private struct RecentEvents: View {
     @Environment(Store.self) var store
     @Environment(\.dynamicTypeSize) var type
     let camera: String
-    @Binding var event: Event?
+    @Binding var event: EventSelection?
     let all: () -> Void
     @State private var rows: [Event]?
     @State private var failed = false
@@ -321,21 +237,21 @@ private struct RecentEvents: View {
             HStack {
                 Text(L.cameraEvents).font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(L.allEvents, action: all).font(.subheadline).foregroundStyle(Iris.accent)
+                Button(L.allEvents, action: all).font(.subheadline).foregroundStyle(.white)
                     .frame(minHeight: 44)
             }
             if let rows {
                 if rows.isEmpty { Text(L.noEvents).foregroundStyle(.secondary).padding(.vertical) }
                 ForEach(rows) { item in
-                    Button {
-                        event = item
-                    } label: {
+                    EventLink(item: item) { image in
+                        event = EventSelection(event: item, rows: rows, preview: image)
+                    } content: { photo in
                         let layout =
                             type.isAccessibilitySize
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                             : AnyLayout(HStackLayout(spacing: 14))
                         layout {
-                            EventPhoto(event: item).frame(width: 100).clipShape(.rect(cornerRadius: 9))
+                            photo.frame(width: 100).clipShape(.rect(cornerRadius: 10))
                             Text(L.label(item.label)).font(.body.weight(.medium))
                             if !type.isAccessibilitySize { Spacer(minLength: 0) }
                             Text(
@@ -348,7 +264,7 @@ private struct RecentEvents: View {
                                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
                             }
                         }.padding(.vertical, 8).contentShape(.rect)
-                    }.accessibilityIdentifier("event." + item.id)
+                    }
                 }
             } else if failed {
                 Text(L.offline).foregroundStyle(.secondary)
@@ -388,8 +304,147 @@ private struct RecentEvents: View {
     }
 }
 
+// Keep the UIKit view at one structural position across rotation. Only the
+// surrounding controls change between inline and full-screen presentation.
+struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var rotation = ViewerRotation()
+    @State private var fullscreen = false
+    @State private var hidden = false
+    @State private var zoomed = false
+    @State private var lastTouch = ContinuousClock.now
+    let id: String
+    let title: String
+    let camera: Camera?
+    let preview: UIImage?
+    let main: VideoStream?
+    var bridge: VideoStream?
+    let step: (Int) -> Void
+    let prefix: String
+    @ViewBuilder let status: () -> Status
+    @ViewBuilder let transport: (Bool, PlayerButton) -> Transport
+    @ViewBuilder let details: () -> Details
+
+    private func reveal() {
+        hidden = false
+        lastTouch = .now
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let full = proxy.size.width > proxy.size.height
+            VStack(spacing: 0) {
+                if !full { header(false) }
+                ViewerPicture(
+                    id: id, title: title, camera: camera, preview: preview, main: main,
+                    bridge: bridge, ready: main?.hasPicture == true,
+                    tap: { if full { reveal() } }, step: step, close: { dismiss() },
+                    rotation: rotation, reduceMotion: reduceMotion, zoomed: $zoomed
+                )
+                .ignoresSafeArea(edges: full ? .all : [])
+                .frame(width: proxy.size.width, height: full ? proxy.size.height : proxy.size.width * 9 / 16)
+                if !full {
+                    transport(false, expand(false))
+                    details()
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay {
+                if full {
+                    VStack {
+                        header(true)
+                        Spacer()
+                        transport(true, expand(true)).frame(maxWidth: 480)
+                    }
+                    .padding(.vertical, 6)
+                    .opacity(hidden && !voiceOver ? 0 : 1)
+                    .allowsHitTesting(!hidden || voiceOver)
+                    .accessibilityHidden(hidden && !voiceOver)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: hidden)
+                    .simultaneousGesture(TapGesture().onEnded { reveal() })
+                }
+            }
+            .onChange(of: full, initial: true) {
+                fullscreen = full
+                reveal()
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .tint(.white)
+        .statusBarHidden(fullscreen)
+        .persistentSystemOverlays(fullscreen ? .hidden : .automatic)
+        .onChange(of: voiceOver) { reveal() }
+        .onChange(of: id) {
+            zoomed = false
+            reveal()
+        }
+        .task(id: lastTouch) {
+            guard fullscreen, !voiceOver else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            hidden = true
+        }
+        .onDisappear { rotation.restore() }
+        .interactiveDismissDisabled(zoomed)
+    }
+
+    private func header(_ full: Bool) -> some View {
+        HStack(spacing: 8) {
+            PlayerButton(L.close, "xmark", prefix == "camera" ? "camera.close" : "event.done") { dismiss() }
+                .frame(width: 44)
+            Text(title).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+            if !full { Spacer(minLength: 0) }
+            status()
+        }
+        .padding(.leading, full ? 0 : 6).padding(.trailing, 18)
+        .background(full ? Color.black.opacity(0.68) : .clear, in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+    }
+
+    private func expand(_ full: Bool) -> PlayerButton {
+        PlayerButton(
+            full ? L.exitFullScreen : L.fullScreen,
+            full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+            prefix + ".fullscreen"
+        ) {
+            rotation.request(full ? .portrait : .landscape)
+        }
+    }
+}
+
+struct PlayerButton: View {
+    let title: String
+    let icon: String
+    let id: String
+    let action: () -> Void
+
+    init(_ title: String, _ icon: String, _ id: String, action: @escaping () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.id = id
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) { PlayerIcon(icon: icon) }
+            .accessibilityLabel(title).accessibilityIdentifier(id)
+    }
+}
+
+struct PlayerIcon: View {
+    let icon: String
+    var body: some View {
+        Image(systemName: icon).font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+    }
+}
+
 private struct ViewerPicture: UIViewRepresentable {
-    let camera: Camera
+    let id: String
+    let title: String
+    let camera: Camera?
     let preview: UIImage?
     let main: VideoStream?
     let bridge: VideoStream?
@@ -463,11 +518,11 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate {
     }
 
     func configure(_ value: ViewerPicture) {
-        let reset = picture?.camera.id != value.camera.id
+        let reset = picture?.id != value.id
         picture = value
         if let scene = window?.windowScene { value.rotation.attach(scene) }
-        let status = value.camera.status
-        let size = CGSize(width: status.width ?? 3840, height: status.height ?? 2160)
+        let status = value.camera?.status
+        let size = CGSize(width: status?.width ?? 3840, height: status?.height ?? 2160)
         if reset || pixels != size {
             pixels = size.width > 0 && size.height > 0 ? size : CGSize(width: 3840, height: 2160)
             viewport = .zero
@@ -478,7 +533,7 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate {
         if let stream = value.bridge { bridge.attach(stream.layer) } else { bridge.detach() }
         if let stream = value.main { main.attach(stream.layer) } else { main.detach() }
         main.isHidden = !value.ready
-        accessibilityLabel = value.camera.title
+        accessibilityLabel = value.title
         accessibilityIdentifier = value.ready ? "camera.main.ready" : "camera.main.waiting"
     }
 
