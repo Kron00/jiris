@@ -53,6 +53,8 @@ type UpdateSettings struct {
 	Mode     string `json:"mode"`
 	FromHour int    `json:"from_hour"`
 	ToHour   int    `json:"to_hour"`
+	// Restart says if the PC restarts by itself, in the same hours, when an update of Ubuntu needs that.
+	Restart string `json:"restart"`
 }
 
 type EmailSettings struct {
@@ -102,7 +104,7 @@ type Settings struct {
 
 func NewSettings(name string) Settings {
 	return Settings{Name: name, Timezone: "UTC", Storage: StorageSettings{KeepFreePercent: 5},
-		Updates: UpdateSettings{Mode: "automatic", FromHour: 3, ToHour: 5}, Remote: RemoteSettings{Stun: "stun:stun.cloudflare.com:3478"}}
+		Updates: UpdateSettings{Mode: "automatic", FromHour: 3, ToHour: 5, Restart: "off"}, Remote: RemoteSettings{Stun: "stun:stun.cloudflare.com:3478"}}
 }
 
 var hostname = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
@@ -132,6 +134,9 @@ func (s *Settings) Check() error {
 	}
 	if m := s.Updates.Mode; m != "automatic" && m != "notify" && m != "off" {
 		return invalid("updates.mode", "use automatic, notify or off")
+	}
+	if r := s.Updates.Restart; r != "automatic" && r != "off" {
+		return invalid("updates.restart", "use automatic or off")
 	}
 	for field, hour := range map[string]int{"updates.from_hour": s.Updates.FromHour, "updates.to_hour": s.Updates.ToHour} {
 		if err := between(field, hour, 0, 23); err != nil {

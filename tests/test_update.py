@@ -393,6 +393,7 @@ class UpdateTest(unittest.TestCase):
         calls()
         self.box.release("0.5.0", {lists: "jirisd.service\njiris-detect.service\n"})
         self.assertEqual(calls(), ["try-restart --no-block jiris-detect.service"])  # not enabled again
+        self.assertIn("restart jirisd.service\ntry-restart --no-block jiris-tunnel.service\n", log.read_text())
         self.assertIn("start --no-block jiris-packages.service", log.read_text())
         self.assertEqual(calls("rollback"), ["try-restart --no-block jiris-detect.service"])
 

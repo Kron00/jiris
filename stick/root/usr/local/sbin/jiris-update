@@ -16,7 +16,8 @@ of JIris. Each release has its own folder, and /opt/jiris/current points to the 
   2. Copy the settings database.
   3. Install the system files that changed. Files that somebody edited here stay as they are.
   4. Point `current` to the new release, and restart the recorder.
-  5. Enable the units that are new, and restart the detector. It may fail: recording comes first.
+  5. Enable the units that are new, and restart the tunnel and the detector. They may fail: recording
+     comes first.
   6. Ask the recorder if it is healthy. If it is not, undo 3 to 5, and never try that release again.
      A recorder that was not healthy before the update, such as with a full disk, only has to answer.
 
@@ -425,6 +426,8 @@ def start_units(old, new):
 def restart(old, new):
     systemctl("daemon-reload", check=False)
     systemctl("restart", "jirisd.service", check=False)
+    # Its unit can be another one now, and it sees only the socket of the recorder that ran when it started.
+    systemctl("try-restart", "--no-block", "jiris-tunnel.service", check=False)
     start_units(old, new)
 
 

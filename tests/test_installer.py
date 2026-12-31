@@ -414,7 +414,7 @@ echo "after the error"
             path.mkdir()
             for name, text in {"dpkg-query": '[ "$4" = new ] && ! [ -e new ] || echo installed',
                                "apt-get": 'echo "$@" >>log; [ -z "$FAIL" ] || exit 1; case "$*" in *install*) touch new ;; esac',
-                               "systemctl": 'echo systemctl "$@" >>log'}.items():
+                               "systemctl": '[ "$1" = show ] || echo systemctl "$@" >>log'}.items():  # show: of the tunnel
                 (path / name).write_text(f"#!/bin/sh\n{text}\n")
                 (path / name).chmod(0o755)
             Path(tmp, "list").write_text("base_packages=(old new)\n")

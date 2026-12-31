@@ -416,7 +416,7 @@ check_pc() {
   box 'sudo journalctl -u jiris-tunnel -o cat --no-pager | tail -n 4'
   # The same sandbox, with curl in place of cloudflared: can it reach the recorder, and nothing else?
   box 'sudo sh -c "systemctl stop jiris-tunnel; mkdir -p /run/systemd/system/jiris-tunnel.service.d
-    printf \"[Service]\nType=oneshot\nRestart=no\nExecStart=\nExecStart=/usr/bin/curl -fsS --unix-socket /run/jiris/tunnel.sock http://x/api/v1/health\nExecStart=/bin/sh -c \\\"! ls /srv/jiris/data /srv/jiris/recordings /etc/jiris\\\"\n\" >/run/systemd/system/jiris-tunnel.service.d/test.conf
+    printf \"[Service]\nType=oneshot\nRestart=no\nExecStart=\nExecStart=/usr/bin/curl -fsS --unix-socket /run/jiris/tunnel.sock http://x/api/v1/health\nExecStart=/bin/sh -c \\\"! (ls /srv/jiris/data || ls /srv/jiris/recordings || ls /etc/jiris || ls /run/dbus)\\\"\nExecStart=/bin/sh -c \\\"! curl -sS -m 3 http://127.0.0.53:8480/api/v1/health\\\"\n\" >/run/systemd/system/jiris-tunnel.service.d/test.conf
     systemctl daemon-reload; systemctl start jiris-tunnel; code=\$?; journalctl -u jiris-tunnel -o cat -n 8 --no-pager
     rm -r /run/systemd/system/jiris-tunnel.service.d; systemctl daemon-reload; exit \$code"' || fail "the tunnel cannot reach the recorder, or it sees too much"
   ask -X PATCH -d '{"remote": {"enabled": false}}' "$api/settings" >/dev/null

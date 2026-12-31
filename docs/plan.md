@@ -8,14 +8,17 @@ For agents. Update it when you finish a part.
   Tailscale, firewall, watchdogs (`stick/`). The stick brings the first pairing code and the first
   settings. `tests/vm-install.sh` installs it in a VM, cuts the power, and updates it.
 - Releases: `bin/bundle` builds the same bytes from the same commit, `bin/publish` signs on the
-  owner's computer, and GitHub Actions only runs `bin/check` (`docs/releases.md`).
+  owner's computer, and GitHub Actions only runs `bin/check` (`docs/releases.md`). Each week it also
+  asks for known holes in Go, its modules and the packages of the detector (`bin/holes`).
 - Updater with signed releases, health check, rollback and repair after a power cut
   (`jiris-update`, `tests/test_update.py`).
 - API contract (`api/openapi.yaml`). A test checks that every operation in it exists.
 - The recorder `jirisd`:
   - reads RTSP cameras (H.264, H.265, AAC, Opus, G.711) and records them without gaps
     (`internal/media`, `internal/record`, `internal/cameras`);
-  - live video over WebRTC and HLS, playback, snapshots, exports and timelapses (`internal/export`);
+  - live video and recordings in one request that starts at once (`docs/stream.md`), small pictures for
+    scrubbing (`internal/strip`), WebRTC and HLS for other players, snapshots, exports and timelapses
+    (`internal/export`);
   - motion, tracking, zones and events (`internal/watch`), objects from the detector process
     (`internal/detect`);
   - alert rules with push, email, webhook and MQTT (`internal/alert`), modes with a schedule;
@@ -35,8 +38,14 @@ For agents. Update it when you finish a part.
 
 - It runs on the owner's PC with real 4K cameras and a USB Coral (12 ms a picture) since 2026-12-31, in
   place of Blue Iris. An update there cost less than a second of recording.
+- The direct stream with the three real 4K cameras, on the PC itself: the first picture is there after less
+  than 1 ms, before it was 3,056 ms with WebRTC and 2,684 ms with HLS. 36 viewers of 4K at the same time: 0 to
+  11 ms, and 15 % of one core. A recording starts after 1 ms.
 - The picture of an event carries the box of the object in the same file, so both always fit
   (`internal/watch/box.go`). Phones draw it.
+- After a security audit: ffmpeg runs in a jail, the tunnel reaches only the recorder, a PC whose kernel
+  hangs restarts, and the owner can let the PC restart for a new kernel (`updates.restart`, off until the
+  owner says yes).
 
 ## Next
 
@@ -51,8 +60,10 @@ For agents. Update it when you finish a part.
 
 - **`jiris-apply` looks at its files each second.** A `systemd.path` unit missed changes: a file that is
   renamed right after it was made, and a change that comes when the service ends.
-- **Releases are signed on the owner's computer, not in GitHub Actions.** Whoever gets into the
-  GitHub account can then not send code to the cameras. The PCs know a second key that is offline.
+- **Releases are signed on the owner's computer, not in GitHub Actions.** The GitHub
+  account alone can then not make a release. It can change `main`, and so what the next release has:
+  `bin/publish` prints the commits, and runs their code where no key is visible. The PCs know a second
+  key that is offline.
 - **cloudflared comes from Cloudflare's apt repository** with its key in this repo, and a pin allows
   only this one package. `unattended-upgrades` updates it. It runs only when the owner turned access
   from outside on.
@@ -67,7 +78,25 @@ For agents. Update it when you finish a part.
   connects from the box to the outside, so no port is open on the router, and the app needs no VPN.
   It ends at a Unix socket of the recorder, and only what comes from there counts as public: it gets the API,
   for phones only: tokens of agents and `/mcp` get 403 there, because such a token never ends and is in files. At home the app talks to the box directly over HTTPS with a pinned certificate
-  (`GET /local`). Cloudflare's terms restrict much video on normal plans, so live video
-  goes directly between phone and box with WebRTC when the networks allow it.
+  (`GET /local`).
+- **Live video is a plain HTTP answer, also through the tunnel** (`docs/stream.md`). WebRTC needed three
+  seconds to agree on a way, and between a phone network and a home it often found none. Then the app fell
+  back to HLS and tried again and again, until the limit for open views was reached. Cloudflare's terms
+  restrict much video on normal plans. So the app takes the small stream away from home until somebody
+  opens one camera, and it hangs up when nobody looks.
+- **A phone that is slow gets fewer pictures, not later ones.** Each viewer has a short queue, and the kernel
+  may hold only 128 KB for it. When that is full, the phone gets the next key frame and goes on from there.
+- **Small pictures for scrubbing are made while recording,** one every two seconds, from the small stream. A
+  day of one camera is under 1 GB. Making them when somebody scrubs would take seconds each time.
 - **The first goal is the setup that the owner has in Blue Iris,** and then to tune it. The file
   `initial-settings.json` of the stick can bring all cameras, modes and alerts (`internal/api/first.go`).
+- **ffmpeg runs in a jail** (`internal/jail`). It decodes what cameras send, and Ubuntu is slow with fixes.
+  Landlock and seccomp need no rights and no other program, and one start takes 0.1 ms longer. ffmpeg gets
+  its video over a pipe, no network, and only the files of the one export. H.265 does not go through VAAPI
+  until Ubuntu has the fix for CVE-2026-125202.
+- **The tunnel has its own DNS servers and no access to `lo`.** Its routes come from Cloudflare, so somebody
+  who gets into that account can choose them. The DNS of Ubuntu is at 127.0.0.53, and SSH and the API
+  answer there too, because they listen on all addresses. What stays open is the internet, and with it the
+  public address of the router.
+- **The software watchdog is the last one that is tried,** and never in a VM. PID 1 has two minutes. In a
+  test with a slow, busy disk it did not answer for 16 s.

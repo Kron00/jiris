@@ -22,10 +22,12 @@ import (
 
 	"github.com/Kron00/jiris/internal/cameras"
 	"github.com/Kron00/jiris/internal/detect"
+	"github.com/Kron00/jiris/internal/jail"
 	"github.com/Kron00/jiris/internal/media"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/safefile"
 	"github.com/Kron00/jiris/internal/store"
+	"github.com/Kron00/jiris/internal/strip"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h265"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
@@ -43,6 +45,7 @@ type Watcher struct {
 	Cameras  *cameras.Manager
 	Detector *detect.Client // may be nil
 	Folder   string         // of the pictures of events
+	Strips   *strip.Strips  // of the small pictures for scrubbing. May be nil
 	// Notify gets started, updated and ended. It must not block.
 	Notify func(kind string, e model.Event)
 
@@ -81,7 +84,7 @@ func (w *Watcher) Apply(c model.Camera) {
 		}
 		w.stop(c.ID)
 	}
-	if !c.Enabled || !c.Motion.Enabled && !c.Detect.Enabled || w.ctx.Err() != nil {
+	if !c.Enabled || !c.Motion.Enabled && !c.Detect.Enabled && !w.strips(c) || w.ctx.Err() != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(w.ctx)
@@ -191,14 +194,22 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 	width, height := w.size()
 
 	args := []string{"-n", "5", "ffmpeg", "-v", "error", "-nostdin"}
-	if hardware {
+	var files jail.Files
+	// Not for H.265: with a bad picture, a camera can write outside of the memory that ffmpeg has for the
+	// graphics chip (CVE-2026-125202). It can come back when Ubuntu 26.04 has the fix, which is in ffmpeg
+	// 7.1.6 and 9.1. Until then the processor reads H.265. Most cameras have H.264 for the small picture.
+	if hardware && format != "hevc" {
 		if _, err := os.Stat(graphics); err == nil {
-			args = append(args, "-hwaccel", "vaapi", "-hwaccel_device", graphics)
+			args, files.Graphics = append(args, "-hwaccel", "vaapi", "-hwaccel_device", graphics), graphics
 		}
 	}
-	args = append(args, "-threads", "1", "-flags", "low_delay", "-fflags", "nobuffer", "-probesize", "65536", "-analyzeduration", "0", "-f", format, "-i", "pipe:0",
-		"-an", "-fps_mode", "passthrough", "-vf", "scale="+strconv.Itoa(width)+":"+strconv.Itoa(height)+":flags=area",
+	// The times are when each picture came. A stream without a file around it has none.
+	args = append(args, "-threads", "1", "-flags", "low_delay", "-fflags", "nobuffer", "-probesize", "65536", "-analyzeduration", "0", "-use_wallclock_as_timestamps", "1",
+		"-f", format, "-i", "pipe:0", "-an", "-fps_mode", "passthrough", "-vf", "scale="+strconv.Itoa(width)+":"+strconv.Itoa(height)+":flags=area",
 		"-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1")
+	if w.strips(c) {
+		args = append(args, "-an", "-fps_mode", "passthrough", "-vf", w.small(c.ID, from, high), "-c:v", "mjpeg", "-q:v", "6", "-flush_packets", "1", "-f", "image2pipe", "pipe:3")
+	}
 	cmd := exec.CommandContext(ctx, "nice", args...)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -210,8 +221,20 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 	}
 	var problem bytes.Buffer
 	cmd.Stderr = &limited{&problem}
-	if err := cmd.Start(); err != nil {
+	if w.strips(c) {
+		read, write, err := os.Pipe()
+		if err != nil {
+			return 0, err
+		}
+		cmd.ExtraFiles = []*os.File{write} // it is file 3 there
+		defer write.Close()
+		go w.keepStrip(c.ID, read)
+	}
+	if err := jail.Start(cmd, files); err != nil {
 		return 0, err
+	}
+	for _, file := range cmd.ExtraFiles {
+		file.Close()
 	}
 	go func() { // the pictures go in
 		defer in.Close()

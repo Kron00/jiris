@@ -230,7 +230,9 @@ class StageTests(BuildTest):
             codes.add(code)
             (saved,) = self.cache.glob("*.pairing-link")
             self.assertEqual(saved.read_text(), start + code + "\n")
-            self.assertIn(start + code, result.stdout)
+            # The output of a build ends in logs. It says only where the link is.
+            self.assertNotIn(code, result.stdout + result.stderr)
+            self.assertIn(saved.name, result.stdout)
             self.assertNotIn(code, (self.tmp / "xorriso").read_text())
         self.assertEqual(len(codes), 2)
 

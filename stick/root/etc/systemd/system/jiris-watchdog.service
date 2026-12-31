@@ -1,0 +1,12 @@
+[Unit]
+Description=Restart the PC when its kernel hangs, also without a hardware watchdog
+# hw-watchdog-load.service tries the hardware first.
+After=hw-watchdog-load.service
+# Not during first boot: a restart in the middle of a package install can break the system.
+ConditionPathExists=/var/lib/jiris/done
+
+[Service]
+ExecStart=/usr/local/sbin/jiris-watchdog
+
+[Install]
+WantedBy=multi-user.target

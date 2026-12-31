@@ -448,13 +448,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         Store.shared.push = PushTarget(token: deviceToken.map { String(format: "%02x", $0) }.joined())
         Task { await Store.shared.refreshPush() }
     }
+    // These two have a completion handler and are not async: Swift would call the handler of an async one on
+    // a thread of its own, and UIKit ends the app when it does not come from the main thread.
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-    ) async {
-        guard let id = response.notification.request.content.userInfo["event_id"] as? String else { return }
-        await MainActor.run { Store.shared.pendingEvent = id }
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let id = response.notification.request.content.userInfo["event_id"] as? String
+        nonisolated(unsafe) let done = completionHandler
+        Task { @MainActor in
+            if let id { Store.shared.pendingEvent = id }
+            done()
+        }
     }
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions { [.banner, .sound] }
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) { completionHandler([.banner, .sound]) }
 }

@@ -8,7 +8,7 @@ ConditionPathExists=/etc/jiris/tunnel-token
 
 [Service]
 DynamicUser=yes
-# For the socket of the recorder. InaccessiblePaths closes everything else that this group opens.
+# For the socket of the recorder. The lines below close everything else that this group opens.
 SupplementaryGroups=jiris
 LoadCredential=token:/etc/jiris/tunnel-token
 # The route of the tunnel at Cloudflare has to point at unix:/run/jiris/tunnel.sock.
@@ -21,6 +21,17 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 InaccessiblePaths=-/etc/jiris -/srv/jiris
+# cloudflared gets its routes from Cloudflare. So whoever has that account could point it at SSH, a
+# camera, the router or a socket of this PC. In /run it sees only the folder of the recorder, where it
+# can open one socket. The socket of Tailscale, for example, answers everybody and can open connections.
+TemporaryFileSystem=/run:ro
+BindReadOnlyPaths=/run/jiris
+# Not lo: every address of this PC goes through it, also the public ones, which no list can know.
+RestrictNetworkInterfaces=~lo
+IPAddressDeny=localhost link-local multicast 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16 fc00::/7 fe80::/10
+# DNS of its own, because the resolver of this PC is at 127.0.0.53. Allowing that address would open
+# SSH and the API too: they listen on all addresses.
+BindReadOnlyPaths=/usr/local/share/jiris/tunnel-resolv.conf:/run/systemd/resolve/stub-resolv.conf
 UMask=0077
 CapabilityBoundingSet=
 PrivateDevices=yes
@@ -36,7 +47,8 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# No IPv6: at home, cameras and this PC can have public addresses there. cloudflared uses IPv4.
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged
