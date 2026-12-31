@@ -11,8 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -910,7 +908,7 @@ func (a *Server) recordingFile(w http.ResponseWriter, r *http.Request, s *access
 	if found == nil {
 		return store.ErrNotFound
 	}
-	file, err := os.Open(filepath.Join(a.Cameras.Folder, found.Path)) // the path comes from the index, not from the request
+	file, err := a.Cameras.File(r.Context(), *found) // the path comes from the index, not from the request
 	if err != nil {
 		return store.ErrNotFound
 	}

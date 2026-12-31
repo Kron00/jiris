@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -433,7 +432,7 @@ func (m *Manager) Snapshot(ctx context.Context, id string, width int, at time.Ti
 			return nil, store.ErrNotFound
 		}
 		seg := segments[0]
-		file, err := os.Open(filepath.Join(m.Folder, seg.Path))
+		file, err := m.File(ctx, seg)
 		if err != nil {
 			return nil, store.ErrNotFound
 		}

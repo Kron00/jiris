@@ -37,6 +37,7 @@ type Segment struct {
 	InitSize   int64
 	Size       int64
 	Parts      []Part
+	Archived   bool // the file is on the NAS
 }
 
 // Writer writes the frames of one camera into files. It is not safe for several goroutines.

@@ -13,6 +13,40 @@ import (
 type StorageSettings struct {
 	KeepFreePercent int  `json:"keep_free_percent"`
 	DefaultKeepDays *int `json:"default_keep_days"`
+	// Archive is where recordings go when they are not new any more. nil: they stay here.
+	Archive *ArchiveSettings `json:"archive"`
+}
+
+// ArchiveSettings are for a folder on a NAS.
+type ArchiveSettings struct {
+	URL        string `json:"url"`
+	Username   string `json:"username"`
+	Password   string `json:"password,omitempty"`
+	AfterHours int    `json:"after_hours"`
+	MaxGB      *int   `json:"max_gb"`
+}
+
+func (a *ArchiveSettings) check() error {
+	u, err := url.Parse(a.URL)
+	if err != nil || u.Scheme != "smb" || u.Hostname() == "" || strings.Trim(u.Path, "/") == "" || u.RawQuery != "" || u.Fragment != "" {
+		return invalid("storage.archive.url", "use an address such as smb://nas.example/share/folder")
+	}
+	if u.User != nil {
+		return invalid("storage.archive.url", "put the login into username and password, not into the address")
+	}
+	if slices.Contains(strings.Split(u.Path, "/"), "..") {
+		return invalid("storage.archive.url", "a folder cannot be ..")
+	}
+	if a.AfterHours == 0 {
+		a.AfterHours = 24
+	}
+	if err := between("storage.archive.after_hours", a.AfterHours, 1, 24*365); err != nil {
+		return err
+	}
+	if a.MaxGB != nil {
+		return between("storage.archive.max_gb", *a.MaxGB, 1, 1_000_000)
+	}
+	return nil
 }
 
 type UpdateSettings struct {
@@ -85,6 +119,11 @@ func (s *Settings) Check() error {
 	}
 	if err := between("storage.keep_free_percent", s.Storage.KeepFreePercent, 1, 50); err != nil {
 		return err
+	}
+	if a := s.Storage.Archive; a != nil {
+		if err := a.check(); err != nil {
+			return err
+		}
 	}
 	if d := s.Storage.DefaultKeepDays; d != nil {
 		if err := between("storage.default_keep_days", *d, 1, 3650); err != nil {

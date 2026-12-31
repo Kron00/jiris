@@ -21,6 +21,7 @@ import (
 	"github.com/Kron00/jiris/internal/agent"
 	"github.com/Kron00/jiris/internal/alert"
 	"github.com/Kron00/jiris/internal/api"
+	"github.com/Kron00/jiris/internal/archive"
 	"github.com/Kron00/jiris/internal/cameras"
 	"github.com/Kron00/jiris/internal/detect"
 	"github.com/Kron00/jiris/internal/export"
@@ -81,6 +82,10 @@ func run() error {
 	_, securePort, _ := net.SplitHostPort(secureAddress)
 	server := &api.Server{Version: version, Fingerprint: fingerprint, LocalPort: securePort, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events, Data: data,
 		Apply: func(s model.Settings) error { return handOver(data, s) }}
+	manager.Archive = &archive.Archive{Settings: func(ctx context.Context) (*model.ArchiveSettings, error) {
+		s, err := server.Settings(ctx)
+		return s.Storage.Archive, err
+	}}
 	if err := server.First(ctx, env("JIRIS_INITIAL_SETTINGS", filepath.Join(data, "initial-settings.json"))); err != nil {
 		return err
 	}
@@ -114,6 +119,10 @@ func run() error {
 	web := &http.Server{Handler: server.Handler(), ConnContext: api.Entrance(local),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	go everyMinute(ctx, server)
+	go manager.RunArchive(ctx, func(ctx context.Context) (model.StorageSettings, error) {
+		s, err := server.Settings(ctx)
+		return s.Storage, err
+	})
 	failed := make(chan error, 4)
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
