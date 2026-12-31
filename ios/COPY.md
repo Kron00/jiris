@@ -31,7 +31,6 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `box.truck` | Event and notification picture | Name of the highlighted truck | 16 | — |
 | `NSCameraUsageDescription` | iOS permission dialog | Scan your invitation code | 90 | — |
 | `NSLocalNetworkUsageDescription` | iOS permission dialog | Connect to your recorder | 90 | — |
-| `NSMicrophoneUsageDescription` | iOS permission metadata required by the WebRTC binary | Playback only. The app never requests or uses the microphone | 90 | — |
 | `NSPhotoLibraryAddUsageDescription` | iOS permission dialog | Save video clips and pictures | 90 | — |
 | `jiris.account` | Sign-in and account, Live wall and camera | Account | 30 | — |
 | `jiris.action` | Rules, detection and profiles | Action | 30 | — |

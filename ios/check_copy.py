@@ -47,7 +47,7 @@ class CopyTests(unittest.TestCase):
             self.assertIn(f'`{key}`', guide)
             self.assertRegex(entry['comment'], r'Maximum \d+')
             self.assertTrue(entry['localizations']['en']['stringUnit']['value'].strip(), key)
-        for permission in ('Camera', 'Microphone', 'PhotoLibraryAdd', 'LocalNetwork'):
+        for permission in ('Camera', 'PhotoLibraryAdd', 'LocalNetwork'):
             self.assertIn(f'NS{permission}UsageDescription', PERMISSIONS)
         for label in 'person car truck bus bicycle motorcycle dog cat bird horse sheep cow bear package motion other'.split():
             self.assertIn(f'box.{label}', CATALOG)

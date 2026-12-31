@@ -788,6 +788,7 @@ private final class StreamWorker: @unchecked Sendable {
     private var healthTimer: DispatchSourceTimer?
     private var timeObserver: Any?
     private var latency: LiveLatencyMonitor?
+    private var lastLiveFrameWall: Double?
 
     // Timeline state (relative to baseUs to avoid 64-bit CMTime overflow).
     private var baseUs: Int64?
@@ -855,6 +856,7 @@ private final class StreamWorker: @unchecked Sendable {
             self.retry.reset()
             self.capacityLimited = false
             self.stalled = false
+            self.lastLiveFrameWall = CACurrentMediaTime()
             self.loggedFirstFrame = false
             self.endedFromServer = false
             self.reachedFrom = false
@@ -1124,7 +1126,8 @@ private final class StreamWorker: @unchecked Sendable {
             guard let self, self.generation == gen, case .live = self.mode else { return }
             let now = CACurrentMediaTime()
             guard let monitor = self.latency else { return }
-            let nextStale = monitor.isStale(at: now)
+            let sinceLastLive = now - (self.lastLiveFrameWall ?? monitor.startedAt)
+            let nextStale = sinceLastLive >= monitor.staleAfter
             if nextStale != self.stalled {
                 self.publishState(
                     nextStale ? .connecting : self.currentState,
@@ -1331,10 +1334,12 @@ private final class StreamWorker: @unchecked Sendable {
             }
         }
         let newest = frames[lastIndex]
+        let now = CACurrentMediaTime()
         attempt.hadFrames = true
         retry.recordSuccess()
-        latency = LiveLatencyMonitor(startedAt: CACurrentMediaTime())
-        _ = latency?.recordFrame(ptsUs: newest.ptsUs, at: CACurrentMediaTime())
+        lastLiveFrameWall = now
+        latency = LiveLatencyMonitor(startedAt: now)
+        _ = latency?.recordFrame(ptsUs: newest.ptsUs, at: now)
         if !muted && attempt.audioFormat != nil { attachAudioIfNeeded() }
         publishState(.playing, hasPicture: true, stalled: false, capacityLimited: false)
         callbacks.onTime(Date(timeIntervalSince1970: Double(newest.ptsUs) / 1_000_000.0))
@@ -1440,6 +1445,7 @@ private final class StreamWorker: @unchecked Sendable {
             }
             attempt.hadFrames = true
             retry.recordSuccess()
+            lastLiveFrameWall = now
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 if !loggedFirstFrame {
                     loggedFirstFrame = true
@@ -1845,6 +1851,7 @@ struct StreamKey: Hashable, Sendable {
         let stream: VideoStream
         var api: API
         var leases = Set<UUID>()
+        var prewarmLease: UUID?
         var graceTask: Task<Void, Never>?
 
         init(stream: VideoStream, api: API) {
@@ -1867,6 +1874,10 @@ struct StreamKey: Hashable, Sendable {
         if let entry = entries[key] {
             entry.graceTask?.cancel()
             entry.graceTask = nil
+            if let temp = entry.prewarmLease {
+                entry.leases.remove(temp)
+                entry.prewarmLease = nil
+            }
             entry.leases.insert(lease)
             if entry.api != api {
                 entry.api = api
@@ -1882,6 +1893,16 @@ struct StreamKey: Hashable, Sendable {
         entries[key] = entry
         stream.live(api, camera: camera, main: main)
         return stream
+    }
+
+    /// Starts the main stream immediately on tap before fullScreenCover finishes mounting.
+    func prewarmMain(api: API, camera: String, grace: Duration = .seconds(2)) {
+        let key = StreamKey(camera: camera, main: true)
+        if entries[key] != nil { return }
+        let temp = UUID()
+        _ = acquire(api: api, camera: camera, main: true, lease: temp)
+        entries[key]?.prewarmLease = temp
+        release(camera: camera, main: true, lease: temp, grace: grace)
     }
 
     func release(camera: String, main: Bool, lease: UUID, grace: Duration) {

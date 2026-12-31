@@ -9,9 +9,6 @@
 shared login, the address of the recorder) and sends it. `ios/send.sh --check` does all but the last step.
 The top of the script says which keys it needs. They stay outside of this repo.
 
-The binary of WebRTC refers to the microphone, so Apple rejects a build without
-`NSMicrophoneUsageDescription`. The app itself never asks for it.
-
 A build works for 90 days. `ios/renew.py` sends a new one of `main` when less than 60 are left. Run it
 with a timer, with its own copy of the repo:
 

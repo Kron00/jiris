@@ -10,7 +10,7 @@ import UserNotifications
         #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-mock") {
                 if ProcessInfo.processInfo.arguments.contains("-measure-wall"),
-                    let url = URL(string: "http://localhost:8799")
+                    let url = Store.mockServerURL
                 {
                     return Session(server: url, token: "admin", needsPassword: false)
                 }
@@ -85,9 +85,19 @@ import UserNotifications
     }
     var offline = false
     var busy = false
+    #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
+        static var mockServerURL: URL? {
+            if let value = Bundle.main.object(forInfoDictionaryKey: "JIrisServer") as? String,
+                let url = URL(string: value), url.host == "localhost"
+            {
+                return url
+            }
+            return URL(string: "http://localhost:8799")
+        }
+    #endif
     var configured: URL? {
         #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("-mock") { return URL(string: "http://localhost:8799") }
+            if ProcessInfo.processInfo.arguments.contains("-mock") { return Self.mockServerURL }
         #endif
         guard let value = Bundle.main.object(forInfoDictionaryKey: "JIrisServer") as? String,
             let url = URL(string: value), url.host != nil
