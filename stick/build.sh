@@ -478,7 +478,6 @@ if [[ -n ${JIRIS_SETUP:-} ]]; then row "Setup file" "$JIRIS_SETUP"; fi
 if [[ -n $tunnel_token ]]; then row "Tunnel token" "$JIRIS_TUNNEL_TOKEN_FILE"; fi
 echo
 echo "Pairing link (keep private; works once within 1 year, first phone becomes the owner):"
-echo "  $link"
 row "Saved to" "$pairing"
 echo
 echo "Built $out: JIris $release (build $build_id)"

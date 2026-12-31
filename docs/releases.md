@@ -14,18 +14,40 @@ GitHub Releases. Each PC looks there every hour. It installs a bundle only when 
 | `app.tar.zst.sig` | the signature | |
 | `release.json` | version, SHA-256 and notes | no |
 
-So somebody who gets into the GitHub account cannot run code on a PC. They can stop new releases, or
-change the notes that the app shows. Never put a key into GitHub Actions.
+So the GitHub account alone cannot make a release that a PC takes. But it can change `main`, and the next
+release has what is on `main`. Whoever makes a release has to look at what goes out. A thief of the
+account can also stop new releases, or change the notes that the app shows. Never put a key into GitHub
+Actions.
 
 The same commit gives the same `app.tar.zst`. To check a release, check out its tag, run
 `bin/bundle VERSION out.tar.zst`, and compare the SHA-256.
+
+### What `bin/publish` protects from
+
+The checks, the build and the updater that it tries are code from `main`. They run in a box (bubblewrap)
+with a fresh clone. There they see the system and the caches of Go and the detector, but no key, no login
+and nothing else of the owner's home folder. What they write into a cache is gone afterwards. Outside of
+the box, `ssh-keygen` reads the key, and `git fetch` and `gh` use the GitHub login.
+
+- **It protects from** a test, a build script or a module that looks for keys.
+- **It does not protect from `bin/publish` itself.** That is code from `main` too, with all rights of
+  its user. So read what changed in `bin` before you start it.
+- **It does not judge the code.** Bad code on `main` gets a good signature. The list of commits is there
+  so that somebody sees it. The name in a commit proves nothing: everybody can write any name.
+- **The box has the network,** because the tests and the downloads need it. Code in it reaches what this
+  computer and its network offer without a password.
+- **Not in a box:** `bin/check` and `tests/vm-install.sh` when you start them yourself.
+
+The tests that need such a box, or a network of their own, are skipped inside of it. `bin/check` runs them.
 
 ## Make a release
 
 1. Set the new number in `VERSION`. Put the notes into `docs/notes/VERSION.md`. The writer that
    `AGENTS.md` names writes them. Merge both.
 2. Run `tests/vm-install.sh`. A good unit test does not prove that a PC survives the update.
-3. On `main`: `bin/publish VERSION --dry-run`. It does everything except the upload.
+3. On `main`: read `git diff vLAST -- bin`, with the number of the last release. Then
+   `bin/publish VERSION --dry-run`. It prints the commits since that release and does everything except
+   the upload. Stop when there is a commit that you cannot explain.
 4. When all of that passed: `bin/publish VERSION`. It downloads the release again at the end, as a
    PC does.
 
@@ -73,8 +95,9 @@ a key that the oldest PC in use knows.** `bin/publish` warns when that is not so
 
 All PCs know the spare key already.
 
-1. Stolen: change the GitHub password and delete its tokens first. The thief needs both, the key and
-   the account.
+1. Stolen: change the GitHub password and delete its tokens first. With the key, the account is all that
+   the thief still needs to send code to each PC. The account alone can change `main`, so look for commits
+   that you do not know.
 2. Copy the spare key from where it is to `~/.config/jiris/release-key`, with its `.pub` file. Move the
    old files away first.
 3. Move the old `release-key-spare.pub` away and run `bin/release-key`. It makes a new spare key.

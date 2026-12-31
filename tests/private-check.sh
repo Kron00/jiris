@@ -6,7 +6,8 @@
 #
 # On the owner's computer, ~/.config/jiris/private-terms has such words too: names, places and PCs.
 # A list of them in the repo would publish them. GitHub Actions has no secrets, so it checks only
-# the patterns. The output is only file:line, because its logs are public.
+# the patterns. bin/publish needs the file, and runs this a second time with it. The output is only
+# file:line, because its logs are public.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 self=tests/private-check.sh
@@ -26,9 +27,12 @@ check 'home folder' -P -e '/(home|Users)/(?!(octocat|tester|user|you)\b)[a-z][a-
 check 'tailnet name' -P -e '(?<![\w-])(?!(login|your-tailnet|example)\.)[a-z0-9-]+\.ts\.net\b'
 # The version of nvidia-curand looks like an address.
 check 'private address' -P -e '(?<!nvidia[_-]curand[- ])\b(?!(100\.64\.0\.0/10|10\.0\.0\.0/8|172\.16\.0\.0/12|192\.168\.0\.0/16)\b)(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b'
+terms=${JIRIS_HOME:-$HOME/.config/jiris}/private-terms
+[[ -f $terms || -n ${GITHUB_ACTIONS:-}${JIRIS_BOX:-} ]] ||
+  echo "WARNING: there is no $terms, so names, places and PCs of the owner are not checked" >&2
 while IFS= read -r term; do
   [[ -z $term ]] || check 'private term' -iP -e "(?<![a-z0-9])($term)(?![a-z0-9])"
-done < <(printf '%s\n' "${PRIVATE_TERMS:-}"; cat "${JIRIS_HOME:-$HOME/.config/jiris}/private-terms" 2>/dev/null)
+done < <(printf '%s\n' "${PRIVATE_TERMS:-}"; cat "$terms" 2>/dev/null)
 if ((found)); then
   echo "private-check: remove these before the repo is public" >&2
   exit 1

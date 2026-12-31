@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Asks if somebody knows a hole in the code of others that a release has. GitHub runs this each week.
+
+  bin/holes
+
+  Go itself and its modules     govulncheck, which looks only for what our code really calls
+  the packages of the detector  the database osv.dev, for each package from PyPI in pins.json
+
+It fails when there is one. The models and libedgetpu are in no database, and Ubuntu updates its own
+packages. The answer to a hole is a higher version in go.mod or pins.json, and a release.
+"""
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+GOVULNCHECK = "golang.org/x/vuln/cmd/govulncheck@v1.11.0"  # Go compares it with sum.golang.org
+OSV = os.environ.get("JIRIS_OSV_URL", "https://api.osv.dev/v1/querybatch")
+
+
+def packages():
+    pins = json.loads((ROOT / "detector/jiris_detect/pins.json").read_text())
+    return [pin["name"].split() for part in pins.values() for pin in part if "//files.pythonhosted.org/" in pin["url"]]
+
+
+def ask(found):
+    """The numbers of the known holes, a list for each package."""
+    body = {"queries": [{"package": {"ecosystem": "PyPI", "name": name}, "version": version} for name, version in found]}
+    request = urllib.request.Request(OSV, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as reply:
+        results = json.load(reply)["results"]
+    if len(results) != len(found):
+        sys.exit("holes: osv.dev did not answer for each package")
+    return [[hole["id"] for hole in result.get("vulns", [])] for result in results]
+
+
+def main():
+    bad = subprocess.run(["go", "run", GOVULNCHECK, "./..."], cwd=ROOT).returncode != 0
+    found = packages()
+    for (name, version), holes in zip(found, ask(found)):
+        print(f"holes: {name} {version}: {', '.join(holes) or 'none known'}")
+        bad = bad or bool(holes)
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

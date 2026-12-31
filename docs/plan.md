@@ -8,7 +8,8 @@ For agents. Update it when you finish a part.
   Tailscale, firewall, watchdogs (`stick/`). The stick brings the first pairing code and the first
   settings. `tests/vm-install.sh` installs it in a VM, cuts the power, and updates it.
 - Releases: `bin/bundle` builds the same bytes from the same commit, `bin/publish` signs on the
-  owner's computer, and GitHub Actions only runs `bin/check` (`docs/releases.md`).
+  owner's computer, and GitHub Actions only runs `bin/check` (`docs/releases.md`). Each week it also
+  asks for known holes in Go, its modules and the packages of the detector (`bin/holes`).
 - Updater with signed releases, health check, rollback and repair after a power cut
   (`jiris-update`, `tests/test_update.py`).
 - API contract (`api/openapi.yaml`). A test checks that every operation in it exists.
@@ -51,8 +52,10 @@ For agents. Update it when you finish a part.
 
 - **`jiris-apply` looks at its files each second.** A `systemd.path` unit missed changes: a file that is
   renamed right after it was made, and a change that comes when the service ends.
-- **Releases are signed on the owner's computer, not in GitHub Actions.** Whoever gets into the
-  GitHub account can then not send code to the cameras. The PCs know a second key that is offline.
+- **Releases are signed on the owner's computer, not in GitHub Actions.** The GitHub
+  account alone can then not make a release. It can change `main`, and so what the next release has:
+  `bin/publish` prints the commits, and runs their code where no key is visible. The PCs know a second
+  key that is offline.
 - **cloudflared comes from Cloudflare's apt repository** with its key in this repo, and a pin allows
   only this one package. `unattended-upgrades` updates it. It runs only when the owner turned access
   from outside on.
