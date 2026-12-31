@@ -58,9 +58,12 @@ func (a *Server) createExport(w http.ResponseWriter, r *http.Request, s *access.
 		in.Name = c.Name + " " + in.From.UTC().Format("2006-01-02 15.04.05")
 	}
 	e := model.Export{ID: store.NewID(), Name: in.Name, CameraID: c.ID, UserID: s.User.ID, From: in.From.UTC(), To: in.To.UTC(), Timelapse: in.Timelapse, State: "working", CreatedAt: time.Now().UTC()}
-	err := a.Exports.Add(r.Context(), e)
+	err := a.Exports.Add(r.Context(), &e)
 	if errors.Is(err, export.ErrBusy) {
 		return fail(http.StatusTooManyRequests, "too_many_exports", "wait until the exports before are ready")
+	}
+	if errors.Is(err, export.ErrFull) {
+		return fail(http.StatusConflict, "exports_full", "exports can use a fifth of the disk, so delete some first")
 	}
 	if err != nil {
 		return err

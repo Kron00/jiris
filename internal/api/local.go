@@ -99,12 +99,20 @@ func (a *Server) localAddresses() []string {
 	return list
 }
 
-func (a *Server) getLocal(w http.ResponseWriter, _ *http.Request, _ *access.Session) error {
+func (a *Server) getLocal(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
+	settings, err := a.Settings(r.Context())
+	if err != nil {
+		return err
+	}
+	var remote *string // a phone that was paired at home learns here how to come back from elsewhere
+	if settings.Remote.Enabled && settings.Remote.Address != "" {
+		remote = &settings.Remote.Address
+	}
 	list := []string{}
 	if a.Fingerprint != "" {
 		list = a.localAddresses()
 	}
-	return reply(w, 200, map[string]any{"addresses": list, "fingerprint": a.Fingerprint})
+	return reply(w, 200, map[string]any{"addresses": list, "fingerprint": a.Fingerprint, "remote": remote})
 }
 
 type pushTarget struct {

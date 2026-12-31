@@ -12,6 +12,9 @@ import (
 
 // Stream sends what happens to all apps that listen.
 type Stream struct {
+	// Beat is how often a connection shows that it lives, and looks if its phone may still listen.
+	Beat time.Duration
+
 	mutex sync.Mutex
 	next  int
 	apps  map[int]chan message
@@ -22,7 +25,7 @@ type message struct {
 	data           []byte
 }
 
-func NewStream() *Stream { return &Stream{apps: map[int]chan message{}} }
+func NewStream() *Stream { return &Stream{Beat: 20 * time.Second, apps: map[int]chan message{}} }
 
 // Send never waits. An app that does not keep up is disconnected, and then loads everything again.
 func (s *Stream) Send(name, cameraID string, v any) {
@@ -64,7 +67,7 @@ func (a *Server) openStream(w http.ResponseWriter, r *http.Request, s *access.Se
 	if err := out.Flush(); err != nil {
 		return nil
 	}
-	beat := time.NewTicker(20 * time.Second)
+	beat := time.NewTicker(a.Events.Beat)
 	defer beat.Stop()
 	for {
 		select {
@@ -79,10 +82,13 @@ func (a *Server) openStream(w http.ResponseWriter, r *http.Request, s *access.Se
 			}
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", m.name, m.data)
 		case <-beat.C:
-			// The phone can lose its access while it listens.
-			token := r.Header.Get("Authorization")
-			if _, err := a.Access.Check(r.Context(), token[min(len("Bearer "), len(token)):]); err != nil {
-				return nil
+			// The phone can lose its access, or some of its cameras, while it listens.
+			if s.TokenID != "" { // root on this PC has no token
+				now, err := a.Access.ByID(r.Context(), s.TokenID)
+				if err != nil {
+					return nil
+				}
+				s = now
 			}
 			fmt.Fprint(w, ": still here\n\n")
 		}
