@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -59,7 +60,7 @@ type camera struct {
 	sub      *hub
 	mutex    sync.Mutex
 	status   model.Status
-	open     *record.Segment // the file that is recorded right now
+	open     []record.Segment // the file that is recorded right now, after those that are not in the index yet
 	subRuns  bool
 	subUsed  time.Time
 }
@@ -301,8 +302,8 @@ func (s *sink) write() {
 		if err := s.m.Store.AddSegment(context.Background(), id, seg); err != nil {
 			s.log.Error("a recording is not in the index", "error", err)
 		}
-		s.c.setOpen(nil)
-	}, Progress: func(seg record.Segment) { s.c.setOpen(&seg) }}
+		s.c.closed(seg.Path)
+	}, Progress: s.c.progress}
 	broken := false
 	for item := range s.frames {
 		var err error
@@ -336,31 +337,45 @@ func (s *sink) write() {
 	}
 }
 
-func (c *camera) setOpen(seg *record.Segment) {
+// progress notes what an open file has.
+func (c *camera) progress(seg record.Segment) {
 	c.mutex.Lock()
-	c.open = seg
+	defer c.mutex.Unlock()
+	if n := len(c.open); n > 0 && c.open[n-1].Path == seg.Path {
+		c.open[n-1] = seg
+	} else {
+		c.open = append(c.open, seg)
+	}
+}
+
+// closed takes a file away that is in the index now.
+func (c *camera) closed(path string) {
+	c.mutex.Lock()
+	c.open = slices.DeleteFunc(c.open, func(s record.Segment) bool { return s.Path == path })
 	c.mutex.Unlock()
 }
 
-// Segments reads the recordings of a camera, with the file that is not complete yet.
+// Segments reads the recordings of a camera, with the files that are not in the index yet.
 func (m *Manager) Segments(ctx context.Context, id string, from, to time.Time) ([]record.Segment, error) {
 	m.mutex.Lock()
 	c := m.running[id]
 	m.mutex.Unlock()
-	var open *record.Segment
+	var open []record.Segment
 	if c != nil { // before the index: in between the file can move there, but never the other way
 		c.mutex.Lock()
-		open = c.open
+		open = slices.Clone(c.open)
 		c.mutex.Unlock()
 	}
 	list, err := m.Store.Segments(ctx, id, from, to)
-	if err != nil || open == nil || !open.Start.Before(to) || !open.End.After(from) {
-		return list, err
+	if err != nil {
+		return nil, err
 	}
-	if n := len(list); n > 0 && !list[n-1].Start.Before(open.Start) {
-		return list, nil
+	for _, s := range open {
+		if n := len(list); s.Start.Before(to) && s.End.After(from) && (n == 0 || list[n-1].Start.Before(s.Start)) {
+			list = append(list, s)
+		}
 	}
-	return append(list, *open), nil
+	return list, nil
 }
 
 // HasRecording says if there is a picture of this moment.
@@ -376,7 +391,7 @@ func (m *Manager) HasRecording(ctx context.Context, id string, at time.Time) (bo
 	}
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
-	return c.open != nil && at.After(c.open.Start.Add(-time.Second)) || c.status.Recording && time.Since(at) < 10*time.Second, nil
+	return len(c.open) > 0 && at.After(c.open[0].Start.Add(-time.Second)) || c.status.Recording && time.Since(at) < 10*time.Second, nil
 }
 
 // Recorded says when a camera has recordings.

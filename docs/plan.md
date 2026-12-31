@@ -47,8 +47,10 @@ For agents. Update it when you finish a part.
 - **cloudflared comes from Cloudflare's apt repository** with its key in this repo, and a pin allows
   only this one package. `unattended-upgrades` updates it. It runs only when the owner turned access
   from outside on.
-- **Recordings are one-minute fragmented MP4 files** with a part each second. A power cut loses one
-  part, and phones play them without converting.
+- **Recordings are one-minute fragmented MP4 files** with a part each second, and phones play them
+  without converting. An open file goes to the disk every two seconds, so a power cut loses about
+  three. A file comes into the index only when it is on the disk (`internal/record`). Other files
+  that have to survive go through `internal/safefile`.
 - **Accelerators run in a process of their own.** The Coral driver is old and can crash. Recording
   must not notice. A USB Coral needs only a user library. A PCIe Coral also needs the `gasket`
   kernel module, which Google no longer maintains, so it needs a community version for Linux 7.

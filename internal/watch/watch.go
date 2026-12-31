@@ -24,6 +24,7 @@ import (
 	"github.com/Kron00/jiris/internal/detect"
 	"github.com/Kron00/jiris/internal/media"
 	"github.com/Kron00/jiris/internal/model"
+	"github.com/Kron00/jiris/internal/safefile"
 	"github.com/Kron00/jiris/internal/store"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h265"
@@ -455,12 +456,9 @@ func (w *Watcher) keepPicture(id string, rgb []byte, f frame) {
 }
 
 func (w *Watcher) write(id string, data []byte) {
-	path := w.Picture(id)
-	if err := os.WriteFile(path+".new", data, 0o640); err != nil {
+	if err := safefile.Replace(w.Picture(id), data, 0o640); err != nil {
 		slog.Error("cannot save the picture of an event", "error", err)
-		return
 	}
-	os.Rename(path+".new", path)
 }
 
 // betterPicture takes the sharp picture from the recording, as soon as it is on the disk.
