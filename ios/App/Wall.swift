@@ -152,6 +152,7 @@ struct WallTile: View {
 
     var body: some View {
         let active = visible && store.tab == 0 && phase != .background && focus == nil
+        let showVideo = (visible || stream?.hasPicture == true) && store.tab == 0 && phase != .background && focus == nil
         Button {
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 Diagnostics.mark("open camera")
@@ -161,7 +162,7 @@ struct WallTile: View {
             }
             focus = Selection(id: camera.id)
         } label: {
-            PictureView(camera: camera, stream: stream, preview: preview, showVideo: active)
+            PictureView(camera: camera, stream: stream, preview: preview, showVideo: showVideo)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: Iris.radius))
         }

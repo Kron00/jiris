@@ -324,8 +324,17 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     let imgB = try makeTestImage(width: 32, height: 32, shade: 120)
     let imgC = try makeTestImage(width: 32, height: 32, shade: 200)
     let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+    let t0b = t0.addingTimeInterval(0.8)
     let t1 = t0.addingTimeInterval(60)
     let t2 = t0.addingTimeInterval(120)
+
+    // Two pictures within the same 2-second step must both be kept (keyed by exact time, not step).
+    let twoSameStep = Strips(memoryLimitBytes: 64_000, diskLimitBytes: 100_000, cacheDirectory: tempDir)
+    twoSameStep.insertForTesting(camera: "0", time: t0, image: imgA)
+    twoSameStep.insertForTesting(camera: "0", time: t0b, image: imgB)
+    #expect(twoSameStep.nearest("0", t0.addingTimeInterval(0.1))?.time == t0)
+    #expect(twoSameStep.nearest("0", t0.addingTimeInterval(0.7))?.time == t0b)
+    twoSameStep.clear()
 
     strips.insertForTesting(camera: "0", time: t1, image: imgB)
     strips.insertForTesting(camera: "0", time: t0, image: imgA)
