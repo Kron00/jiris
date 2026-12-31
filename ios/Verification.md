@@ -1,16 +1,16 @@
 # iOS verification for agents
 
-Use the committed Xcode project. If the target layout changes, regenerate it with XcodeGen 2.44.1 from `project.yml`. The only runtime package is WebRTC, pinned in the project and SwiftPM lockfile.
+Use the committed Xcode project. If the target layout changes, regenerate it with XcodeGen 2.44.1 from `project.yml`. The app uses only system frameworks and has no external Swift packages.
 
 ## Recorder fixture
 
-Run from this directory with Python 3.10 or later and ffmpeg with libx264.
+Run from this directory with Python 3.10 or later and ffmpeg with `libx264` and `libx265`.
 
 ```sh
 python3 MockServer/server.py --tiles 16
 ```
 
-The fixture listens only on localhost. It generates synthetic fMP4 HLS, thumbnails and an MP4 export in a temporary directory and returns HTTP 406 to WHEP offers. It has no real cameras, audio, notifications or account database. Its changes last until restart. Use the 16-tile configuration for scrolling measurements.
+The fixture listens only on localhost (default port `8799`, override with `--port`). It generates synthetic H.264 sub streams, H.265 main streams, 24-hour looping on-demand recordings, strip JPEG packs (`docs/stream.md`), legacy fMP4 HLS for `Review.swift`, thumbnails and an MP4 export in a temporary directory (`--media <dir>` reuses generated files across runs). Add `--delay 60 --rate 8` to simulate a phone network (`60 ms` one-way delay and `8 Mbit/s` shared cap). It has no real cameras, notifications or account database. Its changes last until restart. Use the 16-tile configuration for scrolling measurements.
 
 For interactive simulator use, create an ignored `Config/Local.xcconfig` with the following value. Remove the override before a distribution build.
 
@@ -43,31 +43,38 @@ UI tests use the Debug simulator argument `-mock` for an isolated session. This 
 
 The Debug simulator argument `-measure-wall` logs measurements to the `JIris` subsystem in category `Simulator`. Combined with `-mock` it restores a fixture admin session. Without `-mock` it uses the ordinary sign-in and Keychain path.
 
-For Release measurements, use the Release build command above with `SWIFT_ACTIVE_COMPILATION_CONDITIONS=JIRIS_METRICS` in place of `CODE_SIGNING_ALLOWED=NO`. This explicitly enables simulator counters, localhost and the optional `-main-hls` argument for exercising the main HLS route. A normal Release build excludes them. Install only on the chosen simulator, sign in through the fixture and keep the same session between runs. Use the device tools for input and launch. Read only the JIris subsystem in the simulator log.
+For Release measurements, use the Release build command above with `SWIFT_ACTIVE_COMPILATION_CONDITIONS=JIRIS_METRICS` in place of `CODE_SIGNING_ALLOWED=NO`. This explicitly enables simulator counters and localhost HTTP. A normal Release build excludes them. Install only on the chosen simulator, sign in through the fixture and keep the same session between runs. Use the device tools for input and launch. Read only the JIris subsystem in the simulator log.
 
-Use both `--tiles 4` and `--tiles 16` with the single-column wall so both scroll. Take the median of three process launches per configuration. Pan up and back 200 points over 1.15 seconds each way. Then fling 440 points up and back. Count the first pair and a warmed pair separately. Wait for deceleration before reading the counters.
+Use `--tiles 4` for home and phone-network startup/tap/playback latency and `--tiles 16` with the single-column `Large` wall for scrolling and memory measurements. Take the median of three process launches per configuration. Pan up and back 200 points over 1.15 seconds each way. Then fling 440 points up and back. Count the first pair and a warmed pair separately. Wait for deceleration before reading the counters.
 
-- Warm the snapshot cache with one visit, then relaunch the app process with the device tools. The startup interval is process creation to the second display-link callback after the cached still is assigned. This is a display estimate. XCTest launches also include automation startup.
+- Warm the snapshot and camera-list cache with one visit, then relaunch the app process with the device tools. The startup cached-picture interval is process creation to the second display-link callback after the first cached still is assigned. The first live picture interval (`tile stream`) is process creation to the first decoded live frame enqueued on a wall tile. XCTest launches also include automation startup.
 - The scrolling test uses XCTest's scrolling and deceleration signpost metric. The simulator can report duration alone. A display link separately counts gaps longer than the nearest 60 Hz interval while scrolling. This measures main-thread callback timing. It cannot count frames actually presented by a physical display.
-- The open/close test waits for the main stream to decode a frame on each of 20 visits. Compare process physical footprint 800 ms after each close. Compare warmed iterations separately from initial decoder and UI allocation.
-- For a stall check, suspend only the local mock process long enough to drain the HLS buffer. The video must lose the live indicator and show the localized stale warning, then reconnect after the fixture resumes.
+- The open/close test waits for the main H.265 stream to decode a frame (`camera.main.ready`) on each of 20 visits. Compare process physical footprint 800 ms after each close. Compare warmed iterations separately from initial decoder and UI allocation.
+- For a stall check, suspend only the local mock process (`SIGSTOP`) for 5 seconds. Live tiles must lose the live indicator and show the localized stale warning (`Not live`) after 3 seconds without a frame, then reconnect automatically after `SIGCONT`.
 
 Run the root private check before pushing. Keep local configurations, screenshots, recordings, generated video, certificates, logs and build products out of version control.
 
-### Release reference run
+### Release reference run (Direct HTTP Stream vs WebRTC/HLS)
 
-iPhone 17 simulator, 60 Hz display link, one column, optimized Swift, fixture signed in via Keychain. The baseline was 395ce64 with the same timing probes and exact fixture tile counts. Time values below are medians of three new processes using a warm disk cache. The layout checkpoint is the first task on the launch view. Only the first camera's cached image is shown during launch, marked stale.
+iPhone 17 simulator (iOS 27.3), 60 Hz display link, optimized Release Swift (`JIRIS_METRICS`), fixture signed in via Keychain, warm disk cache. Baseline (`Before`) was `origin/live-instant` (WebRTC + HLS fallback; the fixture returned HTTP 406 immediately to WHEP, whereas a real box away from home also waited 3000 ms for STUN before falling back to HLS). `After` is `app-stream` (direct HTTP streaming per `docs/stream.md`). Latency values are medians of three cold process launches (`--tiles 4`); scrolling and 20-open memory used `--tiles 16` in single-column `Large` layout.
 
-| Metric | Four before | Four after | Sixteen before | Sixteen after |
+| Metric | Home before | Home after | Phone before (`60 ms`, `8 Mbit/s`) | Phone after (`60 ms`, `8 Mbit/s`) |
 |---|---:|---:|---:|---:|
-| First app code, ms from process creation | 233 | 234 | 234 | 237 |
-| Keychain start, ms from process creation | 1145 | 236 | 1151 | 238 |
-| Keychain read duration, ms | 4 | 8 | 4 | 8 |
-| JPEG decode duration, ms | 36 | 35 | 38 | 36 |
-| Decoded JPEG ready, ms from process creation | 1185 | 282 | 1193 | 287 |
-| First layout checkpoint, ms from process creation | 1284 | 1275 | 1285 | 1281 |
-| Cached display estimate, ms from process creation | 1952 | 1794 | 1954 | 1839 |
-| Missed callbacks during slow gestures | 0 | 0 | 0 | 0 |
-| Missed callbacks during rapid flings | 0 | 0 | 10 | 8 |
+| First app code (`entry`), ms | 272 | 245 | 265 | 247 |
+| App initialized, ms | — | 304 | — | 311 |
+| `didFinishLaunching`, ms | 1290 | 1294 | 1330 | 1533 |
+| Process start to first cached picture, ms | 1913 | 2689 | 1797 | 3034 |
+| Process start to first LIVE picture (`tile stream`), ms | 3378 | 1127 | 3874 | 1364 |
+| Tap camera to first large picture (`main`), ms | 544 | 30.6 | 608 | 111.1 |
+| `play` to first picture, ms | 517 | 4.0 | 877 | 72.8 |
+| Missed 60 Hz callbacks, 16-tile slow pans (first / warmed) | 2 / 0 | 3 / 0 | — | — |
+| Missed 60 Hz callbacks, 16-tile rapid flings (first / warmed) | 0 / 0 | 0 / 0 | — | — |
+| Physical memory after 20 opens (`phys_footprint`), MB | 93.3 | 86.4 | — | — |
+| Release simulator app bundle size (`JIris.app`), MB | 34.4 | 6.5 | — | — |
 
-With sixteen cameras, the reverse gesture began 1.65 seconds after the first command returned, while the wall was still decelerating. Allowing 4.5 seconds between the flings gave zero misses over 343 measured intervals before and 345 after. Retest both cases on a phone. The one-second cached display target remains open. The launch delegate's first checkpoint was already 1.16 seconds after process creation on this simulator. No database is opened during launch.
+Notes from the reference run:
+- Prewarmed wall live streams decoded and enqueued their first H.264 frame at `1127 ms` (home) and `1364 ms` (phone) from `p_starttime` — **167–170 ms before `didFinishLaunching` completed** on this simulator (`1294 ms` / `1533 ms`). The `< 400 ms` / `< 900 ms` absolute process-start targets remain bounded on the iOS Simulator by SpringBoard/dyld/UIKit launch time (and high concurrent host load of `38–189` during the shared-Mac run); retest cold process launch on a physical iPhone.
+- `Process start to first cached picture` before rendered only a single dimmed still on a minimal splash view (`StartingWall`) and waited until `3378 ms` for live video; after renders the full wall (`Home` + all cached stills at 100% + live `VideoSurface` layers already decoded) on frame 1 (`still assigned` at `1695 ms` home / `2074 ms` phone).
+- All 611 display-link callbacks across the four 16-tile rapid flings (first and warmed pairs) had `0` misses (longest interval `16.67 ms`), and `WallPerformance.testScrolling` measured `2.483 s` average (`0.553%` RSD).
+- Physical memory after 20 opens plateaued from visit 10 (`86.3 MB`) through visit 20 (`86.4 MB`), with no leak.
+- Stall check passed: `SIGSTOP` for `5.2 s` switched visible tiles from `Live` to `Not live`, and `SIGCONT` restored `Live` within `3.5 s`.
