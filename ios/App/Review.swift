@@ -583,26 +583,18 @@ struct Review: View {
                         EmptyScene(title: L.noCameras, symbol: "video.slash")
                     } else if landscape {
                         VStack(spacing: 0) {
-                            HStack {
-                                cameras
-                                Spacer()
-                                Readout(deck: deck).frame(maxWidth: 240, maxHeight: 46)
-                                Spacer()
-                                sound
-                                actions
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, Iris.inset)
-                            .background(alignment: .top) {
-                                LinearGradient(colors: [.black.opacity(0.5), .clear],
-                                    startPoint: .top, endPoint: .bottom)
-                                    .ignoresSafeArea().allowsHitTesting(false)
-                            }
                             Spacer(minLength: 0)
                             VStack(spacing: 0) {
-                                rail.frame(height: 96)
-                                transport
+                                rail.frame(height: 142)
+                                HStack(spacing: 0) {
+                                    cameras.frame(width: 44, height: 44)
+                                    Readout(deck: deck).frame(maxWidth: 178, maxHeight: 44)
+                                    transport
+                                    sound.frame(width: 44, height: 44)
+                                    actions.frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.white)
                             }
                             .padding(.top, 6)
                             .background(.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
@@ -652,11 +644,11 @@ struct Review: View {
             .onDisappear { deck.stop() }
             .task(id: deck.lastAction) {
                 if deck.moving { hidden = false }
-                try? await Task.sleep(for: .seconds(3))
-                if !Task.isCancelled && landscape && deck.playing && !deck.moving && !UIAccessibility.isVoiceOverRunning
-                {
-                    hidden = true
-                }
+                guard landscape, !hidden, !UIAccessibility.isVoiceOverRunning else { return }
+                repeat {
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                } while deck.rail?.tracking == true
+                if !deck.moving && deck.selection == nil { hidden = true }
             }
             .onChange(of: deck.camera) { panY = 0 }
             .onChange(of: landscape) {
@@ -835,6 +827,7 @@ struct Review: View {
             } else {
                 Button(L.close, systemImage: "xmark") {
                     deck.selection = nil
+                    deck.lastAction = .now
                     deck.rail?.paint()
                 }
             }
@@ -905,29 +898,33 @@ struct Review: View {
             }.padding(.horizontal, 16).frame(minHeight: 56)
         } else {
             HStack(spacing: 0) {
-                speed
-                if !landscape { sound }
-                Spacer(minLength: 0)
-                Button(L.previousEvent, systemImage: "backward.end.fill") {
-                    if let event = deck.event(false) { deck.jumpEvent(event) }
-                }.disabled(deck.event(false) == nil).accessibilityIdentifier("review.previous")
+                HStack(spacing: 0) {
+                    speed
+                    if !landscape { sound }
+                    Spacer(minLength: 0)
+                    Button(L.previousEvent, systemImage: "backward.end.fill") {
+                        if let event = deck.event(false) { deck.jumpEvent(event) }
+                    }.disabled(deck.event(false) == nil).accessibilityIdentifier("review.previous")
+                }.frame(maxWidth: .infinity)
                 Button(deck.playing ? L.pause : L.play, systemImage: deck.playing ? "pause.fill" : "play.fill") {
                     deck.toggle()
                 }.accessibilityIdentifier(deck.playing ? "review.playing" : "review.paused")
                     .buttonStyle(TransportButton(primary: true))
-                Button(L.nextEvent, systemImage: "forward.end.fill") {
-                    if let event = deck.event(true) { deck.jumpEvent(event) }
-                }.disabled(deck.event(true) == nil).accessibilityIdentifier("review.next")
-                Spacer(minLength: 0)
-                Button { deck.seek(.now) } label: {
-                    HStack(spacing: 4) {
-                        Circle().fill(liveIndicator).frame(width: 7, height: 7)
-                        Text(L.live).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                }.accessibilityLabel(L.goNow).accessibilityIdentifier("review.now")
+                HStack(spacing: 0) {
+                    Button(L.nextEvent, systemImage: "forward.end.fill") {
+                        if let event = deck.event(true) { deck.jumpEvent(event) }
+                    }.disabled(deck.event(true) == nil).accessibilityIdentifier("review.next")
+                    Spacer(minLength: 0)
+                    Button { deck.seek(.now) } label: {
+                        HStack(spacing: 4) {
+                            Circle().fill(liveIndicator).frame(width: 7, height: 7)
+                            Text(L.live).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                    }.accessibilityLabel(L.goNow).accessibilityIdentifier("review.now")
+                }.frame(maxWidth: .infinity)
             }
             .font(.title3.bold()).labelStyle(.iconOnly).buttonStyle(TransportButton())
-            .padding(.horizontal, Iris.inset).frame(maxWidth: 520)
+            .padding(.horizontal, 8).frame(maxWidth: 520)
         }
     }
 }

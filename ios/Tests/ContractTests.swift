@@ -669,6 +669,21 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(events.grouped(spacing: 86400, anchor: nil).counts == [events.count])
 }
 
+@Test func groupPhotoAndIconUseTheMostImportantDetectionUnlessExplicitlySelected() {
+    let time = Date(timeIntervalSince1970: 200)
+    let marks = ["motion", "dog", "car", "person"].enumerated().map { i, word in
+        Timeline.Mark(id: String(i), label: word, from: time, to: time.addingTimeInterval(7))
+    }
+    for size in 1...4 {
+        let photos = Array(marks.prefix(size)).representatives(counts: [size], anchor: nil)
+        #expect(photos.first?.label == marks[size - 1].label)
+    }
+    #expect(marks.representatives(counts: [4], anchor: marks[1]).first?.label == "dog")
+    #expect(!marks[3].contains(time.addingTimeInterval(-1)))
+    #expect(marks[3].contains(time.addingTimeInterval(5)))
+    #expect(!marks[3].contains(time.addingTimeInterval(8)))
+}
+
 @Test func pairingGatesAllTrafficIncludingPinnedProbes() throws {
     let known = try #require(URL(string: "https://box.example.com"))
     let pin = String(repeating: "a", count: 64)

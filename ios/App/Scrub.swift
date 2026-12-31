@@ -23,6 +23,22 @@ struct ScrubScale {
     }
 }
 
+extension Timeline.Mark {
+    var priority: Int {
+        switch label {
+        case "person": 0
+        case "car", "bus", "truck", "motorcycle", "bicycle": 1
+        case "dog", "cat", "bird", "horse", "sheep", "cow", "bear": 2
+        case "motion": 4
+        default: 3
+        }
+    }
+
+    func contains(_ date: Date) -> Bool {
+        date >= from && date <= (to ?? .now)
+    }
+}
+
 extension Array where Element == Timeline.Mark {
     // A jump lands three seconds before the event. Skip that same event in
     // both directions until playback passes it, including keyframe rounding.
@@ -74,6 +90,21 @@ extension Array where Element == Timeline.Mark {
         return (marks, counts)
     }
 
+    // Group positions stay tied to the ruler. Choosing a more important subject
+    // changes its picture, symbol and tap target without shifting the group.
+    func representatives(counts: [Int], anchor: Timeline.Mark?) -> [Timeline.Mark] {
+        var index = 0
+        return counts.map { size in
+            defer { index += size }
+            var best = self[index]
+            for mark in self[index..<(index + size)] {
+                if mark.id == anchor?.id { return mark }
+                if mark.priority < best.priority { best = mark }
+            }
+            return best
+        }
+    }
+
     func lowerBound(_ date: Date) -> Int {
         var low = 0
         var high = count
@@ -117,7 +148,9 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     private var adjusting: Int?
     private var scaleAtStart = 0.0
     private var filmAnchor = 0.0
+    private var positions = [Timeline.Mark]()
     private(set) var visibleMarks = [Timeline.Mark]()
+    var tracking: Bool { scroll.isTracking || pinchActive || adjusting != nil }
     private var groupSizes = [Int]()
     private var badgeStep = 0.0
     private var anchor: Timeline.Mark?
@@ -420,23 +453,25 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         if version != deck.days.version || abs(badgeStep - separation) > separation * 0.05 {
             version = deck.days.version
             badgeStep = separation
-            (visibleMarks, groupSizes) = deck.days.marks.grouped(spacing: separation, anchor: anchor)
+            (positions, groupSizes) = deck.days.marks.grouped(spacing: separation, anchor: anchor)
+            visibleMarks = deck.days.marks.representatives(counts: groupSizes, anchor: anchor)
         }
-        let marks = visibleMarks
+        let marks = positions
         var i = marks.lowerBound(start.addingTimeInterval(-eventSide * seconds))
         while i < marks.count, marks[i].from <= last {
-            let mark = marks[i]
-            let x = size.x(mark.from, at: date)
+            let mark = visibleMarks[i]
+            let x = size.x(marks[i].from, at: date)
             let icon = icon(mark.label)
             let side = eventSide
             let y = bar + 10
-            let photo = deck.previews.event(mark.id) ?? deck.nearest(deck.camera, mark.from)?.image
-            let active = abs(x - center) <= side / 2
+            let photo = deck.previews.event(mark.id)
+            let active = mark.contains(date)
             badges.put(x - 1, bar, 2, 11, .white, radius: 1)
             if active {
                 badges.put(x - side / 2 - 2, y - 2, side + 4, side + 4, .white, radius: Iris.radius + 2)
                 let caption = label(L.label(mark.label) + "  " + time.string(from: mark.from), width: 174)
-                badges.put(center - 87, y + side + 4, 174, 16, .clear, caption.cgImage)
+                let left = min(max(0, x - 87), max(0, bounds.width - 174))
+                badges.put(left, y + side + 4, 174, 16, .clear, caption.cgImage)
             }
             badges.put(x - side / 2, y, side, side, railColor, photo, radius: Iris.radius)
             badges.put(x - side / 2, y + side - 21, 21, 21, .black, icon.cgImage, radius: 10.5)
@@ -586,11 +621,18 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     func event(_ id: String) -> CGImage? { pictures.object(forKey: id as NSString)?.cgImage }
 
     func loadEvents(_ api: API, marks: [Timeline.Mark], at time: Date, window: Double) {
-        let start = marks.lowerBound(time.addingTimeInterval(-window * 0.6))
-        var i = start
-        while i < marks.count, marks[i].from <= time.addingTimeInterval(window * 0.6), eventTasks.count < 4 {
-            let mark = marks[i]
-            i += 1
+        // Visit the visible groups first, then warm the neighbouring hours.
+        // Limit the working set so prefetch cannot evict the photos on screen.
+        let reach = window * 0.6 + 7200
+        var right = marks.lowerBound(time)
+        var left = right - 1
+        for _ in 0..<24 {
+            guard eventTasks.count < 4 else { break }
+            let before = left >= 0 ? time.timeIntervalSince(marks[left].from) : Double.infinity
+            let after = right < marks.count ? marks[right].from.timeIntervalSince(time) : Double.infinity
+            guard min(before, after) <= reach else { break }
+            let mark = marks[before < after ? left : right]
+            if before < after { left -= 1 } else { right += 1 }
             let id = mark.id
             guard id.isIdentifier, event(id) == nil, eventTasks[id] == nil,
                 retry[id, default: .distantPast] <= .now else { continue }
