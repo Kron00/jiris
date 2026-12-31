@@ -11,6 +11,11 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
+| `jiris.fullScreen` | Single camera viewer | Full screen | 30 | — |
+| `jiris.exitFullScreen` | Single camera viewer | Exit full screen | 30 | — |
+| `jiris.otherCameras` | Single camera viewer | Other cameras | 30 | — |
+| `jiris.cameraEvents` | Single camera viewer | Recent events | 30 | — |
+| `jiris.allEvents` | Single camera viewer | See all | 30 | — |
 | `jiris.previousEvent` | Recordings transport, VoiceOver | Jump to the previous event | 30 | — |
 | `jiris.connectTitle` | Sign-in and account | Connect to this recorder? | 30 | — |
 | `jiris.connectMessage` | Sign-in and account | This link goes to %@. Continue only if you expected it from the person who runs the cameras. A stranger could send a link like this to steal your password. | 200 | %@ host |

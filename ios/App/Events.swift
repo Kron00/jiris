@@ -121,6 +121,12 @@ struct EventsView: View {
                     }.irisList().navigationTitle(L.filters).toolbar { Button(L.done) { filtering = false } }
                 }.presentationDetents([.medium, .large])
             }
+            .onChange(of: store.eventsCamera, initial: true) {
+                if let id = store.eventsCamera {
+                    filter = EventFilter(camera: id)
+                    store.eventsCamera = nil
+                }
+            }
             .task(id: filter.query + [.init(name: "revision", value: String(store.revision))]) { await load() }
             .refreshable { await load() }
         }
@@ -174,7 +180,7 @@ struct Thumbnail: View {
     }
 }
 /// A detection belongs to one still. Never reuse the rectangle on frames of the recording.
-private struct EventPhoto: View {
+struct EventPhoto: View {
     @Environment(Store.self) private var store
     @Environment(\.displayScale) private var scale
     let event: Event

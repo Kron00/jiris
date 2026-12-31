@@ -35,6 +35,8 @@ For agents. Update it when you finish a part.
   minutes, and live video started within three seconds.
 - Release 0.1.0 is out, and the owner's app is on TestFlight. A timer on the owner's computer keeps it
   there (`ios/README.md`).
+- The single-camera viewer keeps the same display layer through rotation, with pinch and pan,
+  camera switching, recent events and a link to that camera on the timeline (`ios/App/Viewer.swift`).
 - The iOS app asks before pairing with an unfamiliar recorder or a pinned local address. It queues
   offline sign-outs in Keychain. Admins can revoke a user's access and see which tokens belong to agents.
 

@@ -242,20 +242,6 @@ struct SectionLabel: View {
     }
 }
 
-struct CameraActionLabel: LabelStyle {
-    @Environment(\.verticalSizeClass) private var height
-    @Environment(\.dynamicTypeSize) private var type
-
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: 8) {
-            configuration.icon.font(.title2.weight(.medium))
-            if height != .compact && !type.isAccessibilitySize {
-                configuration.title.font(.caption.weight(.semibold))
-            }
-        }.frame(minWidth: 48)
-    }
-}
-
 // Show the existing localized failure after the alert is dismissed, instead
 // of leaving the initial progress indicator running behind it.
 struct LoadingScene: View {

@@ -235,6 +235,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail('camera_offline', 503)
         which = 'sub' if query.get('stream', ['main'])[0] == 'sub' else 'main'
         want_audio = query.get('audio', ['false'])[0].lower() == 'true'
+        if which == 'main':
+            with self.server.count_lock:
+                counts = self.server.main_requests
+                counts[camera_id] = counts.get(camera_id, 0) + 1
         loop = self.server.loops[self.media_key(camera_id)][which]
 
         self.send_response(200)
@@ -443,6 +447,9 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get('Content-Length', '0'))
         body = json.loads(self.rfile.read(length)) if length and self.headers.get_content_type() == 'application/json' else {}
         method = self.command
+        if path == 'mock/main-requests':
+            with self.server.count_lock:
+                return self.reply(self.server.main_requests.copy())
         if path == 'health':
             return self.reply(dict(ok=True, version='0.1.0'))
         if path == 'login':
@@ -619,6 +626,8 @@ if __name__ == '__main__':
         cameras.append(camera)
     with tempfile.TemporaryDirectory() as temp:
         server = ThreadingHTTPServer(('localhost', args.port), Handler)
+        server.count_lock = Lock()
+        server.main_requests = {}
         server.media = args.media or Path(temp)
         server.media.mkdir(exist_ok=True, parents=True)
         server.delay_s = max(0.0, args.delay / 1000.0)

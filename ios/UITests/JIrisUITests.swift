@@ -120,3 +120,50 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(app.buttons["review.files"].waitForExistence(timeout: 8))
     }
 }
+
+extension JIrisUITests {
+    @MainActor
+    func testViewerRotationControlsAndSwipe() async throws {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = login("viewer")
+        app.buttons["camera.0"].tap()
+        let picture = app.descendants(matching: .any)["camera.main.ready"]
+        XCTAssertTrue(picture.waitForExistence(timeout: 12))
+        let first = picture.label
+        let expand = app.buttons["camera.fullscreen"]
+        let close = app.buttons["camera.close"]
+        func requests() async throws -> Int {
+            let url = try XCTUnwrap(URL(string: "http://localhost:8799/mock/main-requests"))
+            let (data, _) = try await URLSession.shared.data(from: url)
+            return try XCTUnwrap(JSONDecoder().decode([String: Int].self, from: data)["0"])
+        }
+        let initial = try await requests()
+        expand.tap()
+        let landscape = NSPredicate { object, _ in
+            guard let frame = (object as? XCUIApplication)?.frame else { return false }
+            return frame.width > frame.height
+        }
+        let rotated = XCTNSPredicateExpectation(predicate: landscape, object: app)
+        await fulfillment(of: [rotated], timeout: 5)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+        picture.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        expand.tap()
+        XCTAssertTrue(app.buttons["camera.switch.1"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        let after = try await requests()
+        XCTAssertEqual(initial, after)
+        picture.swipeLeft()
+        XCTAssertTrue(app.buttons["camera.switch.0"].waitForExistence(timeout: 5))
+        XCTAssertTrue(picture.waitForExistence(timeout: 12))
+        XCTAssertNotEqual(picture.label, first)
+        picture.swipeRight()
+        XCTAssertTrue(picture.wait(for: \.label, toEqual: first, timeout: 10))
+        picture.swipeDown()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+    }
+}

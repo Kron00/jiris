@@ -709,3 +709,12 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     current().wrappedValue = .featured
     #expect(defaults.integer(forKey: key) == 0)
 }
+
+@Test func viewerZoomStopsAtNativePixels() {
+    let uhd = CGSize(width: 3840, height: 2160)
+    let phone = CGSize(width: 400, height: 225)
+    #expect(ViewerZoom.limit(pixels: uhd, fit: phone, scale: 3) == 3.2)
+    #expect(ViewerZoom.limit(pixels: uhd, fit: CGSize(width: 960, height: 540), scale: 2) == 2)
+    #expect(ViewerZoom.limit(pixels: CGSize(width: 640, height: 360), fit: phone, scale: 3) == 1)
+    #expect(ViewerZoom.limit(pixels: uhd, fit: .zero, scale: 3) == 1)
+}

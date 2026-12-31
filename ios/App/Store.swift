@@ -75,6 +75,8 @@ import UserNotifications
     var revision = 0
     var notice: String?
     var push: PushTarget?
+    var recordingsCamera: String?
+    var eventsCamera: String?
     var selectedEvent: Event?
     var pendingEvent: String?
     var tab = 0 {

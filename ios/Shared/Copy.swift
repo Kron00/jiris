@@ -1,6 +1,11 @@
 import Foundation
 
 enum L {
+    static var allEvents: String { String(localized: "jiris.allEvents") }
+    static var cameraEvents: String { String(localized: "jiris.cameraEvents") }
+    static var otherCameras: String { String(localized: "jiris.otherCameras") }
+    static var exitFullScreen: String { String(localized: "jiris.exitFullScreen") }
+    static var fullScreen: String { String(localized: "jiris.fullScreen") }
     static var basicLoginNote: String { String(localized: "jiris.basicLoginNote") }
     static var basicLogin: String { String(localized: "jiris.basicLogin") }
     static var useInvitation: String { String(localized: "jiris.useInvitation") }
