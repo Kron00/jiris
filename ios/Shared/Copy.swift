@@ -16,6 +16,7 @@ enum L {
     static var all: String { String(localized: "jiris.all") }
     static var area: String { String(localized: "jiris.area") }
     static var audio: String { String(localized: "jiris.audio") }
+    static var automatic: String { String(localized: "jiris.automatic") }
     static var available: String { String(localized: "jiris.available") }
     static var badStream: String { String(localized: "jiris.badStream") }
     static var before: String { String(localized: "jiris.before") }
@@ -27,6 +28,7 @@ enum L {
     static var cameraAddress: String { String(localized: "jiris.cameraAddress") }
     static var cameraLogin: String { String(localized: "jiris.cameraLogin") }
     static var cameras: String { String(localized: "jiris.cameras") }
+    static var cannotUndo: String { String(localized: "jiris.cannotUndo") }
     static var capacity: String { String(localized: "jiris.capacity") }
     static var car: String { String(localized: "jiris.car") }
     static var cat: String { String(localized: "jiris.cat") }
@@ -61,6 +63,7 @@ enum L {
     static var deleteUser: String { String(localized: "jiris.deleteUser") }
     static var detection: String { String(localized: "jiris.detection") }
     static var devices: String { String(localized: "jiris.devices") }
+    static var disableNotifications: String { String(localized: "jiris.disableNotifications") }
     static var disabled: String { String(localized: "jiris.disabled") }
     static var discover: String { String(localized: "jiris.discover") }
     static var disks: String { String(localized: "jiris.disks") }
@@ -70,6 +73,10 @@ enum L {
     static var drawHint: String { String(localized: "jiris.drawHint") }
     static var edit: String { String(localized: "jiris.edit") }
     static var email: String { String(localized: "jiris.email") }
+    static var emailHost: String { String(localized: "jiris.emailHost") }
+    static var enable: String { String(localized: "jiris.enable") }
+    static var enableMQTT: String { String(localized: "jiris.enableMQTT") }
+    static var enableMail: String { String(localized: "jiris.enableMail") }
     static var enabled: String { String(localized: "jiris.enabled") }
     static var end: String { String(localized: "jiris.end") }
     static var events: String { String(localized: "jiris.events") }
@@ -82,6 +89,7 @@ enum L {
     static var filters: String { String(localized: "jiris.filters") }
     static var forbidden: String { String(localized: "jiris.forbidden") }
     static var fri: String { String(localized: "jiris.fri") }
+    static var goNow: String { String(localized: "jiris.goNow") }
     static var good: String { String(localized: "jiris.good") }
     static var grid: String { String(localized: "jiris.grid") }
     static var hardware: String { String(localized: "jiris.hardware") }
@@ -98,6 +106,7 @@ enum L {
     static var invite: String { String(localized: "jiris.invite") }
     static var inviteHint: String { String(localized: "jiris.inviteHint") }
     static var large: String { String(localized: "jiris.large") }
+    static var lastAdmin: String { String(localized: "jiris.lastAdmin") }
     static var layout: String { String(localized: "jiris.layout") }
     static var left: String { String(localized: "jiris.left") }
     static var limit: String { String(localized: "jiris.limit") }
@@ -113,6 +122,7 @@ enum L {
     static var minimum: String { String(localized: "jiris.minimum") }
     static var minimumScore: String { String(localized: "jiris.minimumScore") }
     static var missing: String { String(localized: "jiris.missing") }
+    static var missingItem: String { String(localized: "jiris.missingItem") }
     static var mode: String { String(localized: "jiris.mode") }
     static var model: String { String(localized: "jiris.model") }
     static var mon: String { String(localized: "jiris.mon") }
@@ -121,18 +131,23 @@ enum L {
     static var motorcycle: String { String(localized: "jiris.motorcycle") }
     static var move: String { String(localized: "jiris.move") }
     static var mqtt: String { String(localized: "jiris.mqtt") }
+    static var mqttAddress: String { String(localized: "jiris.mqttAddress") }
     static var mute: String { String(localized: "jiris.mute") }
     static var name: String { String(localized: "jiris.name") }
     static var network: String { String(localized: "jiris.network") }
     static var newPassword: String { String(localized: "jiris.newPassword") }
     static var nextEvent: String { String(localized: "jiris.nextEvent") }
+    static var noAudio: String { String(localized: "jiris.noAudio") }
     static var noCameras: String { String(localized: "jiris.noCameras") }
     static var noEvents: String { String(localized: "jiris.noEvents") }
+    static var noRecording: String { String(localized: "jiris.noRecording") }
     static var noRoute: String { String(localized: "jiris.noRoute") }
     static var notLive: String { String(localized: "jiris.notLive") }
     static var notes: String { String(localized: "jiris.notes") }
+    static var notificationSaved: String { String(localized: "jiris.notificationSaved") }
     static var notifications: String { String(localized: "jiris.notifications") }
     static var notificationsOff: String { String(localized: "jiris.notificationsOff") }
+    static var notify: String { String(localized: "jiris.notify") }
     static var nvidia: String { String(localized: "jiris.nvidia") }
     static var off: String { String(localized: "jiris.off") }
     static var offline: String { String(localized: "jiris.offline") }
@@ -148,12 +163,17 @@ enum L {
     static var pairCode: String { String(localized: "jiris.pairCode") }
     static var password: String { String(localized: "jiris.password") }
     static var pause: String { String(localized: "jiris.pause") }
+    static var permissionDenied: String { String(localized: "jiris.permissionDenied") }
     static var person: String { String(localized: "jiris.person") }
+    static var photoAccess: String { String(localized: "jiris.photoAccess") }
     static var photos: String { String(localized: "jiris.photos") }
     static var picture: String { String(localized: "jiris.picture") }
+    static var pinError: String { String(localized: "jiris.pinError") }
     static var pip: String { String(localized: "jiris.pip") }
     static var plates: String { String(localized: "jiris.plates") }
     static var play: String { String(localized: "jiris.play") }
+    static var port: String { String(localized: "jiris.port") }
+    static var prefix: String { String(localized: "jiris.prefix") }
     static var preset: String { String(localized: "jiris.preset") }
     static var previousWindow: String { String(localized: "jiris.previousWindow") }
     static var priority: String { String(localized: "jiris.priority") }
@@ -162,19 +182,26 @@ enum L {
     static var profiles: String { String(localized: "jiris.profiles") }
     static var ptzpreset: String { String(localized: "jiris.ptzpreset") }
     static var push: String { String(localized: "jiris.push") }
-    static var pushBody: String { String(localized: "jiris.pushBody") }
-    static var pushTitle: String { String(localized: "jiris.pushTitle") }
     static var ready: String { String(localized: "jiris.ready") }
     static var recipients: String { String(localized: "jiris.recipients") }
+    static var reconnect: String { String(localized: "jiris.reconnect") }
     static var recorded: String { String(localized: "jiris.recorded") }
     static var recorder: String { String(localized: "jiris.recorder") }
     static var recording: String { String(localized: "jiris.recording") }
     static var regions: String { String(localized: "jiris.regions") }
+    static var remote: String { String(localized: "jiris.remote") }
+    static var remoteExplain: String { String(localized: "jiris.remoteExplain") }
+    static var remoteHost: String { String(localized: "jiris.remoteHost") }
+    static var remoteWarning: String { String(localized: "jiris.remoteWarning") }
     static var remove: String { String(localized: "jiris.remove") }
     static var removeCamera: String { String(localized: "jiris.removeCamera") }
+    static var reserve: String { String(localized: "jiris.reserve") }
     static var reset: String { String(localized: "jiris.reset") }
     static var restart: String { String(localized: "jiris.restart") }
+    static var retention: String { String(localized: "jiris.retention") }
+    static var retentionAuto: String { String(localized: "jiris.retentionAuto") }
     static var review: String { String(localized: "jiris.review") }
+    static var reviewTime: String { String(localized: "jiris.reviewTime") }
     static var revoke: String { String(localized: "jiris.revoke") }
     static var right: String { String(localized: "jiris.right") }
     static var role: String { String(localized: "jiris.role") }
@@ -187,20 +214,26 @@ enum L {
     static var scan: String { String(localized: "jiris.scan") }
     static var schedule: String { String(localized: "jiris.schedule") }
     static var scrub: String { String(localized: "jiris.scrub") }
+    static var security: String { String(localized: "jiris.security") }
+    static var sender: String { String(localized: "jiris.sender") }
     static var sensitivity: String { String(localized: "jiris.sensitivity") }
+    static var settings: String { String(localized: "jiris.settings") }
     static var shareInvite: String { String(localized: "jiris.shareInvite") }
     static var signIn: String { String(localized: "jiris.signIn") }
     static var signOut: String { String(localized: "jiris.signOut") }
     static var siren: String { String(localized: "jiris.siren") }
     static var size: String { String(localized: "jiris.size") }
     static var snapshot: String { String(localized: "jiris.snapshot") }
+    static var snapshotUnavailable: String { String(localized: "jiris.snapshotUnavailable") }
     static var star: String { String(localized: "jiris.star") }
     static var starred: String { String(localized: "jiris.starred") }
     static var start: String { String(localized: "jiris.start") }
     static var startUpdate: String { String(localized: "jiris.startUpdate") }
     static var status: String { String(localized: "jiris.status") }
+    static var statusFailed: String { String(localized: "jiris.statusFailed") }
     static var stopTalk: String { String(localized: "jiris.stopTalk") }
     static var storage: String { String(localized: "jiris.storage") }
+    static var stun: String { String(localized: "jiris.stun") }
     static var subStream: String { String(localized: "jiris.subStream") }
     static var sun: String { String(localized: "jiris.sun") }
     static var talk: String { String(localized: "jiris.talk") }
@@ -208,10 +241,13 @@ enum L {
     static var tenMinutes: String { String(localized: "jiris.tenMinutes") }
     static var testRule: String { String(localized: "jiris.testRule") }
     static var thu: String { String(localized: "jiris.thu") }
+    static var timezone: String { String(localized: "jiris.timezone") }
     static var tokens: String { String(localized: "jiris.tokens") }
+    static var tooLarge: String { String(localized: "jiris.tooLarge") }
     static var topic: String { String(localized: "jiris.topic") }
     static var truck: String { String(localized: "jiris.truck") }
     static var tue: String { String(localized: "jiris.tue") }
+    static var tunnel: String { String(localized: "jiris.tunnel") }
     static var undo: String { String(localized: "jiris.undo") }
     static var undoChange: String { String(localized: "jiris.undoChange") }
     static var undoPoint: String { String(localized: "jiris.undoPoint") }
@@ -222,8 +258,10 @@ enum L {
     static var updateAlertRule: String { String(localized: "jiris.updateAlertRule") }
     static var updateCamera: String { String(localized: "jiris.updateCamera") }
     static var updateDetectionSettings: String { String(localized: "jiris.updateDetectionSettings") }
+    static var updateFrom: String { String(localized: "jiris.updateFrom") }
     static var updateProfile: String { String(localized: "jiris.updateProfile") }
     static var updateSettings: String { String(localized: "jiris.updateSettings") }
+    static var updateTo: String { String(localized: "jiris.updateTo") }
     static var updateUser: String { String(localized: "jiris.updateUser") }
     static var updates: String { String(localized: "jiris.updates") }
     static var useInvitation: String { String(localized: "jiris.useInvitation") }

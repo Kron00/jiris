@@ -11,8 +11,6 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
 
     override func didReceive(_ request: UNNotificationRequest, withContentHandler handler: @escaping (UNNotificationContent) -> Void) {
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { handler(request.content); return }
-        content.title = L.pushTitle
-        content.body = L.pushBody
         pending.withLock { $0 = Pending(content:content,send:handler) }
         guard let id = content.userInfo["event_id"] as? String, id.isIdentifier,
               content.userInfo["picture"] as? Bool != false, let session = Vault.read() else { finish(); return }

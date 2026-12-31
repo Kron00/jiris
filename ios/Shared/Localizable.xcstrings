@@ -2,7 +2,7 @@
   "sourceLanguage": "en",
   "strings": {
     "jiris.account": {
-      "comment": "JIris, Wall screen or action. Convey “Account”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account, Live wall and camera. Account. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -14,7 +14,7 @@
       }
     },
     "jiris.action": {
-      "comment": "Automation screen or action. Convey “Action”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Action. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -26,7 +26,7 @@
       }
     },
     "jiris.actions": {
-      "comment": "Automation screen or action. Convey “Actions”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Actions. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -38,7 +38,7 @@
       }
     },
     "jiris.activateProfile": {
-      "comment": "Words screen or action. Convey “Activate profile”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Activate profile. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -50,7 +50,7 @@
       }
     },
     "jiris.active": {
-      "comment": "Words screen or action. Convey “Active”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Active. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -62,7 +62,7 @@
       }
     },
     "jiris.activity": {
-      "comment": "Automation, Events, Words screen or action. Convey “Activity”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles, Event list and clip, API status or error. Activity. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -74,7 +74,7 @@
       }
     },
     "jiris.add": {
-      "comment": "Access, Automation, Cameras screen or action. Convey “Add”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens, Rules, detection and profiles, Camera setup. Add. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -86,7 +86,7 @@
       }
     },
     "jiris.addCamera": {
-      "comment": "Cameras screen or action. Convey “Add camera”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Add camera. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -98,7 +98,7 @@
       }
     },
     "jiris.address": {
-      "comment": "JIris screen or action. Convey “Recorder address”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Recorder address. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -110,7 +110,7 @@
       }
     },
     "jiris.admin": {
-      "comment": "Words screen or action. Convey “Admin”. No variables. Maximum 30 characters.",
+      "comment": "User and token role. Admin. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -122,7 +122,7 @@
       }
     },
     "jiris.after": {
-      "comment": "Cameras screen or action. Convey “Seconds after”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Seconds recorded after event. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -134,7 +134,7 @@
       }
     },
     "jiris.agentToken": {
-      "comment": "Access screen or action. Convey “Agent token”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens. Agent token. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -146,7 +146,7 @@
       }
     },
     "jiris.all": {
-      "comment": "Access, Automation, Events screen or action. Convey “All”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens, Rules, detection and profiles, Event list and clip. All. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -158,7 +158,7 @@
       }
     },
     "jiris.area": {
-      "comment": "Cameras screen or action. Convey “Area”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Area. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -170,7 +170,7 @@
       }
     },
     "jiris.audio": {
-      "comment": "Cameras screen or action. Convey “Audio”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Audio. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -181,8 +181,20 @@
         }
       }
     },
+    "jiris.automatic": {
+      "comment": "Recorder settings. Automatic. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Automatic"
+          }
+        }
+      }
+    },
     "jiris.available": {
-      "comment": "System screen or action. Convey “Available”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Available. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -194,7 +206,7 @@
       }
     },
     "jiris.badStream": {
-      "comment": "Review, Words screen or action. Convey “Video unavailable”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export, API status or error. Video unavailable. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -206,7 +218,7 @@
       }
     },
     "jiris.before": {
-      "comment": "Cameras screen or action. Convey “Seconds before”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Seconds recorded before event. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -218,7 +230,7 @@
       }
     },
     "jiris.bicycle": {
-      "comment": "Words screen or action. Convey “Bicycle”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Bicycle. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -230,7 +242,7 @@
       }
     },
     "jiris.bird": {
-      "comment": "Words screen or action. Convey “Bird”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Bird. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -242,7 +254,7 @@
       }
     },
     "jiris.brand": {
-      "comment": "JIris screen or action. Convey “JIris”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. JIris. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -254,7 +266,7 @@
       }
     },
     "jiris.bus": {
-      "comment": "Words screen or action. Convey “Bus”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Bus. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -266,7 +278,7 @@
       }
     },
     "jiris.camera": {
-      "comment": "Automation, Cameras, Events screen or action. Convey “Camera”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles, Camera setup, Event list and clip. Camera. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -278,7 +290,7 @@
       }
     },
     "jiris.cameraAddress": {
-      "comment": "Cameras screen or action. Convey “Camera address”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Camera address. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -290,7 +302,7 @@
       }
     },
     "jiris.cameraLogin": {
-      "comment": "Words screen or action. Convey “Check the camera login.”. No variables. Maximum 64 characters.",
+      "comment": "API status or error. Check the camera login. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -302,7 +314,7 @@
       }
     },
     "jiris.cameras": {
-      "comment": "Access, Admin, Cameras, Review screen or action. Convey “Cameras”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens, Recorder menu, Camera setup, Timeline and export. Cameras. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -313,8 +325,20 @@
         }
       }
     },
+    "jiris.cannotUndo": {
+      "comment": "Error alert. This change cannot be undone. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "This change cannot be undone."
+          }
+        }
+      }
+    },
     "jiris.capacity": {
-      "comment": "System screen or action. Convey “Capacity (GB)”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Capacity (GB). Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -326,7 +350,7 @@
       }
     },
     "jiris.car": {
-      "comment": "Words screen or action. Convey “Car”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Car. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -338,7 +362,7 @@
       }
     },
     "jiris.cat": {
-      "comment": "Words screen or action. Convey “Cat”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Cat. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -350,7 +374,7 @@
       }
     },
     "jiris.check": {
-      "comment": "System screen or action. Convey “Check”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Check. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -362,7 +386,7 @@
       }
     },
     "jiris.checking": {
-      "comment": "Words screen or action. Convey “Checking”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Checking. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -374,7 +398,7 @@
       }
     },
     "jiris.choose": {
-      "comment": "Automation screen or action. Convey “Choose”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Choose. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -386,7 +410,7 @@
       }
     },
     "jiris.close": {
-      "comment": "Wall screen or action. Convey “Close”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Close. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -398,7 +422,7 @@
       }
     },
     "jiris.conflict": {
-      "comment": "Words screen or action. Convey “This has changed. Refresh first.”. No variables. Maximum 64 characters.",
+      "comment": "API status or error. This has changed. Refresh first. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -410,7 +434,7 @@
       }
     },
     "jiris.connected": {
-      "comment": "Cameras screen or action. Convey “Connected”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Connected. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -422,7 +446,7 @@
       }
     },
     "jiris.connecting": {
-      "comment": "Wall, Words screen or action. Convey “Connecting”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera, API status or error. Connecting. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -434,7 +458,7 @@
       }
     },
     "jiris.connection": {
-      "comment": "Cameras screen or action. Convey “Connection”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Connection. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -446,7 +470,7 @@
       }
     },
     "jiris.continuous": {
-      "comment": "Words screen or action. Convey “Continuous”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Continuous. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -458,7 +482,7 @@
       }
     },
     "jiris.cooldown": {
-      "comment": "Automation screen or action. Convey “Cooldown in seconds”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Cooldown in seconds. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -470,7 +494,7 @@
       }
     },
     "jiris.coralpcie": {
-      "comment": "Words screen or action. Convey “Coral PCIe”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Coral PCIe. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -482,7 +506,7 @@
       }
     },
     "jiris.coralusb": {
-      "comment": "Words screen or action. Convey “Coral USB”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Coral USB. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -494,7 +518,7 @@
       }
     },
     "jiris.cpu": {
-      "comment": "System, Words screen or action. Convey “CPU”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history, API status or error. CPU. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -506,7 +530,7 @@
       }
     },
     "jiris.create": {
-      "comment": "Access screen or action. Convey “Create”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens. Create. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -518,7 +542,7 @@
       }
     },
     "jiris.createAlertRule": {
-      "comment": "Words screen or action. Convey “Create alert rule”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Create alert rule. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -530,7 +554,7 @@
       }
     },
     "jiris.createCamera": {
-      "comment": "Words screen or action. Convey “Create camera”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Create camera. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -542,7 +566,7 @@
       }
     },
     "jiris.createProfile": {
-      "comment": "Words screen or action. Convey “Create profile”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Create profile. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -554,7 +578,7 @@
       }
     },
     "jiris.createToken": {
-      "comment": "Words screen or action. Convey “Create token”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Create token. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -566,7 +590,7 @@
       }
     },
     "jiris.createUser": {
-      "comment": "Words screen or action. Convey “Create user”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Create user. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -578,7 +602,7 @@
       }
     },
     "jiris.credentials": {
-      "comment": "Words screen or action. Convey “Check your login or code.”. No variables. Maximum 64 characters.",
+      "comment": "API status or error. Check your login or code. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -590,7 +614,7 @@
       }
     },
     "jiris.current": {
-      "comment": "JIris screen or action. Convey “Current password”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Current password. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -602,7 +626,7 @@
       }
     },
     "jiris.day": {
-      "comment": "Review screen or action. Convey “1 day”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. 1 day. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -614,7 +638,7 @@
       }
     },
     "jiris.days": {
-      "comment": "System screen or action. Convey “Days recorded”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. How many days of recordings the disk holds. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -626,7 +650,7 @@
       }
     },
     "jiris.defaultAddress": {
-      "comment": "JIris screen or action. Convey “Use default address”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Use default address. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -638,7 +662,7 @@
       }
     },
     "jiris.deleteAlertRule": {
-      "comment": "Words screen or action. Convey “Delete alert rule”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Delete alert rule. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -650,7 +674,7 @@
       }
     },
     "jiris.deleteCamera": {
-      "comment": "Words screen or action. Convey “Delete camera”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Delete camera. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -662,7 +686,7 @@
       }
     },
     "jiris.deleteProfile": {
-      "comment": "Words screen or action. Convey “Delete profile”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Delete profile. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -674,7 +698,7 @@
       }
     },
     "jiris.deleteToken": {
-      "comment": "Words screen or action. Convey “Delete token”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Delete token. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -686,7 +710,7 @@
       }
     },
     "jiris.deleteUser": {
-      "comment": "Words screen or action. Convey “Delete user”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Delete user. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -698,7 +722,7 @@
       }
     },
     "jiris.detection": {
-      "comment": "Admin, Automation, Cameras screen or action. Convey “Detection”. No variables. Maximum 30 characters.",
+      "comment": "Recorder menu, Rules, detection and profiles, Camera setup. Detection. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -710,7 +734,7 @@
       }
     },
     "jiris.devices": {
-      "comment": "Access screen or action. Convey “Devices”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens. Devices. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -721,8 +745,20 @@
         }
       }
     },
+    "jiris.disableNotifications": {
+      "comment": "Account notifications. Disable notifications. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Disable notifications"
+          }
+        }
+      }
+    },
     "jiris.disabled": {
-      "comment": "Words screen or action. Convey “Disabled”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Disabled. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -734,7 +770,7 @@
       }
     },
     "jiris.discover": {
-      "comment": "Cameras screen or action. Convey “Discover”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Discover. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -746,7 +782,7 @@
       }
     },
     "jiris.disks": {
-      "comment": "System screen or action. Convey “Disks”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Disks. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -758,7 +794,7 @@
       }
     },
     "jiris.dog": {
-      "comment": "Words screen or action. Convey “Dog”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Dog. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -770,7 +806,7 @@
       }
     },
     "jiris.done": {
-      "comment": "Access, Events, Review, Wall screen or action. Convey “Done”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens, Event list and clip, Timeline and export, Live wall and camera. Done. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -782,7 +818,7 @@
       }
     },
     "jiris.down": {
-      "comment": "Wall screen or action. Convey “Down”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Down. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -794,7 +830,7 @@
       }
     },
     "jiris.drawHint": {
-      "comment": "Cameras screen or action. Convey “Tap at least three corners. Add the shape, then save the camera.”. No variables. Maximum 120 characters.",
+      "comment": "Camera setup. Tap three or more corners on the snapshot, add shape, then save camera. Maximum 120 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -806,7 +842,7 @@
       }
     },
     "jiris.edit": {
-      "comment": "Automation screen or action. Convey “Edit”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Edit. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -818,7 +854,7 @@
       }
     },
     "jiris.email": {
-      "comment": "Words screen or action. Convey “Email”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Email. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -829,8 +865,56 @@
         }
       }
     },
+    "jiris.emailHost": {
+      "comment": "Recorder settings. Mail server. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Mail server"
+          }
+        }
+      }
+    },
+    "jiris.enable": {
+      "comment": "Recorder settings. Enable. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Enable"
+          }
+        }
+      }
+    },
+    "jiris.enableMQTT": {
+      "comment": "Recorder settings. MQTT delivery. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "MQTT delivery"
+          }
+        }
+      }
+    },
+    "jiris.enableMail": {
+      "comment": "Recorder settings. Email delivery. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Email delivery"
+          }
+        }
+      }
+    },
     "jiris.enabled": {
-      "comment": "Automation, Cameras screen or action. Convey “Enabled”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles, Camera setup. Enabled. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -842,7 +926,7 @@
       }
     },
     "jiris.end": {
-      "comment": "Automation, Review screen or action. Convey “End”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles, Timeline and export. End. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -854,7 +938,7 @@
       }
     },
     "jiris.events": {
-      "comment": "Events, JIris, Review, Words screen or action. Convey “Events”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip, Sign-in and account, Timeline and export, API status or error. Events. Maximum 14 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -866,7 +950,7 @@
       }
     },
     "jiris.expired": {
-      "comment": "Store screen or action. Convey “Sign in again.”. No variables. Maximum 30 characters.",
+      "comment": "Session alerts. Sign in again. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -878,7 +962,7 @@
       }
     },
     "jiris.export": {
-      "comment": "Events, Review screen or action. Convey “Export”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip, Timeline and export. Export. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -890,7 +974,7 @@
       }
     },
     "jiris.failed": {
-      "comment": "Words screen or action. Convey “Couldn’t complete this request.”. No variables. Maximum 64 characters.",
+      "comment": "API status or error. Couldn’t complete this request. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -902,7 +986,7 @@
       }
     },
     "jiris.failing": {
-      "comment": "Words screen or action. Convey “Failing”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Failing. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -914,7 +998,7 @@
       }
     },
     "jiris.featured": {
-      "comment": "Wall screen or action. Convey “Featured”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Featured. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -926,7 +1010,7 @@
       }
     },
     "jiris.files": {
-      "comment": "Review screen or action. Convey “Save to Files”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. Save to Files. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -938,7 +1022,7 @@
       }
     },
     "jiris.filters": {
-      "comment": "Events screen or action. Convey “Filters”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip. Filters. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -950,7 +1034,7 @@
       }
     },
     "jiris.forbidden": {
-      "comment": "Words screen or action. Convey “You don’t have access.”. No variables. Maximum 64 characters.",
+      "comment": "API status or error. You don’t have access. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -962,7 +1046,7 @@
       }
     },
     "jiris.fri": {
-      "comment": "Words screen or action. Convey “Fri”. No variables. Maximum 30 characters.",
+      "comment": "Profile weekday button. Fri. Maximum 5 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -973,8 +1057,20 @@
         }
       }
     },
+    "jiris.goNow": {
+      "comment": "Recorder settings. Latest. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Latest"
+          }
+        }
+      }
+    },
     "jiris.good": {
-      "comment": "Words screen or action. Convey “Good”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Good. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -986,7 +1082,7 @@
       }
     },
     "jiris.grid": {
-      "comment": "Wall screen or action. Convey “Grid”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Grid. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -998,7 +1094,7 @@
       }
     },
     "jiris.hardware": {
-      "comment": "Automation screen or action. Convey “Hardware”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Hardware. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1010,7 +1106,7 @@
       }
     },
     "jiris.health": {
-      "comment": "Admin, System screen or action. Convey “System health”. No variables. Maximum 30 characters.",
+      "comment": "Recorder menu, Health, updates and history. System health. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1022,7 +1118,7 @@
       }
     },
     "jiris.history": {
-      "comment": "Admin, System screen or action. Convey “Change history”. No variables. Maximum 30 characters.",
+      "comment": "Recorder menu, Health, updates and history. Who changed settings, including agents, and undo. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1034,7 +1130,7 @@
       }
     },
     "jiris.home": {
-      "comment": "Wall screen or action. Convey “Home”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Return PTZ camera to home position. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1046,7 +1142,7 @@
       }
     },
     "jiris.hour": {
-      "comment": "Review screen or action. Convey “1 hour”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. 1 hour. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1058,7 +1154,7 @@
       }
     },
     "jiris.idle": {
-      "comment": "Words screen or action. Convey “Idle”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Idle. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1070,7 +1166,7 @@
       }
     },
     "jiris.install": {
-      "comment": "System, Words screen or action. Convey “Install”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history, API status or error. Install. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1082,7 +1178,7 @@
       }
     },
     "jiris.installing": {
-      "comment": "Words screen or action. Convey “Installing”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Installing. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1094,7 +1190,7 @@
       }
     },
     "jiris.invalid": {
-      "comment": "Words screen or action. Convey “Check the values and try again.”. No variables. Maximum 64 characters.",
+      "comment": "API status or error. Check the values and try again. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1106,7 +1202,7 @@
       }
     },
     "jiris.invalidLink": {
-      "comment": "JIris, Store screen or action. Convey “Check the invitation link.”. No variables. Maximum 64 characters.",
+      "comment": "Sign-in and account, Session alerts. Check the invitation link. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1118,7 +1214,7 @@
       }
     },
     "jiris.invitation": {
-      "comment": "JIris screen or action. Convey “Invitation link”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Invitation link. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1130,7 +1226,7 @@
       }
     },
     "jiris.invite": {
-      "comment": "Access screen or action. Convey “Invite”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens. Make a single-use invitation valid for seven days. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1142,7 +1238,7 @@
       }
     },
     "jiris.inviteHint": {
-      "comment": "JIris screen or action. Convey “Open the invitation you received or scan its QR code.”. No variables. Maximum 120 characters.",
+      "comment": "Sign-in and account. Open the invitation you received or scan its QR code. Maximum 120 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1154,7 +1250,7 @@
       }
     },
     "jiris.large": {
-      "comment": "Wall screen or action. Convey “Large”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Large. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1165,8 +1261,20 @@
         }
       }
     },
+    "jiris.lastAdmin": {
+      "comment": "Error alert. Keep at least one administrator. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Keep at least one administrator."
+          }
+        }
+      }
+    },
     "jiris.layout": {
-      "comment": "Wall screen or action. Convey “Wall layout”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Change wall tile size and camera order. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1178,7 +1286,7 @@
       }
     },
     "jiris.left": {
-      "comment": "Wall screen or action. Convey “Left”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Left. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1190,7 +1298,7 @@
       }
     },
     "jiris.limit": {
-      "comment": "Words screen or action. Convey “Try again later.”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Try again later. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1202,7 +1310,7 @@
       }
     },
     "jiris.listen": {
-      "comment": "Wall screen or action. Convey “Listen”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Listen. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1214,7 +1322,7 @@
       }
     },
     "jiris.live": {
-      "comment": "JIris, Wall screen or action. Convey “Live”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account, Live wall and camera. Tab and VoiceOver status for a feed receiving fresh video frames. Maximum 14 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1226,7 +1334,7 @@
       }
     },
     "jiris.mainStream": {
-      "comment": "Cameras screen or action. Convey “Main stream”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Main stream. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1238,7 +1346,7 @@
       }
     },
     "jiris.markNew": {
-      "comment": "Events screen or action. Convey “Mark unreviewed”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip. Mark unreviewed. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1250,7 +1358,7 @@
       }
     },
     "jiris.markReviewed": {
-      "comment": "Events screen or action. Convey “Mark reviewed”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip. Set the reviewed flag on this event. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1262,7 +1370,7 @@
       }
     },
     "jiris.mask": {
-      "comment": "Cameras screen or action. Convey “Mask”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Area ignored by motion detection. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1274,7 +1382,7 @@
       }
     },
     "jiris.masks": {
-      "comment": "Cameras screen or action. Convey “Masks”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Masks. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1286,7 +1394,7 @@
       }
     },
     "jiris.memory": {
-      "comment": "System screen or action. Convey “Memory”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Memory. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1298,7 +1406,7 @@
       }
     },
     "jiris.microphone": {
-      "comment": "Wall screen or action. Convey “Allow microphone access in Settings.”. No variables. Maximum 64 characters.",
+      "comment": "Live wall and camera. Allow microphone access in Settings. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1310,7 +1418,7 @@
       }
     },
     "jiris.minimum": {
-      "comment": "JIris screen or action. Convey “Use 10 or more characters.”. No variables. Maximum 64 characters.",
+      "comment": "Sign-in and account. At least 10 characters for a new password. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1322,7 +1430,7 @@
       }
     },
     "jiris.minimumScore": {
-      "comment": "Automation, Cameras screen or action. Convey “Minimum score”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles, Camera setup. Minimum score. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1334,7 +1442,7 @@
       }
     },
     "jiris.missing": {
-      "comment": "Words screen or action. Convey “Missing”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Missing. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1345,8 +1453,20 @@
         }
       }
     },
+    "jiris.missingItem": {
+      "comment": "Error alert. This item no longer exists. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "This item no longer exists."
+          }
+        }
+      }
+    },
     "jiris.mode": {
-      "comment": "Cameras screen or action. Convey “Mode”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Mode. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1358,7 +1478,7 @@
       }
     },
     "jiris.model": {
-      "comment": "Automation screen or action. Convey “Model”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Model. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1370,7 +1490,7 @@
       }
     },
     "jiris.mon": {
-      "comment": "Words screen or action. Convey “Mon”. No variables. Maximum 30 characters.",
+      "comment": "Profile weekday button. Mon. Maximum 5 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1382,7 +1502,7 @@
       }
     },
     "jiris.more": {
-      "comment": "Events, System screen or action. Convey “More”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip, Health, updates and history. More. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1394,7 +1514,7 @@
       }
     },
     "jiris.motion": {
-      "comment": "Cameras, Words screen or action. Convey “Motion”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup, API status or error. Motion without an object classification. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1406,7 +1526,7 @@
       }
     },
     "jiris.motorcycle": {
-      "comment": "Words screen or action. Convey “Motorcycle”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Motorcycle. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1418,7 +1538,7 @@
       }
     },
     "jiris.move": {
-      "comment": "Wall screen or action. Convey “Move”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Move. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1430,7 +1550,7 @@
       }
     },
     "jiris.mqtt": {
-      "comment": "Words screen or action. Convey “MQTT”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. MQTT. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1441,8 +1561,20 @@
         }
       }
     },
+    "jiris.mqttAddress": {
+      "comment": "Recorder settings. Broker URL. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Broker URL"
+          }
+        }
+      }
+    },
     "jiris.mute": {
-      "comment": "Wall screen or action. Convey “Mute”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Mute. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1454,7 +1586,7 @@
       }
     },
     "jiris.name": {
-      "comment": "Access, Automation, Cameras screen or action. Convey “Name”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens, Rules, detection and profiles, Camera setup. Name. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1466,7 +1598,7 @@
       }
     },
     "jiris.network": {
-      "comment": "Store screen or action. Convey “Couldn’t reach the recorder.”. No variables. Maximum 64 characters.",
+      "comment": "Session alerts. Couldn’t reach the recorder. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1478,7 +1610,7 @@
       }
     },
     "jiris.newPassword": {
-      "comment": "JIris screen or action. Convey “New password”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. New password. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1490,7 +1622,7 @@
       }
     },
     "jiris.nextEvent": {
-      "comment": "Review screen or action. Convey “Next event”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. Next event. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1501,8 +1633,20 @@
         }
       }
     },
+    "jiris.noAudio": {
+      "comment": "Error alert. Audio unavailable. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Audio unavailable."
+          }
+        }
+      }
+    },
     "jiris.noCameras": {
-      "comment": "Wall screen or action. Convey “No cameras”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. No cameras. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1514,7 +1658,7 @@
       }
     },
     "jiris.noEvents": {
-      "comment": "Events screen or action. Convey “No events”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip. No events. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1525,8 +1669,20 @@
         }
       }
     },
+    "jiris.noRecording": {
+      "comment": "Error alert. No recording at this time. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "No recording at this time."
+          }
+        }
+      }
+    },
     "jiris.noRoute": {
-      "comment": "Words screen or action. Convey “Camera unreachable”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Camera unreachable. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1538,7 +1694,7 @@
       }
     },
     "jiris.notLive": {
-      "comment": "Wall screen or action. Convey “Not live”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Warning replacing a stale or offline picture, no live frames arriving. Maximum 14 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1550,7 +1706,7 @@
       }
     },
     "jiris.notes": {
-      "comment": "System screen or action. Convey “Notes”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Notes. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1561,8 +1717,20 @@
         }
       }
     },
+    "jiris.notificationSaved": {
+      "comment": "Account notifications. Notifications updated. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Notifications updated."
+          }
+        }
+      }
+    },
     "jiris.notifications": {
-      "comment": "JIris screen or action. Convey “Enable notifications”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Enable notifications. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1574,7 +1742,7 @@
       }
     },
     "jiris.notificationsOff": {
-      "comment": "JIris screen or action. Convey “Allow notifications in Settings.”. No variables. Maximum 64 characters.",
+      "comment": "Sign-in and account. Allow notifications in Settings. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1585,8 +1753,20 @@
         }
       }
     },
+    "jiris.notify": {
+      "comment": "Recorder settings. Notify only. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Notify only"
+          }
+        }
+      }
+    },
     "jiris.nvidia": {
-      "comment": "Words screen or action. Convey “NVIDIA”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. NVIDIA. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1598,7 +1778,7 @@
       }
     },
     "jiris.off": {
-      "comment": "Words screen or action. Convey “Off”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Off. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1610,7 +1790,7 @@
       }
     },
     "jiris.offline": {
-      "comment": "JIris, Words screen or action. Convey “Disconnected”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account, API status or error. Recorder or camera connection lost. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1622,7 +1802,7 @@
       }
     },
     "jiris.ok": {
-      "comment": "JIris screen or action. Convey “OK”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. OK. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1634,7 +1814,7 @@
       }
     },
     "jiris.once": {
-      "comment": "Access screen or action. Convey “Copy this token now. It appears only once.”. No variables. Maximum 120 characters.",
+      "comment": "Users and tokens. The new agent secret is visible only now. Maximum 120 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1646,7 +1826,7 @@
       }
     },
     "jiris.online": {
-      "comment": "Words screen or action. Convey “Online”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Online. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1658,7 +1838,7 @@
       }
     },
     "jiris.openvino": {
-      "comment": "Words screen or action. Convey “OpenVINO”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. OpenVINO. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1670,7 +1850,7 @@
       }
     },
     "jiris.operatorRole": {
-      "comment": "Words screen or action. Convey “Operator”. No variables. Maximum 30 characters.",
+      "comment": "User and token role. Operator. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1682,7 +1862,7 @@
       }
     },
     "jiris.orderCameras": {
-      "comment": "Words screen or action. Convey “Order cameras”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Order cameras. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1694,7 +1874,7 @@
       }
     },
     "jiris.otherAddress": {
-      "comment": "JIris screen or action. Convey “Other address”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Override preconfigured recorder address. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1706,7 +1886,7 @@
       }
     },
     "jiris.package": {
-      "comment": "Words screen or action. Convey “Package”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Package. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1718,7 +1898,7 @@
       }
     },
     "jiris.pair": {
-      "comment": "JIris screen or action. Convey “Continue”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Redeem invitation or installer code. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1730,7 +1910,7 @@
       }
     },
     "jiris.pairCode": {
-      "comment": "JIris screen or action. Convey “Invitation link or code”. No variables. Maximum 64 characters.",
+      "comment": "Sign-in and account. Invitation link or code. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1742,7 +1922,7 @@
       }
     },
     "jiris.password": {
-      "comment": "Cameras, JIris screen or action. Convey “Password”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup, Sign-in and account. Password. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1754,7 +1934,7 @@
       }
     },
     "jiris.pause": {
-      "comment": "Review screen or action. Convey “Pause”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. Pause. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1765,8 +1945,20 @@
         }
       }
     },
+    "jiris.permissionDenied": {
+      "comment": "Error alert. Check permissions in Settings. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Check permissions in Settings."
+          }
+        }
+      }
+    },
     "jiris.person": {
-      "comment": "Words screen or action. Convey “Person”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Person. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1777,8 +1969,20 @@
         }
       }
     },
+    "jiris.photoAccess": {
+      "comment": "Error alert. Allow adding to Photos in Settings. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Allow adding to Photos in Settings."
+          }
+        }
+      }
+    },
     "jiris.photos": {
-      "comment": "Review screen or action. Convey “Save to Photos”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. Save to Photos. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1790,7 +1994,7 @@
       }
     },
     "jiris.picture": {
-      "comment": "Automation screen or action. Convey “Picture”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Picture. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1801,8 +2005,20 @@
         }
       }
     },
+    "jiris.pinError": {
+      "comment": "Error alert. Could not verify this recorder. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Could not verify this recorder."
+          }
+        }
+      }
+    },
     "jiris.pip": {
-      "comment": "Wall screen or action. Convey “Picture in picture”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Picture in picture. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1814,7 +2030,7 @@
       }
     },
     "jiris.plates": {
-      "comment": "Automation screen or action. Convey “Plates”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Plates. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1826,7 +2042,7 @@
       }
     },
     "jiris.play": {
-      "comment": "Review screen or action. Convey “Play”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. Play. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1837,8 +2053,32 @@
         }
       }
     },
+    "jiris.port": {
+      "comment": "Recorder settings. Port. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Port"
+          }
+        }
+      }
+    },
+    "jiris.prefix": {
+      "comment": "Recorder settings. Topic prefix. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Topic prefix"
+          }
+        }
+      }
+    },
     "jiris.preset": {
-      "comment": "Automation screen or action. Convey “Preset”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Preset. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1850,7 +2090,7 @@
       }
     },
     "jiris.previousWindow": {
-      "comment": "Review screen or action. Convey “Previous window”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. Previous window. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1862,7 +2102,7 @@
       }
     },
     "jiris.priority": {
-      "comment": "Automation screen or action. Convey “Detector order”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Detector order. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1874,7 +2114,7 @@
       }
     },
     "jiris.probe": {
-      "comment": "Cameras screen or action. Convey “Probe”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Probe. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1886,7 +2126,7 @@
       }
     },
     "jiris.profile": {
-      "comment": "Automation screen or action. Convey “Profile”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Editor for a scheduled mode such as Home or Away. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1898,7 +2138,7 @@
       }
     },
     "jiris.profiles": {
-      "comment": "Admin, Automation, Wall screen or action. Convey “Profiles”. No variables. Maximum 30 characters.",
+      "comment": "Recorder menu, Rules, detection and profiles, Live wall and camera. Profiles. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1910,7 +2150,7 @@
       }
     },
     "jiris.ptzpreset": {
-      "comment": "Words screen or action. Convey “PTZ preset”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. PTZ preset. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1922,7 +2162,7 @@
       }
     },
     "jiris.push": {
-      "comment": "Words screen or action. Convey “Push”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Push. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1933,32 +2173,8 @@
         }
       }
     },
-    "jiris.pushBody": {
-      "comment": "NotificationService screen or action. Convey “Open to see the event.”. No variables. Maximum 64 characters.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Open to see the event."
-          }
-        }
-      }
-    },
-    "jiris.pushTitle": {
-      "comment": "NotificationService screen or action. Convey “Camera activity”. No variables. Maximum 30 characters.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "needs_review",
-            "value": "Camera activity"
-          }
-        }
-      }
-    },
     "jiris.ready": {
-      "comment": "Words screen or action. Convey “Ready”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Ready. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1970,7 +2186,7 @@
       }
     },
     "jiris.recipients": {
-      "comment": "Automation screen or action. Convey “Recipients”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Recipients. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1981,8 +2197,20 @@
         }
       }
     },
+    "jiris.reconnect": {
+      "comment": "Recorder settings. Retry the connection. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Reconnect"
+          }
+        }
+      }
+    },
     "jiris.recorded": {
-      "comment": "Review screen or action. Convey “Recorded”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. Timeline legend for available recordings. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -1994,7 +2222,7 @@
       }
     },
     "jiris.recorder": {
-      "comment": "Admin, JIris, System screen or action. Convey “Recorder”. No variables. Maximum 30 characters.",
+      "comment": "Recorder menu, Sign-in and account, Health, updates and history. Recorder. Maximum 14 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2006,7 +2234,7 @@
       }
     },
     "jiris.recording": {
-      "comment": "Cameras screen or action. Convey “Recording”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Recording. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2018,7 +2246,7 @@
       }
     },
     "jiris.regions": {
-      "comment": "Cameras screen or action. Convey “Zones and masks”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Zones and masks. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2029,8 +2257,56 @@
         }
       }
     },
+    "jiris.remote": {
+      "comment": "Recorder settings. Remote access. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Remote access"
+          }
+        }
+      }
+    },
+    "jiris.remoteExplain": {
+      "comment": "Recorder settings. Remote access uses a Cloudflare tunnel, blank token keeps the configured secret. Maximum 120 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Use a Cloudflare tunnel for access away from home. Leave the token blank to keep it."
+          }
+        }
+      }
+    },
+    "jiris.remoteHost": {
+      "comment": "Recorder settings. Public host name. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Public host name"
+          }
+        }
+      }
+    },
+    "jiris.remoteWarning": {
+      "comment": "Recorder settings. Ask owner to confirm public HTTPS access through Cloudflare. Maximum 120 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Enable public access to this recorder over HTTPS?"
+          }
+        }
+      }
+    },
     "jiris.remove": {
-      "comment": "Automation screen or action. Convey “Remove”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Remove. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2042,7 +2318,7 @@
       }
     },
     "jiris.removeCamera": {
-      "comment": "Cameras screen or action. Convey “Remove camera”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Remove camera. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2053,8 +2329,20 @@
         }
       }
     },
+    "jiris.reserve": {
+      "comment": "Recorder settings. Percentage of disk to leave free. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Keep free (%)"
+          }
+        }
+      }
+    },
     "jiris.reset": {
-      "comment": "Events screen or action. Convey “Reset”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip. Reset. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2066,7 +2354,7 @@
       }
     },
     "jiris.restart": {
-      "comment": "System screen or action. Convey “The recorder will restart.”. No variables. Maximum 64 characters.",
+      "comment": "Health, updates and history. The recorder will restart. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2077,8 +2365,32 @@
         }
       }
     },
+    "jiris.retention": {
+      "comment": "Recorder settings. Default days to keep. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Default days to keep"
+          }
+        }
+      }
+    },
+    "jiris.retentionAuto": {
+      "comment": "Recorder settings. Until space is needed. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Until space is needed"
+          }
+        }
+      }
+    },
     "jiris.review": {
-      "comment": "JIris, Review screen or action. Convey “Timeline”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account, Timeline and export. Tab for synchronized recorded video. Maximum 14 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2089,8 +2401,20 @@
         }
       }
     },
+    "jiris.reviewTime": {
+      "comment": "Recorder settings. Recording time. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Recording time"
+          }
+        }
+      }
+    },
     "jiris.revoke": {
-      "comment": "Access screen or action. Convey “Revoke”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens. Revoke. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2102,7 +2426,7 @@
       }
     },
     "jiris.right": {
-      "comment": "Wall screen or action. Convey “Right”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Right. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2114,7 +2438,7 @@
       }
     },
     "jiris.role": {
-      "comment": "Access screen or action. Convey “Role”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens. Role. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2126,7 +2450,7 @@
       }
     },
     "jiris.rollback": {
-      "comment": "System, Words screen or action. Convey “Rollback”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history, API status or error. Rollback. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2138,7 +2462,7 @@
       }
     },
     "jiris.rule": {
-      "comment": "Automation screen or action. Convey “Rule”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Rule. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2150,7 +2474,7 @@
       }
     },
     "jiris.rules": {
-      "comment": "Admin, Automation screen or action. Convey “Alert rules”. No variables. Maximum 30 characters.",
+      "comment": "Recorder menu, Rules, detection and profiles. Alert rules. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2162,7 +2486,7 @@
       }
     },
     "jiris.sat": {
-      "comment": "Words screen or action. Convey “Sat”. No variables. Maximum 30 characters.",
+      "comment": "Profile weekday button. Sat. Maximum 5 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2174,7 +2498,7 @@
       }
     },
     "jiris.save": {
-      "comment": "Access, Automation, Cameras, JIris screen or action. Convey “Save”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens, Rules, detection and profiles, Camera setup, Sign-in and account. Save. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2186,7 +2510,7 @@
       }
     },
     "jiris.saved": {
-      "comment": "Automation, Review, Wall screen or action. Convey “Saved”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles, Timeline and export, Live wall and camera. Saved. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2198,7 +2522,7 @@
       }
     },
     "jiris.scan": {
-      "comment": "JIris screen or action. Convey “Scan QR code”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Scan QR code. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2210,7 +2534,7 @@
       }
     },
     "jiris.schedule": {
-      "comment": "Automation screen or action. Convey “Schedule”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Schedule. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2222,7 +2546,7 @@
       }
     },
     "jiris.scrub": {
-      "comment": "Review screen or action. Convey “Scrub”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. Scrub. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2233,8 +2557,32 @@
         }
       }
     },
+    "jiris.security": {
+      "comment": "Recorder settings. Access. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Access"
+          }
+        }
+      }
+    },
+    "jiris.sender": {
+      "comment": "Recorder settings. From address. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "From address"
+          }
+        }
+      }
+    },
     "jiris.sensitivity": {
-      "comment": "Cameras screen or action. Convey “Sensitivity”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Sensitivity. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2245,8 +2593,20 @@
         }
       }
     },
+    "jiris.settings": {
+      "comment": "Recorder settings. Admin recorder configuration. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Recorder settings"
+          }
+        }
+      }
+    },
     "jiris.shareInvite": {
-      "comment": "Access screen or action. Convey “Share invite”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens. Share invite. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2258,7 +2618,7 @@
       }
     },
     "jiris.signIn": {
-      "comment": "JIris screen or action. Convey “Sign in”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Sign in. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2270,7 +2630,7 @@
       }
     },
     "jiris.signOut": {
-      "comment": "JIris screen or action. Convey “Sign out”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Sign out. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2282,7 +2642,7 @@
       }
     },
     "jiris.siren": {
-      "comment": "Words screen or action. Convey “Siren”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Siren. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2294,7 +2654,7 @@
       }
     },
     "jiris.size": {
-      "comment": "Wall screen or action. Convey “Size”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Size. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2306,7 +2666,7 @@
       }
     },
     "jiris.snapshot": {
-      "comment": "Wall screen or action. Convey “Snapshot”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Save a still frame to Photos. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2317,8 +2677,20 @@
         }
       }
     },
+    "jiris.snapshotUnavailable": {
+      "comment": "Error alert. Snapshot unavailable. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Snapshot unavailable."
+          }
+        }
+      }
+    },
     "jiris.star": {
-      "comment": "Events screen or action. Convey “Star”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip. Keep this event recording from expiring. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2330,7 +2702,7 @@
       }
     },
     "jiris.starred": {
-      "comment": "Events screen or action. Convey “Starred”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip. Starred. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2342,7 +2714,7 @@
       }
     },
     "jiris.start": {
-      "comment": "Automation, Review screen or action. Convey “Start”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles, Timeline and export. Start. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2354,7 +2726,7 @@
       }
     },
     "jiris.startUpdate": {
-      "comment": "Words screen or action. Convey “Start update”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Start update. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2366,7 +2738,7 @@
       }
     },
     "jiris.status": {
-      "comment": "System screen or action. Convey “Status”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Status. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2377,8 +2749,20 @@
         }
       }
     },
+    "jiris.statusFailed": {
+      "comment": "Recorder settings. Failed. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Failed"
+          }
+        }
+      }
+    },
     "jiris.stopTalk": {
-      "comment": "Wall screen or action. Convey “Stop talk”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Stop talk. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2390,7 +2774,7 @@
       }
     },
     "jiris.storage": {
-      "comment": "Words screen or action. Convey “Couldn’t save sign-in details.”. No variables. Maximum 64 characters.",
+      "comment": "API status or error. Couldn’t save sign-in details. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2401,8 +2785,20 @@
         }
       }
     },
+    "jiris.stun": {
+      "comment": "Recorder settings. STUN server. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "STUN server"
+          }
+        }
+      }
+    },
     "jiris.subStream": {
-      "comment": "Cameras screen or action. Convey “Sub stream”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Sub stream. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2414,7 +2810,7 @@
       }
     },
     "jiris.sun": {
-      "comment": "Words screen or action. Convey “Sun”. No variables. Maximum 30 characters.",
+      "comment": "Profile weekday button. Sun. Maximum 5 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2426,7 +2822,7 @@
       }
     },
     "jiris.talk": {
-      "comment": "Wall screen or action. Convey “Talk”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Talk. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2438,7 +2834,7 @@
       }
     },
     "jiris.temperature": {
-      "comment": "System screen or action. Convey “Temperature”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Temperature. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2450,7 +2846,7 @@
       }
     },
     "jiris.tenMinutes": {
-      "comment": "Review screen or action. Convey “10 min”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. 10 min. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2462,7 +2858,7 @@
       }
     },
     "jiris.testRule": {
-      "comment": "Automation screen or action. Convey “Test rule”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Test rule. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2474,7 +2870,7 @@
       }
     },
     "jiris.thu": {
-      "comment": "Words screen or action. Convey “Thu”. No variables. Maximum 30 characters.",
+      "comment": "Profile weekday button. Thu. Maximum 5 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2485,8 +2881,20 @@
         }
       }
     },
+    "jiris.timezone": {
+      "comment": "Recorder settings. Time zone. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Time zone"
+          }
+        }
+      }
+    },
     "jiris.tokens": {
-      "comment": "Access, Admin screen or action. Convey “Phones and tokens”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens, Recorder menu. Phones and tokens. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2497,8 +2905,20 @@
         }
       }
     },
+    "jiris.tooLarge": {
+      "comment": "Error alert. Request too large. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Request too large."
+          }
+        }
+      }
+    },
     "jiris.topic": {
-      "comment": "Automation screen or action. Convey “Topic”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles. Topic. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2510,7 +2930,7 @@
       }
     },
     "jiris.truck": {
-      "comment": "Words screen or action. Convey “Truck”. No variables. Maximum 30 characters.",
+      "comment": "Event label and filters. Truck. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2522,7 +2942,7 @@
       }
     },
     "jiris.tue": {
-      "comment": "Words screen or action. Convey “Tue”. No variables. Maximum 30 characters.",
+      "comment": "Profile weekday button. Tue. Maximum 5 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2533,8 +2953,20 @@
         }
       }
     },
+    "jiris.tunnel": {
+      "comment": "Recorder settings. Cloudflare tunnel token. Maximum 64 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cloudflare tunnel token"
+          }
+        }
+      }
+    },
     "jiris.undo": {
-      "comment": "System screen or action. Convey “Undo”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Undo. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2546,7 +2978,7 @@
       }
     },
     "jiris.undoChange": {
-      "comment": "Words screen or action. Convey “Undo change”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Undo change. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2558,7 +2990,7 @@
       }
     },
     "jiris.undoPoint": {
-      "comment": "Cameras screen or action. Convey “Undo point”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Undo point. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2570,7 +3002,7 @@
       }
     },
     "jiris.unknown": {
-      "comment": "Words screen or action. Convey “Unknown”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Unknown. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2582,7 +3014,7 @@
       }
     },
     "jiris.unreviewed": {
-      "comment": "Events screen or action. Convey “Unreviewed”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip. Unreviewed. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2594,7 +3026,7 @@
       }
     },
     "jiris.unstar": {
-      "comment": "Events screen or action. Convey “Unstar”. No variables. Maximum 30 characters.",
+      "comment": "Event list and clip. Remove event recording protection. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2606,7 +3038,7 @@
       }
     },
     "jiris.up": {
-      "comment": "Wall screen or action. Convey “Up”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Up. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2618,7 +3050,7 @@
       }
     },
     "jiris.updateAlertRule": {
-      "comment": "Words screen or action. Convey “Update alert rule”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Update alert rule. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2630,7 +3062,7 @@
       }
     },
     "jiris.updateCamera": {
-      "comment": "Words screen or action. Convey “Update camera”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Update camera. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2642,7 +3074,7 @@
       }
     },
     "jiris.updateDetectionSettings": {
-      "comment": "Words screen or action. Convey “Update detection settings”. No variables. Maximum 64 characters.",
+      "comment": "Change history operation. Update detection settings. Maximum 64 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2653,8 +3085,20 @@
         }
       }
     },
+    "jiris.updateFrom": {
+      "comment": "Recorder settings. First hour of automatic update window (0–23). Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Start hour"
+          }
+        }
+      }
+    },
     "jiris.updateProfile": {
-      "comment": "Words screen or action. Convey “Update profile”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Update profile. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2666,7 +3110,7 @@
       }
     },
     "jiris.updateSettings": {
-      "comment": "Words screen or action. Convey “Update settings”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Update settings. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2677,8 +3121,20 @@
         }
       }
     },
+    "jiris.updateTo": {
+      "comment": "Recorder settings. Last hour of automatic update window (0–23). Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "End hour"
+          }
+        }
+      }
+    },
     "jiris.updateUser": {
-      "comment": "Words screen or action. Convey “Update user”. No variables. Maximum 30 characters.",
+      "comment": "Change history operation. Update user. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2690,7 +3146,7 @@
       }
     },
     "jiris.updates": {
-      "comment": "Admin, System screen or action. Convey “Updates”. No variables. Maximum 30 characters.",
+      "comment": "Recorder menu, Health, updates and history. Updates. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2702,7 +3158,7 @@
       }
     },
     "jiris.useInvitation": {
-      "comment": "JIris screen or action. Convey “Use invitation”. No variables. Maximum 30 characters.",
+      "comment": "Sign-in and account. Use invitation. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2714,7 +3170,7 @@
       }
     },
     "jiris.used": {
-      "comment": "System screen or action. Convey “Used (GB)”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Used (GB). Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2726,7 +3182,7 @@
       }
     },
     "jiris.user": {
-      "comment": "Access screen or action. Convey “User”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens. User. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2738,7 +3194,7 @@
       }
     },
     "jiris.username": {
-      "comment": "Access, Cameras, JIris screen or action. Convey “Username”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens, Camera setup, Sign-in and account. Username. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2750,7 +3206,7 @@
       }
     },
     "jiris.users": {
-      "comment": "Access, Admin screen or action. Convey “Users”. No variables. Maximum 30 characters.",
+      "comment": "Users and tokens, Recorder menu. Users. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2762,7 +3218,7 @@
       }
     },
     "jiris.version": {
-      "comment": "System screen or action. Convey “Version”. No variables. Maximum 30 characters.",
+      "comment": "Health, updates and history. Version. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2774,7 +3230,7 @@
       }
     },
     "jiris.viewer": {
-      "comment": "Words screen or action. Convey “Viewer”. No variables. Maximum 30 characters.",
+      "comment": "User and token role. Viewer. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2786,7 +3242,7 @@
       }
     },
     "jiris.warning": {
-      "comment": "Words screen or action. Convey “Warning”. No variables. Maximum 30 characters.",
+      "comment": "API status or error. Warning. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2798,7 +3254,7 @@
       }
     },
     "jiris.webhook": {
-      "comment": "Automation, Words screen or action. Convey “Webhook”. No variables. Maximum 30 characters.",
+      "comment": "Rules, detection and profiles, API status or error. Webhook. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2810,7 +3266,7 @@
       }
     },
     "jiris.wed": {
-      "comment": "Words screen or action. Convey “Wed”. No variables. Maximum 30 characters.",
+      "comment": "Profile weekday button. Wed. Maximum 5 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2822,7 +3278,7 @@
       }
     },
     "jiris.window": {
-      "comment": "Review screen or action. Convey “Window”. No variables. Maximum 30 characters.",
+      "comment": "Timeline and export. Window. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2834,7 +3290,7 @@
       }
     },
     "jiris.zone": {
-      "comment": "Cameras, Events screen or action. Convey “Zone”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup, Event list and clip. Zone. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2846,7 +3302,7 @@
       }
     },
     "jiris.zones": {
-      "comment": "Cameras screen or action. Convey “Zones”. No variables. Maximum 30 characters.",
+      "comment": "Camera setup. Zones. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2858,7 +3314,7 @@
       }
     },
     "jiris.zoomIn": {
-      "comment": "Wall screen or action. Convey “Zoom in”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Zoom in. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2870,13 +3326,313 @@
       }
     },
     "jiris.zoomOut": {
-      "comment": "Wall screen or action. Convey “Zoom out”. No variables. Maximum 30 characters.",
+      "comment": "Live wall and camera. Zoom out. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "needs_review",
             "value": "Zoom out"
+          }
+        }
+      }
+    },
+    "push.bicycle.body": {
+      "comment": "APNs alert body. Camera reporting bicycle. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.bicycle.title": {
+      "comment": "APNs alert title. Detected bicycle. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Bicycle"
+          }
+        }
+      }
+    },
+    "push.bird.body": {
+      "comment": "APNs alert body. Camera reporting bird. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.bird.title": {
+      "comment": "APNs alert title. Detected bird. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Bird"
+          }
+        }
+      }
+    },
+    "push.bus.body": {
+      "comment": "APNs alert body. Camera reporting bus. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.bus.title": {
+      "comment": "APNs alert title. Detected bus. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Bus"
+          }
+        }
+      }
+    },
+    "push.camera_offline": {
+      "comment": "APNs system alert. Camera offline. Maximum 80 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera offline"
+          }
+        }
+      }
+    },
+    "push.car.body": {
+      "comment": "APNs alert body. Camera reporting car. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.car.title": {
+      "comment": "APNs alert title. Detected car. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Car"
+          }
+        }
+      }
+    },
+    "push.cat.body": {
+      "comment": "APNs alert body. Camera reporting cat. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.cat.title": {
+      "comment": "APNs alert title. Detected cat. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Cat"
+          }
+        }
+      }
+    },
+    "push.disk": {
+      "comment": "APNs system alert. Disk issue. Maximum 80 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Disk issue"
+          }
+        }
+      }
+    },
+    "push.dog.body": {
+      "comment": "APNs alert body. Camera reporting dog. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.dog.title": {
+      "comment": "APNs alert title. Detected dog. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Dog"
+          }
+        }
+      }
+    },
+    "push.motion.body": {
+      "comment": "APNs alert body. Camera reporting motion. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.motion.title": {
+      "comment": "APNs alert title. Detected motion. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Motion"
+          }
+        }
+      }
+    },
+    "push.motorcycle.body": {
+      "comment": "APNs alert body. Camera reporting motorcycle. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.motorcycle.title": {
+      "comment": "APNs alert title. Detected motorcycle. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Motorcycle"
+          }
+        }
+      }
+    },
+    "push.package.body": {
+      "comment": "APNs alert body. Camera reporting package. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.package.title": {
+      "comment": "APNs alert title. Detected package. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Package"
+          }
+        }
+      }
+    },
+    "push.person.body": {
+      "comment": "APNs alert body. Camera reporting person. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.person.title": {
+      "comment": "APNs alert title. Detected person. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Person"
+          }
+        }
+      }
+    },
+    "push.truck.body": {
+      "comment": "APNs alert body. Camera reporting truck. Maximum 90 characters. One %@ camera name",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Camera %@"
+          }
+        }
+      }
+    },
+    "push.truck.title": {
+      "comment": "APNs alert title. Detected truck. Maximum 35 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Truck"
+          }
+        }
+      }
+    },
+    "push.update": {
+      "comment": "APNs system alert. Recorder update. Maximum 80 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Recorder update"
           }
         }
       }
