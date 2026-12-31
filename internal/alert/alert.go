@@ -225,6 +225,10 @@ func (a *Alerts) push(ctx context.Context, settings model.Settings, action model
 	if err != nil {
 		return err
 	}
+	words := e.Label
+	if !slices.Contains(inApp, words) {
+		words = "other"
+	}
 	var problems []error
 	sent := 0
 	for _, target := range targets {
@@ -236,7 +240,7 @@ func (a *Alerts) push(ctx context.Context, settings model.Settings, action model
 			continue
 		}
 		message := map[string]any{"aps": map[string]any{
-			"alert": map[string]any{"title-loc-key": "push." + e.Label + ".title", "loc-key": "push." + e.Label + ".body", "loc-args": []string{camera}},
+			"alert": map[string]any{"title-loc-key": "push." + words + ".title", "loc-key": "push." + words + ".body", "loc-args": []string{camera}},
 			"sound": "default", "thread-id": e.CameraID, "category": "EVENT", "mutable-content": 1, "interruption-level": "time-sensitive"},
 			"event_id": e.ID, "camera_id": e.CameraID}
 		if _, err := os.Stat(a.Picture(e.ID)); err == nil && (action.Picture == nil || *action.Picture) {

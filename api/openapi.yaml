@@ -177,11 +177,12 @@ components:
   schemas:
     Time: {type: string, format: date-time}
     Role: {enum: [viewer, operator, admin]}
-    Label: {type: string, description: "person, car, truck, bus, bicycle, motorcycle, dog, cat, bird, package, or motion when no detector ran", examples: [person]}
+    Label: {type: string, description: "person, car, truck, bus, bicycle, motorcycle, dog, cat, bird, horse, sheep, cow, bear, package, or motion when no detector ran", examples: [person]}
     PushTarget: {type: object, required: [kind, token], properties: {kind: {enum: [apns]}, token: {type: string, description: "Hex digits of the device token"}, environment: {enum: [production, development], default: production, description: "development for a build from Xcode"}}}
     # What a notification holds: {"aps": {"alert": {"title-loc-key": "push.person.title", "loc-key": "push.person.body", "loc-args": ["Front door"]}, "sound": "default",
     # "thread-id": "<camera id>", "category": "EVENT", "mutable-content": 1}, "event_id": "...", "camera_id": "...", "picture": "/api/v1/events/<id>/thumbnail?access_token=<media token>"}.
-    # The keys are push.<label>.title and .body, and push.camera_offline and push.disk for problems. The words are in the app.
+    # The keys are push.<label>.title and .body, and push.camera_offline, push.disk and push.archive for problems. A label that the app has no
+    # words for is sent as push.other. The words are in the app.
     User: {type: object, properties: {id: {type: string}, username: {type: string}, role: {$ref: "#/components/schemas/Role"}, camera_ids: {type: [array, "null"], items: {type: string}}}}
     Token: {type: object, properties: {id: {type: string}, name: {type: string}, role: {$ref: "#/components/schemas/Role"}, created_at: {$ref: "#/components/schemas/Time"}, last_used_at: {type: [string, "null"], format: date-time}}}
     NewToken: {type: object, required: [token, id], properties: {id: {type: string}, token: {type: string}, role: {$ref: "#/components/schemas/Role"}, box_name: {type: string}}}
