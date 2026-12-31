@@ -1,0 +1,14 @@
+[Unit]
+Description=JIris: apply the settings that need root
+RequiresMountsFor=/srv/jiris/data
+StartLimitIntervalSec=0
+# An update restarts the recorder. Then this has to run its new code too.
+PartOf=jirisd.service
+
+[Service]
+ExecStart=/usr/local/sbin/jiris-apply
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target jirisd.service

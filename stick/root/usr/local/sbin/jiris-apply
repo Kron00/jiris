@@ -1,0 +1,111 @@
+#!/usr/bin/python3
+"""jiris-apply: does what the recorder may not do itself, because it has no root rights.
+
+The recorder writes two files. This script looks at them each second (with --once, only one time):
+  /srv/jiris/data/system.json     {"timezone": "...", "tunnel": {"enabled": true, "token": "..."}}
+  /srv/jiris/data/update-request  check, now or rollback
+Somebody who breaks into the recorder can write them too. So everything is checked here, and
+there is no way to give a command.
+
+It is not a systemd.path unit. Those miss a file that is renamed right after it was made, and a change
+that comes just when the script ends (tried with systemd 259).
+"""
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(os.environ.get("JIRIS_ROOT", "/"))
+DATA = ROOT / "srv/jiris/data"
+TOKEN = ROOT / "etc/jiris/tunnel-token"
+
+
+def run(*command):
+    """Runs a command. Tests put a program of their own in JIRIS_RUN."""
+    hook = os.environ.get("JIRIS_RUN")
+    return subprocess.run([hook, *command] if hook else command, check=False).returncode == 0
+
+
+def read(name):
+    """The text of a small, plain file, or ''. The recorder owns the folder, and it must not point us
+    at another file, or at a pipe that never ends."""
+    try:
+        fd = os.open(DATA / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return ""
+    try:
+        return os.read(fd, 10_000).decode(errors="replace") if stat.S_ISREG(os.fstat(fd).st_mode) else ""
+    finally:
+        os.close(fd)
+
+
+def timezone(name):
+    zones = ROOT / "usr/share/zoneinfo"
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}", name):
+        return
+    local = ROOT / "etc/localtime"
+    if (zones / name).is_file() and os.path.realpath(local) != os.path.realpath(zones / name):
+        run("timedatectl", "set-timezone", name)
+
+
+def tunnel(wanted):
+    token = wanted.get("token") if isinstance(wanted, dict) and wanted.get("enabled") is True else ""
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9+/=_-]{40,1000}", token):
+        token = ""
+    old = TOKEN.read_text() if TOKEN.exists() else ""
+    if token == old:
+        return
+    if not token:
+        run("systemctl", "disable", "--now", "jiris-tunnel.service")
+        TOKEN.unlink()
+        return
+    TOKEN.parent.mkdir(parents=True, exist_ok=True)
+    new = TOKEN.with_suffix(".new")
+    new.unlink(missing_ok=True)
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+        file.write(token)
+    new.replace(TOKEN)
+    run("systemctl", "enable", "jiris-tunnel.service")
+    run("systemctl", "restart", "jiris-tunnel.service")
+
+
+def settings(text):
+    try:
+        wanted = json.loads(text or "{}")
+    except (ValueError, RecursionError):
+        return print("jiris-apply: system.json is not JSON", file=sys.stderr)
+    if isinstance(wanted, dict):
+        timezone(wanted.get("timezone"))
+        tunnel(wanted.get("tunnel"))
+
+
+def update():
+    if not os.path.lexists(DATA / "update-request"):
+        return
+    request = read("update-request").strip()
+    try:
+        (DATA / "update-request").unlink()
+    except OSError:  # a folder
+        return
+    if request in ("check", "now", "rollback"):
+        run("systemd-run", "--collect", "--unit", f"jiris-update-{request}", "/usr/local/sbin/jiris-update", request)
+
+
+def main():
+    before = None
+    while True:
+        if (text := read("system.json")) != before:
+            before = text
+            settings(text)
+        update()
+        if sys.argv[1:] == ["--once"]:
+            return
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()

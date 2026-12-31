@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Makes the folder of the detector for the JIris bundle.
+
+  detector/build                 writes detector/out (about 330 MB)
+  detector/build --out DIR       writes DIR instead. It must not exist, or be a former result
+  detector/build --nvidia        also fetches the optional NVIDIA package into detector/nvidia
+
+Downloads are pinned by SHA-256 in jiris_detect/pins.json and stay in ~/.cache/jiris-detector.
+The same commit always gives the same files. The last line is a hash over all of them.
+It needs Python 3.14 to run the result, but any Python 3.14+ and no other tool to build it.
+"""
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import os
+import shutil
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+sys.path.insert(0, HERE)
+from jiris_detect import pack  # noqa: E402
+
+DOWNLOADS = os.path.expanduser("~/.cache/jiris-detector/downloads")
+START = """#!/bin/sh
+# Starts the detector with the Python of Ubuntu 26.04 and the libraries of this folder.
+exec /usr/bin/python3 -I -B "$(dirname "$(readlink -f "$0")")/../app/main.py" "$@"
+"""
+MAIN = """import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if sys.argv[1:] == ["fetch-nvidia"]:
+    from jiris_detect.pack import nvidia as main
+else:
+    from jiris_detect.server import main
+main()
+"""
+
+
+def write(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(path, mode)
+
+
+def build(out):
+    if os.path.exists(out):
+        if not os.path.exists(os.path.join(out, "manifest.json")):
+            sys.exit(f"{out} exists and is not a former result")
+        shutil.rmtree(out)
+    pins = pack.pins()["bundle"]
+    new = out + ".new"
+    shutil.rmtree(new, ignore_errors=True)
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        paths = list(pool.map(lambda pin: pack.download(pin, DOWNLOADS), pins))
+    for pin, path in zip(pins, paths):
+        pack.unpack(pin, path, new)
+    app = os.path.join(HERE, "jiris_detect")
+    for name in sorted(os.listdir(app)):
+        if name.endswith((".py", ".json")):
+            target = os.path.join(new, "app", "jiris_detect", name)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copyfile(os.path.join(app, name), target)
+            os.chmod(target, 0o644)
+    write(os.path.join(new, "app", "main.py"), MAIN)
+    write(os.path.join(new, "bin", "jiris-detect"), START, 0o755)
+    licenses = os.path.join(HERE, "..", "LICENSES")
+    for name in ("detector.md", "Apache-2.0.txt"):
+        os.makedirs(os.path.join(new, "licenses"), exist_ok=True)
+        shutil.copyfile(os.path.join(licenses, name), os.path.join(new, "licenses", name))
+    files, size = {}, 0
+    for folder, folders, names in os.walk(new):
+        folders.sort()
+        os.chmod(folder, 0o755)
+        for name in sorted(names):
+            path = os.path.join(folder, name)
+            with open(path, "rb") as f:
+                files[os.path.relpath(path, new)] = hashlib.file_digest(f, "sha256").hexdigest()
+            size += os.path.getsize(path)
+            os.utime(path, (0, 0))
+    total = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    write(os.path.join(new, "manifest.json"), json.dumps(
+        {"sha256": total, "sources": {p["name"]: p["sha256"] for p in pins}, "files": files},
+        indent=1, sort_keys=True) + "\n")
+    os.rename(new, out)
+    print(f"{out}: {len(files)} files, {size / 1e6:.0f} MB\n{total}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--out", default=os.path.join(HERE, "out"))
+    parser.add_argument("--nvidia", action="store_true")
+    args = parser.parse_args()
+    build(os.path.abspath(args.out))
+    if args.nvidia:
+        os.environ.setdefault("JIRIS_DETECT_NVIDIA", os.path.join(HERE, "nvidia"))
+        os.environ.setdefault("JIRIS_DETECT_DOWNLOADS", DOWNLOADS)
+        pack.nvidia()
+
+
+if __name__ == "__main__":
+    main()

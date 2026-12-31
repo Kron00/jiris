@@ -1,0 +1,21 @@
+#!/bin/sh
+# Joins the tailnet with the stick's OAuth secret or auth key, then
+# deletes the key. jiris-tailscale.service runs it until it succeeds, so a
+# failed join never blocks the rest of first boot. Log: journalctl -u jiris-tailscale
+set -eu
+key=/etc/jiris/tailscale-authkey
+[ -s "$key" ] || exit 0
+. /etc/jiris/settings
+tags=$(cat /etc/jiris/tailscale-tags 2>/dev/null || true)
+# No --hostname: it pins the name. Without it, Tailscale uses the system name.
+# shellcheck disable=SC2086 # no tags: no flag
+out=$(tailscale up --auth-key="file:$key" \
+  ${tags:+--advertise-tags="$tags"} --operator="$JIRIS_USER" --timeout=120s 2>&1) || {
+  echo "$out" >&2
+  # A wrong, used or expired key never works. Stop, because each try also ends the
+  # `tailscale up` of a person who signs in by hand.
+  case $out in *"invalid key"*) rm -f "$key" && exit 0 ;; esac
+  exit 1
+}
+tailscale set --auto-update || true
+rm -f "$key"

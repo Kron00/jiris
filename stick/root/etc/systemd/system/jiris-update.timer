@@ -1,0 +1,11 @@
+[Unit]
+Description=Look for a newer JIris release every hour
+
+[Timer]
+OnCalendar=hourly
+# Not all boxes at the same second.
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

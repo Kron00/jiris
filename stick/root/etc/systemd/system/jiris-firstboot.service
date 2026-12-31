@@ -1,0 +1,19 @@
+[Unit]
+Description=JIris first boot: disks, name, Tailscale, recorder
+Wants=network-online.target
+# cloud-config sets the installer's password; first boot locks it after that.
+After=network-online.target cloud-config.service
+ConditionPathExists=!/var/lib/jiris/done
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+RuntimeDirectory=jiris-firstboot
+ExecStart=/usr/local/sbin/jiris-firstboot
+Restart=on-failure
+RestartSec=20
+# Without enough memory, only the step that needs it fails.
+OOMPolicy=continue
+
+[Install]
+WantedBy=multi-user.target

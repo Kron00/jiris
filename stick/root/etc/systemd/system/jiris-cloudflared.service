@@ -1,0 +1,9 @@
+[Unit]
+Description=Install cloudflared when first boot could not
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/usr/bin/cloudflared
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/jiris-cloudflared

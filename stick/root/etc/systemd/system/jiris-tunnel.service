@@ -1,0 +1,46 @@
+[Unit]
+Description=Cloudflare tunnel to the JIris API
+After=jirisd.service jiris-cloudflared.service network-online.target
+Wants=jiris-cloudflared.service network-online.target
+# jiris-apply writes the token when the owner turns on access from outside. Without it, nothing
+# of this PC can be reached from the internet.
+ConditionPathExists=/etc/jiris/tunnel-token
+
+[Service]
+DynamicUser=yes
+# For the socket of the recorder. InaccessiblePaths closes everything else that this group opens.
+SupplementaryGroups=jiris
+LoadCredential=token:/etc/jiris/tunnel-token
+# The route of the tunnel at Cloudflare has to point at unix:/run/jiris/tunnel.sock.
+# http2, because video over the other protocol (QUIC) stalled in tests with another app.
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --protocol http2 run --token-file %d/token
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+InaccessiblePaths=-/etc/jiris -/srv/jiris
+UMask=0077
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

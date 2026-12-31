@@ -1,0 +1,5 @@
+# Lets jiris-detect.service (group plugdev) use a Coral. A USB Coral has the first ID until its
+# firmware runs, and the second one after that. /dev/apex_* is a PCIe Coral.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1a6e", ATTR{idProduct}=="089a", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", ATTR{idProduct}=="9302", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="apex", MODE="0660", GROUP="plugdev"

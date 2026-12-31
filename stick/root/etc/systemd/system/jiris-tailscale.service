@@ -1,0 +1,15 @@
+[Unit]
+Description=JIris: join the tailnet with the stick's key, retrying until it works
+Wants=network-online.target
+After=network-online.target tailscaled.service
+ConditionPathExists=/etc/jiris/tailscale-authkey
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/jiris-tailscale-join
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

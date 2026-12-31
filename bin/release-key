@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Makes the two keys that sign releases, once, and prints their public halves in the form of
+# stick/root/etc/jiris/release-signers.
+#
+#   bin/release-key
+#
+#   ~/.config/jiris/release-key         signs each release (bin/publish)
+#   ~/.config/jiris/release-key-spare   for the day that the first one is lost or stolen
+#
+# It never replaces a key, and it never prints a private half. Move the spare key to a USB stick in a
+# drawer, and leave only its .pub file here. docs/releases.md says how to move to it.
+set -euo pipefail
+umask 077
+dir=${JIRIS_HOME:-$HOME/.config/jiris}
+mkdir -p "$dir"
+for name in release-key release-key-spare; do
+  key=$dir/$name
+  if [[ ! -e $key && ! -e $key.pub ]]; then
+    # Without -C, the comment would be the name of this user and computer.
+    ssh-keygen -q -t ed25519 -N "" -C "$name" -f "$key"
+    echo "release-key: made $key" >&2
+  elif [[ -e $key && ! -s $key.pub ]]; then
+    ssh-keygen -y -f "$key" >"$key.pub"
+  fi
+  [[ ! -e $key ]] || chmod 600 "$key"
+  read -r type public _ <"$key.pub"
+  printf 'jiris-release namespaces="jiris-release" %s %s %s\n' "$type" "$public" "$name"
+done

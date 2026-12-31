@@ -1,0 +1,524 @@
+"""Run setup scripts with simulated disks, network and services."""
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+STICK = Path(__file__).resolve().parents[1] / "stick"
+
+
+class FlashTests(unittest.TestCase):
+    def flash(self, scenario, expected="USB 16G", built=False, system="Linux"):
+        # No system binaries in PATH. The fake block device is an ordinary file.
+        script = (STICK / "flash.sh").read_text().replace("-b /dev/$disk", "-f $disk")
+        disk = "disk999" if system == "Darwin" else "test"
+        mocks = r"""
+dirname() { echo .; }
+date() { :; }
+mkdir() { :; }
+uname() { echo "$system"; }
+grep() { /usr/bin/grep "$@"; }
+sed() { /usr/bin/sed "$@"; }
+tr() { /usr/bin/tr "$@"; }
+diskutil() {
+    case "$1" in
+      info) printf '   %s\n' "Device / Media Name:  USB" "Protocol:  USB" "Device Location:  External" \
+                "Disk Size:  16G (10 Bytes)" ;;
+      eject) [[ $scenario != eject ]] ;;
+    esac
+}
+stat() { echo 10; }
+tee() { read -r line; echo "$line" >"$1"; }
+lsblk() {
+    case "$2" in
+      TRAN,TYPE*)
+        if [[ $scenario == changed && -z $mounted ]]; then echo "usb disk Other 16G"
+        else echo "usb disk USB 16G"; fi ;;
+      SIZE) if [[ $scenario == small ]]; then echo 9; else echo 10; fi ;;
+      MODEL,SIZE) echo "USB          16G" ;;
+      NAME,SIZE,LABEL*) echo "test 16G PHOTOS" ;;
+      NAME,TYPE,MOUNTPOINTS)
+        echo "/dev/test disk"
+        if [[ $scenario == probe ]]; then return 1; fi
+        if [[ $scenario == root ]]; then echo "/dev/test1 part /"; return; fi
+        if [[ $scenario == holder ]]; then echo "/dev/dm-0 crypt"; return; fi
+        echo "/dev/test1 part ${mounted:-}"
+        ;;
+      *) return 1 ;;
+    esac
+}
+sudo() {
+    echo "$1"
+    if [[ $1 == umount ]]; then
+        [[ $scenario != busy ]] || return 1
+        if [[ $scenario != remounted ]]; then mounted=; fi
+    elif [[ $1 == bash || $1 == python3 ]]; then
+        case "$scenario" in
+          INT|HUP|TERM)
+            printf '4 bytes\r'
+            until [[ $(<.cache/flash.status) == writing* ]]; do :; done
+            kill -s "$scenario" 0 ;; # like a terminal, to the script and all it started
+        esac
+    elif [[ $1 == eject ]]; then
+        [[ $scenario != eject ]]
+    fi
+}
+mounted=/media/usb
+PATH=/nonexistent
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".cache").mkdir()
+            Path(tmp, "test").touch()
+            Path(tmp, ".cache/jiris-0.0.1-alpha-67b8cca.iso" if built else "image").write_bytes(b"iso")
+            args = [expected] if expected else []
+            # Non-interactive bash cannot trap signals that were ignored on entry
+            # (such as SIGHUP under nohup or agent runners), so restore default
+            # handlers before execing bash without fork/preexec_fn.
+            bash = shutil.which("bash") or "bash"
+            cmd = [
+                sys.executable, "-S", "-c",
+                "import os, signal, sys;"
+                " [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)];"
+                " os.execvp(sys.argv[1], sys.argv[1:])",
+                bash, "-c", mocks + script, "flash", disk, *args,
+            ]
+            result = subprocess.run(cmd,
+                                    cwd=tmp, env={"scenario": scenario, "system": system, "ISO": "" if built else "image"},
+                                    stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                    start_new_session=True)
+            status = Path(tmp, ".cache/flash.status").read_text()
+            self.assertTrue(status.startswith("wrote and verified" if result.returncode == 0 else "failed:"))
+            return result
+
+    def test_write_only_after_verified_unmount(self):
+        result = self.flash("ok")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("umount\npython3", result.stdout)
+        for case in ("busy", "remounted", "probe", "root", "holder", "changed", "small"):
+            with self.subTest(case=case):
+                result = self.flash(case)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("python3", result.stdout)
+
+    def test_the_status_file_follows_the_write_and_the_check(self):
+        text = (STICK / "flash.sh").read_text()
+        progress = text[text.index("progress() {"):text.index("\n}\n", text.index("progress() {")) + 3]
+        # What dd prints on Linux and on macOS, with half of 4.1 GB done, and then all of it.
+        linux = "\r2050000000 bytes (2.1 GB, 1.9 GiB) copied, 1 s, 41 MB/s", "\n19+1 records in\n4100000000 bytes (4.1 GB) copied, 2 s"
+        macos = "  2050000000 bytes (2.1 GB, 1.9 GiB) transferred 1.0s, 41 MB/s\r", "\n19+1 records out\n4100000000 bytes transferred in 2.0 secs"
+        for half, full in (linux, macos):
+            for said, last in ((half, "writing: 50% of 4.1 GB"), (half + full, "writing: 100% of 4.1 GB"),
+                               (half + full + "\njiris: checking\n" + half, "checking: 50% of 4.1 GB")):
+                with self.subTest(said=said), tempfile.TemporaryDirectory() as tmp:
+                    subprocess.run(["bash", "-c", f"set -euo pipefail\nstatus={tmp}/status\n{progress}progress 4100000000"],
+                                   input=said, text=True, check=True, capture_output=True)
+                    self.assertEqual(Path(tmp, "status").read_text(), last + "\n")
+
+    def test_a_stopped_write_ends_the_status_file(self):  # flash() reads the file
+        for system in ("Linux", "Darwin"):
+            for case in ("INT", "HUP", "TERM"):
+                with self.subTest(system=system, case=case):
+                    self.assertNotEqual(self.flash(case, system=system).returncode, 0)
+
+    def test_a_hup_stop_works_when_the_runner_ignores_sighup(self):
+        previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        try:
+            for system in ("Linux", "Darwin"):
+                with self.subTest(system=system):
+                    self.assertNotEqual(self.flash("HUP", system=system).returncode, 0)
+        finally:
+            signal.signal(signal.SIGHUP, previous)
+
+    def test_a_closed_terminal_stops_the_write(self):  # even when dd gets no signal
+        text = (STICK / "flash.sh").read_text()
+        progress = text[text.index("progress() {"):text.index("\n}\n", text.index("progress() {")) + 3]
+        write = "for _ in 1 2 3 4 5; do printf '4 bytes\\r'; sleep 0.1; done; echo >finished"
+        with tempfile.TemporaryDirectory() as tmp:
+            terminal, stdout = os.openpty()
+            os.close(terminal)
+            try:
+                result = subprocess.run(["bash", "-c", f"set -o pipefail\nstatus=status\n{progress}{{ {write}; }} | progress 10"],
+                                        cwd=tmp, stdout=stdout, stderr=subprocess.DEVNULL)
+            finally:
+                os.close(stdout)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(Path(tmp, "finished").exists())
+
+    def test_a_failed_eject_does_not_fail_a_verified_drive(self):
+        for system in ("Linux", "Darwin"):
+            with self.subTest(system=system):
+                self.assertEqual(self.flash("eject", system=system).returncode, 0)
+
+    def test_the_check_drops_the_copy_in_memory_first(self):
+        code = (STICK / "flash.sh").read_text().split("<<'PYTHON'", 1)[1].split("\n", 1)[1].split("\nPYTHON\n", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            for tool in ("dd", "blockdev", "cmp"):
+                Path(tmp, tool).write_text(f'#!/bin/sh\necho "{tool} $*" >>{tmp}/log\n')
+                Path(tmp, tool).chmod(0o755)
+            Path(tmp, "drive").touch()
+            result = subprocess.run([sys.executable, "-c", code, "iso", f"{tmp}/drive", "1"],
+                                    env={"PATH": f"{tmp}:/usr/bin:/bin"}, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            log = Path(tmp, "log").read_text()
+        self.assertRegex(log, r"(?s)^dd .*blockdev --flushbufs \S+/drive\n.*cmp ")
+
+    def test_finds_the_iso_that_build_made(self):
+        result = self.flash("ok", built=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_no_write_without_a_yes_to_this_disk(self):
+        for expected in ("", "Backup Plus 8T"):
+            with self.subTest(expected=expected):
+                result = self.flash("ok", expected)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("test 16G PHOTOS", result.stdout)
+                self.assertNotIn("umount", result.stdout)
+                self.assertNotIn("python3", result.stdout)
+
+
+class NetworkTests(unittest.TestCase):
+    def test_bad_wifi_never_reaches_netplan_at_boot(self):
+        script = (STICK / "root/usr/local/sbin/jiris-wifi").read_text()
+        script = script.replace("/sys/class/", "./").replace("/etc/jiris/", "./")
+        script = script.replace("file=/etc/netplan/", "file=./")
+        mocks = r"""
+udevadm() { :; }
+netplan() {
+    echo "$1"
+    if [ "$1" = generate ]; then
+        [ "$2" = --root-dir ] && grep -q 'long enough' "$3/etc/netplan/61-jiris-wifi.yaml"
+    elif [ "$1" = apply ]; then
+        # Netplan requests 0640 for root:systemd-network files, subject to the caller's umask.
+        python3 -c 'import os; os.close(os.open("lan.network", os.O_CREAT | os.O_WRONLY, 0o640))'
+    fi
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            def boot(password, success=True):
+                Path(tmp, "wifi.yaml").write_text(
+                    f'      access-points:\n        "Home":\n          password: "{password}"\n')
+                result = subprocess.run(["sh", "-c", mocks + script], cwd=tmp, capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                return result.stdout.splitlines()
+
+            Path(tmp, "net/wlan0").mkdir(parents=True)
+            live = Path(tmp, "61-jiris-wifi.yaml")
+            self.assertEqual(boot("short77", False), ["generate"])
+            self.assertFalse(live.exists())
+            self.assertEqual(boot("long enough"), ["generate", "apply"])
+            self.assertEqual(live.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(Path(tmp, "lan.network").stat().st_mode & 0o777, 0o640)
+            good = live.read_text()
+            self.assertEqual(boot("long enough"), [])
+            self.assertEqual(boot("short77", False), ["generate"])
+            self.assertEqual(live.read_text(), good)
+
+    def test_filtered_ping_and_prolonged_outage(self):
+        script = (STICK / "root/usr/local/sbin/net-watchdog").read_text()
+        script = script.replace("/run/net-watchdog.count", "count")
+        mocks = r"""
+ip() { echo 'default via 192.0.2.1'; }
+ping() { return 1; }
+curl() { test "$https" = up; }
+timeout() { shift; "$@"; }
+tailscale() { echo "{\"BackendState\": \"${state:-Running}\"}"; }
+logger() { :; }
+systemctl() { if [ "$1" = -q ]; then [ -z "$disabled" ]; else echo "$*"; fi; }
+netplan() { echo "$*"; }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            def check(https, state="Running", disabled=""):
+                return subprocess.check_output(["sh", "-c", mocks + script], cwd=tmp,
+                                               env={"https": https, "state": state, "disabled": disabled}, text=True)
+            Path(tmp, "count").write_text("1")
+            self.assertEqual(check("up"), "")
+            self.assertEqual(Path(tmp, "count").read_text().strip(), "0")
+            for state in ("NeedsLogin", "NeedsMachineAuth", "Stopped"):  # `tailscale down` is Stopped
+                self.assertEqual(check("up", state), "", state)
+            self.assertEqual(check("up", "NoState"), "restart tailscaled\n")
+            self.assertEqual(check("up", "NoState", disabled="yes"), "")
+            off = "".join(check("down", disabled="yes") for _ in range(8))
+            self.assertEqual(off.count("apply"), 3)
+            self.assertNotIn("tailscaled", off)
+            Path(tmp, "count").write_text("0")
+            actions = "".join(check("down") for _ in range(10))
+            self.assertEqual(actions.count("apply"), 4)
+            self.assertNotIn("reboot", actions)
+
+    def test_a_tailscaled_that_hangs_is_restarted(self):
+        script = (STICK / "root/usr/local/sbin/net-watchdog").read_text()
+        script = script.replace("/run/net-watchdog.count", "count")
+        mocks = r"""
+ip() { echo 'default via 192.0.2.1'; }
+ping() { :; }
+timeout() { return 124; }
+tailscale() { sleep 60; }
+systemctl() { [ "$1" = -q ] || echo "$*"; }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = subprocess.check_output(["sh", "-c", mocks + script], cwd=tmp, text=True, timeout=10)
+        self.assertEqual(out, "restart tailscaled\n")
+
+    def test_wifi_that_is_soft_blocked_gets_unblocked_at_every_boot(self):
+        script = (STICK / "root/usr/local/sbin/jiris-wifi").read_text()
+        for path in ("/sys/class", "/etc/jiris", "file=/etc"):
+            script = script.replace(path, path.replace("/", "./", 1))
+        with tempfile.TemporaryDirectory() as tmp:
+            for folder in ("sys/class/net/wlp2s0", "etc/jiris", "etc/netplan"):
+                Path(tmp, folder).mkdir(parents=True)
+            Path(tmp, "etc/jiris/wifi.yaml").write_text("      access-points: {}\n")
+            radios = {"rfkill0": "wlan", "rfkill1": "wlan", "rfkill2": "bluetooth"}
+            for applied in ("generate\napply\n", ""):  # the second boot changes no file
+                for radio, kind in radios.items():
+                    folder = Path(tmp, "sys/class/rfkill", radio)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / "type").write_text(kind + "\n")
+                    (folder / "soft").write_text("1\n")
+                out = subprocess.check_output(["sh", "-c", 'udevadm() { :; }\nnetplan() { echo "$1"; }\n' + script], cwd=tmp, text=True)
+                self.assertEqual(out, applied)
+                soft = [Path(tmp, "sys/class/rfkill", radio, "soft").read_text().strip() for radio in radios]
+                self.assertEqual(soft, ["0", "0", "1"])
+
+
+class HardwareWatchdogTests(unittest.TestCase):
+    def test_a_watchdog_that_restarts_the_pc_is_not_loaded_again(self):
+        unit = (STICK / "root/etc/systemd/system/hw-watchdog-load.service").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            def commands(name):
+                return "".join(f"{line} || exit\n" for line in re.findall(rf"^{name}=-?(.*)$", unit, re.M))
+            script = commands("ExecCondition") + commands("ExecStartPre") + commands("ExecStart")
+            stop = commands("ExecStop").replace("/var/lib/jiris", tmp)
+            for name, code in (("modprobe", "echo loaded"), ("sleep", ":"), ("sync", ":")):
+                Path(tmp, name).write_text(f"#!/bin/sh\n{code}\n")
+                Path(tmp, name).chmod(0o755)
+
+            def start():
+                return subprocess.run(["sh", "-c", script.replace("/var/lib/jiris", tmp)], text=True, stdout=subprocess.PIPE,
+                                      env={"PATH": f"{tmp}:{os.environ['PATH']}"}).stdout
+            self.assertEqual(start(), "loaded\n")
+            self.assertEqual(start(), "")  # the PC restarted before ExecStop
+            note = Path(tmp, "watchdog-try")
+            os.utime(note, (note.stat().st_mtime + 400 * 86400,) * 2)  # written with a wrong clock
+            self.assertEqual(start(), "")
+            os.utime(note, (note.stat().st_mtime - 432 * 86400,) * 2)
+            self.assertEqual(start(), "loaded\n")
+            subprocess.run(["sh", "-c", stop], check=True)
+            self.assertEqual(start(), "loaded\n")
+
+
+class KernelCheckTests(unittest.TestCase):
+    def test_finds_a_crash_of_the_running_kernel_with_any_flags(self):
+        for flags, found in (("Not tainted 7.3.0-15-generic", True),
+                             ("Tainted: G        W           7.3.0-15-generic", True),
+                             ("Tainted: P           OE      7.3.0-15-generic", True),
+                             ("Tainted: G        W           7.3.0-9-generic", False)):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as tmp:
+                log = Path(tmp, "var/lib/systemd/pstore/1766200000/000/dmesg.txt")
+                log.parent.mkdir(parents=True)
+                log.write_text(f"<1>BUG: kernel NULL pointer dereference\n<4>CPU: 3 PID: 9 Comm: sh {flags} #15-Ubuntu\n")
+                subprocess.run(["bash", STICK / "root/usr/local/sbin/jiris-kernel-check", tmp, "7.3.0-15-generic"],
+                               capture_output=True)
+                self.assertEqual(Path(tmp, "run/jiris-kernel-error").exists(), found)
+
+
+class ConfigTests(unittest.TestCase):
+    def test_settings_are_literal_and_environment_wins(self):
+        # Stop before fetching or preparing the ISO.
+        script, stop, _ = (STICK / "build.sh").read_text().partition("\nfetch_iso\n")
+        self.assertTrue(stop)
+        script += '\nprintf "%s\\n" "$WIFI_SSID" "$user" "$JIRIS_NAME"'
+        with tempfile.TemporaryDirectory() as tmp:
+            name = """Joe's "PC" #1"""
+            # With `bash -c`, the script takes the current folder for stick/.
+            Path(tmp, "VERSION").write_text("version=0.0.1\nstage=alpha\n")
+            for command in (["init", "-q"], ["-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-q", "--allow-empty", "-m", "one"]):
+                subprocess.run(["git", "-C", tmp, *command], check=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull})
+            stick = Path(tmp, "stick")
+            stick.mkdir()
+            Path(stick, "build.env").write_text(
+                'WIFI_SSID="Café $5 $(touch executed)"\nJIRIS_USER=other\n'
+                f'JIRIS_NAME={shlex.quote(name)} # comment')
+            result = subprocess.check_output(
+                ["bash", "-c", script], cwd=stick, text=True,
+                env={"HOME": tmp, "JIRIS_CONFIG": "build.env", "JIRIS_USER": "example",
+                     "JIRIS_TIMEZONE": "UTC"})
+            self.assertEqual(result.splitlines(), ["Café $5 $(touch executed)", "example", name])
+            self.assertFalse(Path(stick, "executed").exists())
+
+            script = script.rpartition("\n")[0] + '\necho "${!1:-},${!2:-}"'
+            pairs = (("SSH_KEYS_FILE", "GITHUB_USER"), ("JIRIS_HOSTNAME", "JIRIS_HOSTNAME_PREFIX"),
+                     ("WIFI_PASS_FILE", "WIFI_PASS"), ("TS_AUTHKEY_FILE", "TS_AUTHKEY"))
+            for key, other in (*pairs, *(pair[::-1] for pair in pairs)):
+                value, winner = ("/dev/null" if name.endswith("_FILE") else "example" for name in (key, other))
+                Path(stick, "build.env").write_text(f"{key}={value}\n")
+                for env, expected in (({other: winner}, f",{winner}"), ({other: ""}, f"{value},")):
+                    with self.subTest(key=key, env=env):
+                        result = subprocess.check_output(
+                            ["bash", "-c", script, "build.sh", key, other], cwd=stick, text=True,
+                            env={"HOME": tmp, "JIRIS_CONFIG": "build.env", "JIRIS_USER": "example",
+                                 "JIRIS_TIMEZONE": "UTC", **env})
+                        self.assertEqual(result.strip(), expected)
+
+
+    def test_no_wifi_name_is_longer_than_32_bytes(self):
+        code = (STICK / "build.sh").read_text().split("wifi.yaml\" <<'PY'\n")[1].split("\nPY\n")[0]
+
+        def names(ssid):
+            result = subprocess.run(["bash", "-c", 'python3 -c "$0" "$1" 3<<<password', code, ssid],
+                                    text=True, capture_output=True)
+            return re.findall(r'^        "(.*)":$', result.stdout, re.M)
+
+        self.assertEqual(names("Sam's Wi-Fi"), ["Sam's Wi-Fi", "Sam’s Wi-Fi"])
+        self.assertEqual(names("Grandma and Grandpa's House 2.4G"), ["Grandma and Grandpa's House 2.4G"])
+        self.assertEqual(names("x" * 33), [])
+
+
+class SecretTests(unittest.TestCase):
+    def test_a_secret_goes_into_a_private_file_and_nowhere_else(self):
+        for typed, saved in (("a b $c\n", "a b $c"), ("\n", None)):
+            with self.subTest(typed=typed), tempfile.TemporaryDirectory() as tmp:
+                old = Path(tmp, ".config/jiris/secrets/tunnel")
+                old.parent.mkdir(parents=True)
+                old.write_text("old")
+                result = subprocess.run(["bash", str(STICK / "secret.sh"), "tunnel"], input=typed, text=True,
+                                        capture_output=True, env={"PATH": "/usr/bin:/bin", "HOME": tmp})
+                self.assertEqual(old.read_text() if old.exists() else None, saved)
+                self.assertEqual(result.returncode == 0, saved is not None)
+                self.assertNotIn("$c", result.stdout + result.stderr)
+                if saved:
+                    self.assertEqual(old.stat().st_mode & 0o777, 0o600)
+
+
+class WaitTests(unittest.TestCase):
+    """One answer per try, and optionally a second PC that always gives the same answer."""
+
+    def wait(self, *answers, args=("box", "-i", "key"), second=""):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "second").write_text(second)
+            for number, answer in enumerate(answers):
+                (tmp / f"answer{number}").write_text(answer)
+            mocks = """
+cd "$TMP"
+dirname() { echo "$TMP"; }
+sleep() { ((SECONDS += 200)); }
+"""
+            (tmp / "ssh").write_text("""#!/bin/bash
+[[ " $* " == *" -i key "* || $NO_KEY ]] || exit 1
+address=${*: -2:1}
+if [[ -s second && $address == "sam@$(sed -n 1p second)" ]]; then sed 1d second; exit; fi
+n=$(cat n 2>/dev/null || echo 0)
+[[ -s answer$n ]] || { echo $((n + 1)) >n; exit 255; }
+[[ $address == "sam@$(sed -n 1p "answer$n")" ]] || exit 255
+echo $((n + 1)) >n
+sed 1d "answer$n"
+""")
+            (tmp / "ssh").chmod(0o755)
+            (tmp / "find.sh").write_text('#!/bin/bash\nsed -n "1s/$/ lan/p" "$TMP/answer$(cat "$TMP/n" 2>/dev/null || echo 0)"\n'
+                                         'sed -n "1s/$/ lan/p" "$TMP/second"\n')
+            (tmp / "find.sh").chmod(0o755)
+            script = mocks + (STICK / "wait.sh").read_text()
+            return subprocess.run(["bash", "-c", script, "wait", "sam", "build-1", *args],
+                                  env={"NO_KEY": "" if "key" in args else "1", "TMP": str(tmp), "HOME": str(tmp), "PATH": f"{tmp}:{os.environ['PATH']}"}, capture_output=True, text=True)
+
+    def test_it_follows_the_steps_and_a_new_address_until_the_last_restart(self):
+        result = self.wait("192.0.2.5\nbuild-1\njiris\nfirst boot pending\n", "192.0.2.5\nbuild-1\nbox\ninstalling packages\n",
+                           "192.0.2.5\nbuild-1\nbox\nready: ssh sam@box\n", "", "", "",
+                           "192.0.2.9\nbuild-1\nbox\nready: ssh sam@box\n", "192.0.2.9\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        said = [line.split("min  ")[-1] for line in result.stdout.splitlines()]
+        for text in ("first boot pending", "installing packages", "ready: ssh sam@box"):
+            self.assertEqual(said.count(text), 1, said)
+        self.assertEqual(said[-1], "ready: 192.0.2.9")
+
+    def test_it_says_when_something_is_missing(self):
+        for step, code in (("ready: ssh sam@box (no Tailscale key on the stick: local network only)", 0),
+                           ("ready: ssh sam@box (Tailscale not joined: invalid key)", 2), ("", 2),
+                           ("incomplete, app failed (see app.log): ssh sam@box", 2), ("installing packages", 2)):
+            with self.subTest(step=step):
+                answer = f"192.0.2.5\nbuild-1\nbox\n{step}\nrestarted\n"
+                result = self.wait(answer)
+                self.assertEqual(result.returncode, code, result.stdout)
+                self.assertIn(step, result.stdout.splitlines()[-2])
+                self.assertEqual(result.stdout.splitlines()[-1], "ready: 192.0.2.5")
+
+    def test_a_pc_can_be_called_jiris(self):
+        answer = "192.0.2.5\nbuild-1\njiris\nready: x\nrestarted\n"
+        self.assertEqual(self.wait(answer, answer, args=("jiris", "-i", "key")).returncode, 0)
+
+    def test_a_pc_still_called_jiris_does_not_hide_the_named_pc(self):
+        pending = "192.0.2.5\nbuild-1\njiris\nfirst boot pending\n"
+        ready = "192.0.2.9\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n"
+        result = self.wait(*[pending] * 30, second=ready)
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
+
+    def test_an_already_ready_pc_after_a_temporary_name_is_still_skipped(self):
+        new = "192.0.2.5\nbuild-1\njiris\nfirst boot pending\n"
+        ready = "192.0.2.5\nbuild-1\nbox\nready: ssh sam@box\nrestarted\n"
+        old = "192.0.2.9\nbuild-1\nother\nready: ssh sam@other\nearlier\nrestarted\n"
+        silent = "192.0.2.5\n"  # Still discovered, but no reply until it has a name.
+        result = self.wait(new, *[silent] * 4, ready, second=old, args=())
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.5"), result.stdout)
+
+    def test_the_name_and_the_ssh_options_can_be_left_out(self):
+        for args in ((), ("box",), ("-i", "key"), ("", "-i", "key")):
+            with self.subTest(args=args):
+                result = self.wait("192.0.2.5\nbuild-1\nbox\ninstalling\n", *["192.0.2.5\nbuild-1\nbox\nready: x\nrestarted\n"] * 2, args=args)
+                self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.5"), result.stdout + result.stderr)
+
+    def test_without_a_name_it_does_not_take_a_pc_that_was_ready_before(self):
+        silent = "192.0.2.5\n"  # found, but too busy to answer
+        old = "192.0.2.5\nbuild-1\nbox-1\nready: x\nearlier\nrestarted\n"
+        new = "192.0.2.9\nbuild-1\nbox-2\nready: x\nrestarted\n"
+        for answers in ((old, old, new.replace("restarted\n", ""), new), (silent, old, new), (silent, silent, old, old, new)):
+            with self.subTest(answers=answers):
+                result = self.wait(*answers, args=("-i", "key"))
+                self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
+                self.assertIn("skipping box-1 (already ready)", result.stdout)
+        # One that restarts while we wait is ours, also when it was silent until then. A name always counts.
+        for answers, args in (((silent, silent, new.replace(".9", ".5")), ()), ((silent, old), ("box-1",))):
+            with self.subTest(answers=answers, args=args):
+                result = self.wait(*answers, args=args)
+                self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.5"), result.stdout)
+
+    def test_the_pc_says_when_its_last_restart_was(self):
+        ask = (STICK / "wait.sh").read_text().split('"$user@$address" \'\n', 1)[1].split("' </dev/null", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in {"etc/jiris/build-id": "build-1\n", "etc/issue": "Ubuntu\n  jiris: ready: x\n",
+                               "var/lib/jiris/done": "", "proc/uptime": "300.25 1200.50\n"}.items():
+                Path(tmp, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(tmp, name).write_text(text)
+            for waited, condition, end in ((269, "no", "earlier\nrestarted\n"), (270, "no", "restarted\n"), (269, "yes", "")):
+                with self.subTest(waited=waited, condition=condition):
+                    code = re.sub(r"/(etc|var|proc)/", rf"{tmp}/\1/", ask.replace("""'"$((SECONDS + 30))"'""", str(waited + 30)))
+                    result = subprocess.run(["bash", "-c", f"systemctl() {{ echo {condition}; }}; hostname() {{ echo box; }}\n{code}"],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.stdout, "build-1\nbox\nready: x\n" + end, result.stderr)
+
+    def test_it_leaves_a_pc_that_gets_another_name(self):
+        # Two PCs from one stick. The first one found is not the one that we wait for.
+        first, second = "192.0.2.5\nbuild-1\n", "192.0.2.9\nbuild-1\nbox\nready: x\nrestarted\n"
+        # Without a name, it stays with the first one that it sees, also when another PC gets the address.
+        result = self.wait(first + "box\ninstalling\n", first + "box\ninstalling\n", *[first + "other\nready\nrestarted\n"] * 4,
+                           second, second, args=("-i", "key"))
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
+        result = self.wait(first + "jiris\nfirst boot pending\n", *[first + "other\nready\nrestarted\n"] * 4, second, second)
+        self.assertEqual((result.returncode, result.stdout.splitlines()[-1]), (0, "ready: 192.0.2.9"), result.stdout)
+
+    def test_it_does_not_take_another_pc(self):
+        for answer in ("192.0.2.5\nbuild-0\nbox\nready: x\nrestarted\n", "192.0.2.5\nbuild-1\nother\nready\nrestarted\n",
+                       "192.0.2.5\nbuild-1\njiris\nready: x\nrestarted\n"):
+            with self.subTest(answer=answer):
+                result = self.wait(*[answer] * 40)
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("192.0.2.5", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

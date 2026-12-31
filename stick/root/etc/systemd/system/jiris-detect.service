@@ -1,0 +1,72 @@
+[Unit]
+Description=JIris object detection
+# Not ordered before or after jirisd.service: recording never waits for detection.
+StartLimitIntervalSec=0
+# A release without the detector still records.
+ConditionPathExists=/opt/jiris/current/detector/bin/jiris-detect
+
+[Service]
+DynamicUser=yes
+# The recorder (group jiris) opens the socket. InaccessiblePaths closes what else this group opens.
+Group=jiris
+# USB and PCIe Coral, Intel and NVIDIA graphics.
+SupplementaryGroups=plugdev render video
+ExecStart=/opt/jiris/current/detector/bin/jiris-detect
+Environment=JIRIS_DETECT_SOCKET=/run/jiris-detect/detect.sock
+Environment=JIRIS_DETECT_NVIDIA=/opt/jiris/detect-nvidia
+RuntimeDirectory=jiris-detect
+RuntimeDirectoryMode=0750
+# Compiled programs for Intel graphics. The first start there takes long without them.
+CacheDirectory=jiris-detect
+CacheDirectoryMode=0700
+Restart=always
+RestartSec=2
+TimeoutStopSec=5
+
+# Recording comes first.
+Nice=10
+CPUWeight=20
+IOWeight=20
+# The CPU needs 0.2 GB. The libraries of NVIDIA and Intel graphics need more.
+MemoryMax=2G
+OOMScoreAdjust=500
+# A worker that needs too much ends alone. The server then takes the next detector.
+OOMPolicy=continue
+TasksMax=256
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+# netlink: libusb hears there when a Coral comes back with its firmware.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+InaccessiblePaths=-/srv/jiris -/etc/jiris -/run/jiris -/var/lib/jiris
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+DeviceAllow=char-apex rw
+DeviceAllow=char-drm rw
+DeviceAllow=char-accel rw
+DeviceAllow=char-nvidia rw
+DeviceAllow=char-nvidiactl rw
+DeviceAllow=char-nvidia-uvm rw
+DeviceAllow=char-nvidia-caps r
+UMask=0027
+CapabilityBoundingSet=
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

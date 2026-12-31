@@ -1,0 +1,2 @@
+// Copy to Local.xcconfig. $() keeps the xcconfig parser from treating // as a comment.
+JIRIS_SERVER = https:/$()/jiris.example.com

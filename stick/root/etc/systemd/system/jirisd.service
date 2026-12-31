@@ -1,0 +1,51 @@
+[Unit]
+Description=JIris recorder
+After=network.target srv-jiris-data.mount srv-jiris-recordings.mount
+# Without its disks it would fill the system disk.
+RequiresMountsFor=/srv/jiris/data /srv/jiris/recordings
+StartLimitIntervalSec=0
+
+[Service]
+User=jiris
+# ffmpeg uses graphics chips, so no PrivateDevices here. Only jiris-detect.service has a Coral.
+SupplementaryGroups=render video
+ExecStart=/opt/jiris/current/bin/jirisd
+Environment=JIRIS_DATA=/srv/jiris/data JIRIS_RECORDINGS=/srv/jiris/recordings
+# cloudflared (jiris-tunnel.service) brings the phones that are not at home to this socket.
+Environment=JIRIS_TUNNEL_SOCKET=/run/jiris/tunnel.sock
+# The command jiris uses this one. Only root and the recorder can open it.
+Environment=JIRIS_LOCAL_SOCKET=/run/jiris/local.sock
+RuntimeDirectory=jiris
+RuntimeDirectoryMode=0750
+Restart=always
+RestartSec=2
+# Let running recordings end their file.
+TimeoutStopSec=20
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/jiris
+# It answers strangers when the tunnel is on. No MemoryDenyWriteExecute: drivers of graphics
+# chips make code while they run.
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+# netlink: the list of network cards, and the news of the graphics drivers.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

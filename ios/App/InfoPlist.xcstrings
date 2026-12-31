@@ -1,0 +1,54 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSCameraUsageDescription": {
+      "comment": "iOS permission dialog. Explain why access is needed to scan your invitation code. No variables. Maximum 90 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIris uses the camera to scan an invitation QR code."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "comment": "iOS permission dialog. Explain why access is needed to connect to your recorder. No variables. Maximum 90 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIris uses your local network to connect directly to your recorder."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription": {
+      "comment": "iOS permission dialog. Explain why access is needed to save video clips and pictures. No variables. Maximum 90 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIris saves video clips and pictures to your Photos library."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "comment": "iOS permission metadata required by the WebRTC binary. Playback only. JIris never requests microphone access. No arguments. Maximum 90 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIris never uses the microphone. A video library mentions it, so Apple requires a note."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
