@@ -10,10 +10,13 @@ struct Session: Codable, Equatable {
     let server: URL
     let token: String
     var needsPassword: Bool
+    var fingerprint: String?
+    var local: LocalAccess?
 }
 struct PairLink: Equatable {
     let server: URL
     let code: String
+    let fingerprint:String?
     init?(_ url: URL) {
         guard let components = URLComponents(url:url,resolvingAgainstBaseURL:false),
               components.scheme == "jiris", components.host == "pair",
@@ -21,6 +24,9 @@ struct PairLink: Equatable {
               !host.isEmpty, host.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }),
               let server = URL(string:"https://" + host), server.host != nil,
               let code = components.queryItems?.first(where: {$0.name == "code"})?.value, !code.isEmpty else { return nil }
+        let pins = (components.queryItems ?? []).filter { $0.name == "fp" }
+        guard pins.isEmpty || (pins.count == 1 && LocalAccess.valid(pins[0].value ?? "")) else { return nil }
+        fingerprint = pins.first?.value
         self.server = server
         self.code = code
     }
@@ -54,12 +60,27 @@ extension URL {
         scheme == other.scheme && host == other.host && port == other.port && user == nil && password == nil
     }
 }
-final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
-}
 struct API: Equatable {
     let server: URL
-    var token: String?
+    let token: String?
+    let publicServer:URL?
+    let transport:PinnedTransport?
+    var connection:URLSession { transport?.session ?? Self.network }
+    init(server:URL,token:String? = nil,fingerprint:String? = nil,publicServer:URL? = nil) {
+        self.server = server
+        self.token = token
+        self.publicServer = publicServer ?? (fingerprint == nil ? server : nil)
+        transport = fingerprint.map(PinnedTransport.init)
+    }
+    static func ==(lhs:API,rhs:API) -> Bool {
+        lhs.server == rhs.server && lhs.token == rhs.token && lhs.transport?.fingerprint == rhs.transport?.fingerprint && lhs.publicServer == rhs.publicServer
+    }
+    func probe() async -> Bool {
+        guard transport != nil,server.scheme == "https" else { return false }
+        var req = URLRequest(url:url("health"))
+        req.timeoutInterval = 1
+        return (try? await data(req)) != nil
+    }
     static let network: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
@@ -97,7 +118,7 @@ struct API: Equatable {
         return http
     }
     @concurrent func data(_ req: URLRequest) async throws -> (Data,HTTPURLResponse) {
-        let (data,response) = try await Self.network.data(for:req)
+        let (data,response) = try await connection.data(for:req)
         return (data,try Self.validate(response,data:data))
     }
     @concurrent func send<T: Decodable & Sendable>(_ route: Route<T>) async throws -> T {
@@ -113,7 +134,7 @@ struct API: Equatable {
         try await data(request(url(path,query))).0
     }
     func export(_ id:String) async throws -> URL {
-        let (file,response) = try await Self.network.download(for:request(url("exports/\(id)/file")))
+        let (file,response) = try await connection.download(for:request(url("exports/\(id)/file")))
         _ = try Self.validate(response)
         let destination = URL.temporaryDirectory.appending(path:UUID().uuidString + ".mp4")
         try FileManager.default.moveItem(at:file,to:destination)

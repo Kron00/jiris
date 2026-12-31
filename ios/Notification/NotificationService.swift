@@ -13,11 +13,13 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { handler(request.content); return }
         pending.withLock { $0 = Pending(content:content,send:handler) }
         guard let id = content.userInfo["event_id"] as? String, id.isIdentifier,
-              content.userInfo["picture"] as? Bool != false, let session = Vault.read() else { finish(); return }
+              let path = content.userInfo["picture"] as? String, let session = Vault.read(),
+              let url = URL(string:path,relativeTo:session.server)?.absoluteURL,
+              url.sameOrigin(session.server),url.path == "/api/v1/events/\(id)/picture" else { finish(); return }
         Task {
             do {
-                let api = API(server:session.server,token:session.token)
-                let data = try await api.image("events/\(id)/thumbnail")
+                let api = API(server:session.server,fingerprint:session.fingerprint)
+                let data = try await api.data(api.request(url)).0
                 let url = URL.temporaryDirectory.appending(path:UUID().uuidString + ".jpg")
                 try data.write(to:url)
                 finish(try UNNotificationAttachment(identifier:id,url:url))

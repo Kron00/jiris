@@ -17,6 +17,7 @@ final class FrameCounter: NSObject, RTCVideoRenderer, Sendable {
     private var peer: RTCPeerConnection?
     private var location: URL?
     private var microphone: RTCAudioTrack?
+    private(set) var receivesAudio = false
     private var speaker: RTCAudioTrack?
     private var track: RTCVideoTrack?
     let view = RTCMTLVideoView()
@@ -57,11 +58,12 @@ final class FrameCounter: NSObject, RTCVideoRenderer, Sendable {
         }
         var request = try api.request(url,"POST")
         request.setValue("application/sdp",forHTTPHeaderField:"Content-Type")
-        request.timeoutInterval = 3
+        request.timeoutInterval = 5
         request.httpBody = Data((connection.localDescription ?? offer).sdp.utf8)
         let (data,http) = try await api.data(request)
         if let value = http.value(forHTTPHeaderField:"Location"), let resource = URL(string:value,relativeTo:url)?.absoluteURL, resource.sameOrigin(api.server) { location = resource }
         try Task.checkCancellation()
+        receivesAudio = Self.hasIncomingAudio(String(decoding:data,as:UTF8.self))
         try await connection.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:String(decoding:data,as:UTF8.self)))
         try Task.checkCancellation()
         for item in connection.receivers {
@@ -72,6 +74,15 @@ final class FrameCounter: NSObject, RTCVideoRenderer, Sendable {
             }
             if let audio = item.track as? RTCAudioTrack { speaker = audio; mute(muted) }
         }
+    }
+    nonisolated static func hasIncomingAudio(_ sdp:String) -> Bool {
+        let lines = sdp.split(whereSeparator: { $0.isNewline })
+        var audio = false
+        for line in lines {
+            if line.hasPrefix("m=") { audio = line.hasPrefix("m=audio ") && !line.hasPrefix("m=audio 0 ") }
+            if audio && (line == "a=sendonly" || line == "a=sendrecv") { return true }
+        }
+        return false
     }
     func stop() {
         microphone?.isEnabled = false

@@ -1,3 +1,4 @@
+import Network
 import Foundation
 import Observation
 import UIKit
@@ -40,9 +41,12 @@ import UserNotifications
         #endif
         return url.scheme == "https" ? url : nil
     }
+    var networkRevision = 0
+    private var direct:API?
     var api: API {
         guard let session else { return API(server:URL(fileURLWithPath:"/")) }
-        return API(server:session.server,token:session.token)
+        if let direct, direct.token == session.token { return direct }
+        return API(server:session.server,token:session.token,fingerprint:session.fingerprint)
     }
     var admin: Bool { user?.role.manages == true }
     var controls: Bool { user?.role.controls == true }
@@ -57,13 +61,15 @@ import UserNotifications
     func perform(_ work: @MainActor () async throws -> Void) async {
         do { try await work() } catch { explain(error) }
     }
-    func signIn(server:URL, username:String? = nil, password:String? = nil, code:String? = nil) async {
+    func signIn(server:URL, username:String? = nil, password:String? = nil, code:String? = nil,fingerprint:String? = nil) async {
         guard !busy, session == nil else { return }
         busy = true; defer { busy = false }
         await perform {
-            let input = SignIn(username:username,password:password,code:code,deviceName:UIDevice.current.model,push:push)
-            let grant = try await API(server:server).send(.signIn(input))
-            let value = Session(server:server,token:grant.token,needsPassword:code != nil)
+            let client = API(server:server,fingerprint:fingerprint)
+            if fingerprint != nil, !(await client.probe()) { throw APIError("pin") }
+            let input = SignIn(username:username,password:password,code:code,deviceName:UIDevice.current.model,push:notificationsEnabled ? push:nil)
+            let grant = try await client.send(.signIn(input))
+            let value = Session(server:server,token:grant.token,needsPassword:code != nil,fingerprint:fingerprint)
             if !isolatedTest { try Vault.save(value) }
             session = value
         }
@@ -74,7 +80,7 @@ import UserNotifications
         #if DEBUG && targetEnvironment(simulator)
         if server.host == "localhost", configured?.host == "localhost", let configured { server = configured }
         #endif
-        await signIn(server:server,code:invitation.code)
+        await signIn(server:server,code:invitation.code,fingerprint:invitation.fingerprint)
     }
     func password(_ value: Password) async throws {
         guard var saved = session else { return }
@@ -86,7 +92,7 @@ import UserNotifications
     func clear() {
         if !isolatedTest { Vault.clear() }
         Task { await MediaTokens.shared.reset() }
-        session = nil; cameras = []; profiles = []; user = nil; tab = 0
+        direct = nil; session = nil; cameras = []; profiles = []; user = nil; tab = 0
         selectedEvent = nil; pendingEvent = nil; offline = false
     }
     func logout() async {
@@ -106,19 +112,62 @@ import UserNotifications
         offline = false
         revision += 1
         if me.role.manages {
-            let modes = try await client.send(Route<[Profile]>("profiles"))
+            let modes: [Profile]
+            do { modes = try await client.send(Route<[Profile]>("profiles")) }
+            catch let error as APIError where error.status == 404 { modes = [] }
             if client == api, admin { profiles = modes }
         }
     }
+    var notificationsEnabled = UserDefaults.standard.bool(forKey:"notifications")
+    func setNotifications(_ enabled:Bool) async throws {
+        if enabled {
+            needsRegistration()
+            if let push { _ = try await api.send(Route<Empty>("me/push","PUT",push)) }
+        } else {
+            _ = try await api.send(.delete("me/push"))
+        }
+        notificationsEnabled = enabled
+        UserDefaults.standard.set(enabled,forKey:"notifications")
+    }
+    private func needsRegistration() {
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+    func refreshPush() async {
+        guard notificationsEnabled, let push, session != nil else { return }
+        _ = try? await api.send(Route<Empty>("me/push","PUT",push))
+    }
+    private func selectRoute(_ saved:Session) async {
+        guard saved.fingerprint == nil, saved.server.scheme == "https" else { return }
+        let remote = API(server:saved.server,token:saved.token)
+        var local = saved.local ?? (isolatedTest ? nil : Vault.read()?.local)
+        if let local, let home = await local.direct(for:remote), !Task.isCancelled, session == saved {
+            direct = home
+            return
+        }
+        guard !Task.isCancelled, session == saved else { return }
+        direct = nil
+        do {
+            local = try await remote.send(Route<LocalAccess>("local"))
+            guard !Task.isCancelled, session == saved else { return }
+            var copy = saved
+            copy.local = local
+            if !isolatedTest { try Vault.save(copy) }
+            let home = await local?.direct(for:remote)
+            if !Task.isCancelled, session == saved { direct = home }
+        } catch { return }
+    }
     func listen() async {
         guard let session, !session.needsPassword else { return }
-        let client = api
-        while !Task.isCancelled && client == api {
+        await selectRoute(session)
+        guard !Task.isCancelled, self.session == session else { return }
+        await refreshPush()
+        while !Task.isCancelled && self.session == session {
+            let client = api
             do {
                 try await reload()
                 var request = try client.request(client.url("stream"))
                 request.setValue("text/event-stream",forHTTPHeaderField:"Accept")
-                let (bytes,response) = try await API.network.bytes(for:request)
+                let (bytes,response) = try await client.connection.bytes(for:request)
                 _ = try API.validate(response)
                 var event = ""
                 for try await line in bytes.lines {
@@ -134,6 +183,7 @@ import UserNotifications
             } catch {
                 guard !Task.isCancelled, api == client else { return }
                 if (error as? APIError)?.status == 401 { explain(error); return }
+                if direct != nil { direct = nil; continue }
                 offline = true
             }
             try? await Task.sleep(for:.seconds(3))
@@ -149,13 +199,17 @@ import UserNotifications
     }
 }
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    private let monitor = NWPathMonitor()
     func application(_ application:UIApplication,didFinishLaunchingWithOptions options:[UIApplication.LaunchOptionsKey:Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        application.registerForRemoteNotifications()
+        monitor.pathUpdateHandler = { _ in Task { @MainActor in Store.shared.networkRevision += 1 } }
+        monitor.start(queue:DispatchQueue(label:"JIris.path"))
+        if Store.shared.notificationsEnabled { application.registerForRemoteNotifications() }
         return true
     }
     func application(_ application:UIApplication,didRegisterForRemoteNotificationsWithDeviceToken deviceToken:Data) {
         Store.shared.push = PushTarget(token:deviceToken.map { String(format:"%02x",$0) }.joined())
+        Task { await Store.shared.refreshPush() }
     }
     nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse) async {
         guard let id = response.notification.request.content.userInfo["event_id"] as? String else { return }

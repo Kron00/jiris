@@ -177,7 +177,7 @@ struct Review: View {
                 Button(model.playing ? L.pause:L.play,systemImage:model.playing ? "pause.fill":"play.fill") {
                     if model.playing { model.pause() }
                     else { Task { await model.seek(span,play:true) } }
-                }
+                }.accessibilityIdentifier(model.playing ? "review.playing" : "review.paused")
                 Spacer()
                 let next = Timeline.next(model.rows,after:span.at(model.position))
                 Button(L.nextEvent,systemImage:"forward.end") {

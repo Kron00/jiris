@@ -26,6 +26,7 @@ struct Admin: View {
                         NavigationLink { Tokens() } label: { Label(L.tokens,systemImage:"key") }
                     }
                     Section {
+                        NavigationLink { SettingsView() } label: { Label(L.settings,systemImage:"slider.horizontal.3") }.accessibilityIdentifier("admin.settings")
                         NavigationLink { Health() } label: { Label(L.health,systemImage:"waveform.path.ecg") }
                         NavigationLink { Updates() } label: { Label(L.updates,systemImage:"arrow.triangle.2.circlepath") }
                         NavigationLink { History() } label: { Label(L.history,systemImage:"clock.arrow.circlepath") }

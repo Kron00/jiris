@@ -56,6 +56,7 @@ struct Watchdog {
                 if talk { talking = await rtc.talk(true) }
                 var monitor = Watchdog(whep:true,now:CACurrentMediaTime())
                 while !Task.isCancelled && generation == ticket {
+                    if !muted && !rtc.receivesAudio { break }
                     let result = monitor.check(at:CACurrentMediaTime(),stamp:rtc.frames.timestamp.withLock { $0 })
                     if result == .fallback { break }
                     state = result == .live ? .live : .connecting

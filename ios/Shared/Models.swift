@@ -17,7 +17,15 @@ struct Access: Decodable, Identifiable {
     let lastUsedAt: Date?
 }
 struct Grant: Decodable { let token, id: String }
-struct PushTarget: Encodable { var kind = "apns"; let token: String }
+struct PushTarget: Encodable, Equatable {
+    var kind = "apns"
+    let token: String
+    #if DEBUG
+    var environment = "development"
+    #else
+    var environment = "production"
+    #endif
+}
 struct SignIn: Encodable {
     var username: String?
     var password: String?

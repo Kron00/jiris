@@ -1,6 +1,23 @@
 extension L {
     static func failure(_ error:APIError) -> String {
         switch error.code {
+        case "pin": L.pinError
+        case "photo_permission": L.photoAccess
+        case "signed_out": L.expired
+        case "password_short": L.minimum
+        case "name_taken": L.invalid
+        case "invalid","range_too_long": L.invalid
+        case "too_large": L.tooLarge
+        case "not_found": L.missingItem
+        case "changed_since": L.conflict
+        case "forbidden": L.forbidden
+        case "wrong_login": L.credentials
+        case "too_many_tries": L.limit
+        case "camera_offline": L.notLive
+        case "last_admin": L.lastAdmin
+        case "no_recording": L.noRecording
+        case "cannot_undo": L.cannotUndo
+        case "internal": L.failed
         case "camera_login_failed","login_failed": L.cameraLogin
         case "no_route": L.noRoute
         case "bad_stream": L.badStream
@@ -50,7 +67,7 @@ extension L {
         case "active": L.active
         case "ready": L.ready
         case "missing": L.missing
-        case "failed": L.failed
+        case "failed": L.statusFailed
         case "coral_usb": L.coralusb
         case "coral_pcie": L.coralpcie
         case "openvino": L.openvino

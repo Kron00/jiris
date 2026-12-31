@@ -24,7 +24,8 @@ actor MediaTokens {
             guard owner == api, grant.expiresAt > .now else { throw APIError("media") }
             let refresh = grant.expiresAt.addingTimeInterval(-min(120,grant.expiresAt.timeIntervalSinceNow/2))
             expiry = refresh
-            return MediaURL(url:api.url(path,query + [.init(name:"access_token",value:grant.token)]),refresh:refresh)
+            guard let server = api.publicServer else { throw APIError("pin") }
+            return MediaURL(url:API(server:server).url(path,query + [.init(name:"access_token",value:grant.token)]),refresh:refresh)
         } catch {
             if owner == api { reset() }
             throw error

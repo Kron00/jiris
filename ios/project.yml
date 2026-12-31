@@ -11,11 +11,16 @@ configFiles:
   Debug: Config/Base.xcconfig
   Release: Config/Base.xcconfig
 settings:
+  configs:
+    Debug:
+      JIRIS_APNS: development
+    Release:
+      JIRIS_APNS: production
   base:
     SWIFT_VERSION: '6.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     CURRENT_PROJECT_VERSION: 1
-    MARKETING_VERSION: '0.1'
+    MARKETING_VERSION: "0.1.0"
     SWIFT_EMIT_LOC_STRINGS: NO
     STRING_CATALOG_GENERATE_SYMBOLS: NO
     ENABLE_USER_SCRIPT_SANDBOXING: YES

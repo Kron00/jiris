@@ -20,7 +20,7 @@ import UserNotifications
             }
             .environment(store)
             .tint(scheme == .dark ? .mint : Color(red:0.0,green:0.39,blue:0.39))
-            .task(id:Connection(session:store.session,active:phase == .active)) {
+            .task(id:Connection(session:store.session,active:phase == .active,network:store.networkRevision)) {
                 if phase == .active { await store.listen() }
             }
             .task(id:store.user == nil ? nil : store.pendingEvent) { await store.openEvent() }
@@ -28,7 +28,7 @@ import UserNotifications
             .modifier(Feedback())
         }
     }
-    struct Connection: Equatable { let session:Session?; let active:Bool }
+    struct Connection: Equatable { let session:Session?; let active:Bool; let network:Int }
 }
 struct Feedback: ViewModifier {
     @State private var store = Store.shared
@@ -160,9 +160,10 @@ struct AccountView: View {
     var body: some View {
         Form {
             NavigationLink(L.newPassword) { PasswordView(first:false) }
-            Button(L.notifications) { Task { await store.perform {
+            Button(store.notificationsEnabled ? L.disableNotifications:L.notifications) { Task { await store.perform {
+                if store.notificationsEnabled { try await store.setNotifications(false); return }
                 let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound,.badge])
-                if allowed { UIApplication.shared.registerForRemoteNotifications() }
+                if allowed { try await store.setNotifications(true) }
                 else { store.notice = L.notificationsOff }
             } } }
             SignOut()
