@@ -29,7 +29,7 @@ work=${VM_WORK:-$HOME/.cache/jiris-vm/run}
 ssh_port=${VM_SSH_PORT:-2222}
 api_port=${VM_API_PORT:-2280}
 web_port=${VM_WEB_PORT:-2281}
-camera_port=${VM_CAMERA_PORT:-5540}
+camera_port=${VM_CAMERA_PORT:-2282}
 camera_login='tester:p@ss:w/rd' # internal/testcam
 camera_password=${camera_login#*:}
 # A person, from the COCO pictures (CC BY). It is not in this repo.
