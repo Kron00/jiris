@@ -242,7 +242,7 @@ struct SignInView: View {
                     Divider().padding(.leading, 56)
                     EntryField(symbol: "lock") {
                         SecureField(iris: L.password, text: $password)
-                            .textContentType(store.isolatedTest ? .oneTimeCode : .password)
+                            .textContentType(.password)
                             .accessibilityIdentifier("password").focused($field, equals: .password)
                     }
                 } else {
