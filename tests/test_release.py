@@ -82,7 +82,7 @@ class ReleaseTest(BuildTest):
     def run_it(self, name, *args, **env):
         # The home folder of this user, because Go keeps its packages there.
         return subprocess.run([self.clone / "bin" / name, *args], capture_output=True, text=True, env={
-            **os.environ, "PATH": f"{self.tmp}/path:{os.environ['PATH']}", "FAKE": str(self.tmp), "CHECK_FAILS": "", **env})
+            **os.environ, "PATH": f"{self.tmp}/path:{os.environ['PATH']}", "FAKE": str(self.tmp), "CHECK_FAILS": "", "JIRIS_GITHUB_SECONDS": "0", **env})
 
     def publish(self, *args, version=VERSION, key="release-key", **env):
         done = self.run_it("publish", version, "--key", self.keys / key, *args, **env)
