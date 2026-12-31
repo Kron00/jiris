@@ -1,0 +1,2 @@
+// Let unattended-upgrades update cloudflared, because it faces the internet.
+Unattended-Upgrade::Origins-Pattern:: "origin=cloudflared,codename=any";

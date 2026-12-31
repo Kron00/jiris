@@ -34,7 +34,7 @@ storage:
 identity:
   hostname: jiris
   username: @USER@
-  realname: @NAME@
+  realname: JIris
   # SSH takes keys only. late.sh locks this password unless the build set one.
   password: @PASSWORD_HASH@
 ssh:

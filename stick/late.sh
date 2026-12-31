@@ -26,6 +26,10 @@ if [ -s "$src/tailscale-authkey" ]; then
   install -D -m 644 "$src/tailscale-tags" "$t/etc/jiris/tailscale-tags"
 fi
 
+# For the recorder. First boot moves them to its folder.
+install -m 600 "$src/pairing-code" "$t/etc/jiris/pairing-code"
+install -m 600 "$src/initial-settings.json" "$t/etc/jiris/initial-settings.json"
+
 install -d -m 700 "$t/home/$user/.ssh"
 install -m 600 "$src/authorized_keys" "$t/home/$user/.ssh/authorized_keys"
 curtin in-target -- chown -R "$user:$user" "/home/$user/.ssh"

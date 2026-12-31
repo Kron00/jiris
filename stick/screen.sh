@@ -97,7 +97,8 @@ step)
     done
     echo
     if [ "$2" = 4 ]; then
-      text "Remove the USB drive when this screen goes black, not before. Then the PC downloads your tools. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
+      # copy: placeholder
+      text "Remove the USB drive when this screen goes black, not before. Then the PC sets itself up. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
     else
       text "This takes about 5 minutes. Leave the USB drive in, and do not turn the PC off."
     fi

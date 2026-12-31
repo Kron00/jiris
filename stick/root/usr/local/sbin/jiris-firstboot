@@ -125,11 +125,27 @@ packages() {
   "${apt[@]}" install "$kernel_package"
 }
 
+cloudflared() { /usr/local/sbin/jiris-cloudflared; }
+
 # The recorder is on the stick, so a new PC records also when GitHub does not answer. The
-# updater gets newer releases later.
+# updater gets newer releases later. jiris-apply starts the tunnel when the owner turns it on.
 app() {
   /usr/local/sbin/jiris-update install /usr/local/share/jiris/app.tar.zst
-  systemctl enable jirisd.service jiris-update.timer jiris-update-recover.service
+  hand_over
+  systemctl enable jirisd.service jiris-update.timer jiris-update-recover.service jiris-apply.path jiris-apply.service
+}
+
+# The pairing code and the settings of build.sh, for the recorder. They are secret, so they leave
+# /etc/jiris as soon as the recorder has them.
+hand_over() {
+  local name
+  mountpoint -q /srv/jiris/data # the disk mounts late after a power cut
+  for name in pairing-code initial-settings.json; do
+    [[ -e /etc/jiris/$name ]] || continue
+    install -o jiris -g jiris -m 600 "/etc/jiris/$name" "/srv/jiris/data/$name"
+    sync
+    rm "/etc/jiris/$name"
+  done
 }
 
 # A power cut during a package install leaves dpkg half done, and then every
@@ -171,6 +187,7 @@ step record "recording the version"
 try_step tailscale_join "installing Tailscale"
 # A power cut between two parts of systemd breaks the system for good.
 step packages "installing packages (do not turn the PC off)"
+try_step cloudflared "installing cloudflared" # copy: placeholder
 try_step app "installing the recorder"
 # Try the failed steps again for 10 minutes. Then finish without them. Not a number of
 # tries: a firewall that drops packets makes each try minutes long.

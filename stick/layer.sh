@@ -5,7 +5,7 @@
 #   stick/layer.sh
 #   JIRIS_LAYER=stick/.cache/jiris-packages.squashfs stick/build.sh
 #
-# build.sh downloads the layer of a release. You need this script only to change the layer.
+# A stick works without it. No release has a layer: make one when you set up many PCs, or on a slow line.
 #
 # Ubuntu's ISO has the server as two layers of files, one on top of the other. This script
 # puts an empty layer on top, installs the packages of packages.sh there in a chroot, and
@@ -25,7 +25,6 @@ cache=$here/.cache
 work=$cache/layer
 layer=$cache/jiris-packages.squashfs
 manifest=$cache/jiris-packages.txt
-max_size=2147483648 # GitHub takes files of less than 2 GiB in a release
 fail() { echo "layer: $*" >&2; exit 1; }
 
 if [[ ${1:-} != --as-root ]]; then
@@ -33,7 +32,7 @@ if [[ ${1:-} != --as-root ]]; then
   for tool in mksquashfs unshare sudo; do
     command -v "$tool" >/dev/null || fail "install $tool first: sudo apt install squashfs-tools util-linux"
   done
-  JIRIS_LAYER=none "$here/build.sh" fetch
+  "$here/build.sh" fetch
   iso=$(realpath "${BASE_ISO:-$cache/ubuntu-26.04-live-server-amd64.iso}")
   rm -f "$layer" "$manifest"
   # The second half runs as root in its own namespaces. Its mounts exist only there and
@@ -125,8 +124,8 @@ EOS
 umount -R root
 
 # Leave out what apt and the package scripts made here. Where Ubuntu's layers have such a file,
-# theirs shows again. late.sh copies the files of root/. First boot adds the package sources of
-# GitHub and Tailscale with the keys of that day. With an old key here, apt would fail before.
+# theirs shows again. late.sh copies the files of root/. First boot adds the package source of
+# Tailscale with the key of that day. With an old key here, apt would fail before.
 rm -rf --one-file-system upper/{root,var/lib/apt/lists,var/cache/apt} upper/boot/initrd.img-* \
   upper/etc/{machine-id,ssh/ssh_host_*} upper/usr/sbin/policy-rc.d \
   upper/etc/apt/{keyrings,sources.list.d/tailscale.list}
@@ -212,8 +211,6 @@ umount -R root
 # 19 costs time only here.
 mksquashfs upper layer.squashfs -comp zstd -Xcompression-level 19 -no-progress \
   -xattrs-exclude '^trusted\.overlay\.(origin|impure)' >/dev/null
-size=$(stat -c %s layer.squashfs)
-((size < max_size)) || fail "the layer has $size bytes. A GitHub release takes less than $max_size. Remove packages from packages.sh"
 chown "$owner" layer.squashfs packages.txt
 mv packages.txt "$manifest"
 mv layer.squashfs "$layer"

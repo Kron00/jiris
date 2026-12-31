@@ -1,7 +1,11 @@
 [Unit]
-Description=Apply the settings that need root
+Description=JIris: apply the settings that need root
 RequiresMountsFor=/srv/jiris/data
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/jiris-apply
+
+# At each boot too. A power cut can come between a change and jiris-apply.path.
+[Install]
+WantedBy=multi-user.target

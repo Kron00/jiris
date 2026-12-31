@@ -1,0 +1,15 @@
+#!/bin/sh
+# Installs cloudflared from Cloudflare's own apt repository, and unattended-upgrades keeps it up to
+# date. First boot runs this. When that fails, jiris-cloudflared.service tries again before the
+# tunnel starts. It does not start a tunnel: the owner turns that on in the app.
+set -eu
+link=/etc/apt/sources.list.d/jiris-cloudflared.sources
+ln -sf /usr/local/share/jiris/cloudflared.sources "$link"
+if apt-get update -o Dir::Etc::sourcelist="$link" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 &&
+  DEBIAN_FRONTEND=noninteractive apt-get -y install cloudflared; then
+  exit 0
+fi
+# A repository that does not work, for example after Cloudflare changed its key, must not stop
+# the other steps of first boot, which use apt too.
+rm -f "$link"
+exit 1

@@ -1,0 +1,8 @@
+# Cloudflare's repository may install cloudflared and nothing else.
+Package: *
+Pin: origin pkg.cloudflare.com
+Pin-Priority: -10
+
+Package: cloudflared
+Pin: origin pkg.cloudflare.com
+Pin-Priority: 500

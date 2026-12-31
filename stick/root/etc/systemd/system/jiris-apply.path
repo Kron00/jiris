@@ -1,5 +1,5 @@
 [Unit]
-Description=Watch the settings that need root
+Description=JIris: watch the settings that need root
 
 [Path]
 PathChanged=/srv/jiris/data/system.json
