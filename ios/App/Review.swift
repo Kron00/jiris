@@ -123,6 +123,11 @@ import UIKit
     @ObservationIgnored weak var clock: UILabel?
     @ObservationIgnored var miniatures = NSHashTable<ReviewImage>.weakObjects()
     @ObservationIgnored var ids: [String] = []
+    #if JIRIS_METRICS && targetEnvironment(simulator)
+        @ObservationIgnored private var changes = 0
+        @ObservationIgnored private var ready = 0
+        @ObservationIgnored private var worst = 0.0
+    #endif
     @ObservationIgnored private var lastMove = 0.0
     @ObservationIgnored private var requestedStill = false
     @ObservationIgnored private var awaiting = false
@@ -247,12 +252,23 @@ import UIKit
         if requestedStill { video.pause() }
         requestedStill = false
         awaiting = false
-        updatePreview()
+        let hit = updatePreview()
         refresh()
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            changes += 1
+            if hit { ready += 1 }
+            worst = max(worst, CACurrentMediaTime() - lastMove)
+        #endif
     }
 
     func settle() {
         guard moving else { return }
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.mark("strip updates \(changes) cached \(ready) longest us \(Int(worst * 1e6))")
+            changes = 0
+            ready = 0
+            worst = 0
+        #endif
         requestedStill = false
         seek(position, play: selection == nil)
     }
@@ -271,13 +287,16 @@ import UIKit
         rail?.paint()
     }
 
-    func updatePreview() {
+    @discardableResult func updatePreview() -> Bool {
         if let nearest = Strips.shared.nearest(camera, trimTarget ?? position) {
             cover?.show(nearest.image)
+            previousCamera = camera
+            return true
         } else if previousCamera != camera {
             cover?.clear()
         }
         previousCamera = camera
+        return false
     }
 
     func frame() {
@@ -453,7 +472,8 @@ struct Review: View {
     @State private var calendar = false
     @State private var exporting = false
     @State private var hidden = false
-    private var landscape: Bool { vertical == .compact }
+    @State private var wide = false
+    private var landscape: Bool { vertical == .compact || wide }
     private var ids: [String] { store.cameras.map(\.id) }
     private var active: Bool { phase == .active && store.tab == 2 && !exporting && !calendar }
     private struct Session: Equatable {
@@ -485,14 +505,15 @@ struct Review: View {
                                 actions
                             }
                             Spacer(minLength: 0)
-                            rail.frame(height: 91)
+                            if height > 520 && ids.count > 1 { cameraRow.frame(height: 82) }
+                            rail.frame(height: height > 520 ? 136 : 91)
                             transport
                         }
                         .background(
                             LinearGradient(
                                 colors: [.black.opacity(0.8), .clear, .black.opacity(0.9), .black],
                                 startPoint: .top, endPoint: .bottom
-                            ).ignoresSafeArea()
+                            ).ignoresSafeArea().allowsHitTesting(false)
                         )
                         .opacity(hidden && deck.selection == nil ? 0 : 1)
                         .allowsHitTesting(!hidden || deck.selection != nil)
@@ -521,10 +542,14 @@ struct Review: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: hidden)
             }
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.size.width > proxy.size.height * 1.2
+            } action: { wide = $0 }
             .background(landscape ? Color.black : Iris.canvas)
             .irisTitle(L.review)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { actions } }
-            .toolbar(landscape ? .hidden : .visible, for: .navigationBar, .tabBar)
+            .toolbar(landscape ? .hidden : .visible, for: .navigationBar)
+            .toolbar(landscape && (vertical == .compact || hidden) ? .hidden : .visible, for: .tabBar)
             .statusBarHidden(landscape && hidden)
             .onChange(of: Session(api: store.api, active: active, ids: ids), initial: true) { _, value in
                 if value.active { deck.activate(value.api, ids: value.ids) } else { deck.stop() }
