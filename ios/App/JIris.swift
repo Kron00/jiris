@@ -35,21 +35,17 @@ struct JIrisApp: App {
                 if store.session == nil {
                     SignInView()
                 } else if store.session?.needsPassword == true {
-                    NavigationStack { PasswordView(first: true) }
+                    PasswordView(first: true)
                 } else if store.user != nil && !store.showingLaunchStill {
                     Home()
                 } else if store.offline {
-                    ContentUnavailableView {
-                        Label(L.offline, systemImage: "wifi.slash")
-                    } actions: {
-                        SignOut()
-                    }
+                    RecorderOffline()
                 } else {
                     StartingWall()
                 }
             }
             .environment(store)
-            .tint(Color("Iris"))
+            .tint(Iris.accent)
             .onAppear {
                 if store.showingLaunchStill { AfterDisplay { store.showingLaunchStill = false }.start() }
             }
@@ -104,16 +100,21 @@ private struct StartingWall: View {
             if let still {
                 Image(uiImage: still).resizable().scaledToFit().opacity(0.65).background(.black)
                     .overlay {
-                        Label(L.notLive, systemImage: "video.slash.fill").foregroundStyle(.orange).padding(6)
+                        Label(L.notLive, systemImage: "video.slash.fill").foregroundStyle(Iris.videoWarning)
+                            .padding(6)
                             .background(.black.opacity(0.75), in: .capsule)
                     }
-                    .clipShape(.rect(cornerRadius: 16))
-                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
                 Spacer()
             } else {
-                ProgressView().accessibilityLabel(L.connecting)
+                VStack(spacing: 24) {
+                    Image("Mark").resizable().frame(width: 60, height: 60).accessibilityLabel(L.brand)
+                    ProgressView(L.connecting).tint(.white).foregroundStyle(.white)
+                }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Iris.black.ignoresSafeArea())
         .task {
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 Diagnostics.mark("layout")
@@ -152,7 +153,7 @@ struct Home: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if store.offline {
                 Label(L.offline, systemImage: "wifi.slash").font(.callout.bold()).frame(maxWidth: .infinity)
-                    .padding(6).background(.orange).foregroundStyle(.black)
+                    .padding(8).foregroundStyle(Iris.accent).background(Iris.canvas)
             }
         }
         .sheet(item: $store.selectedEvent) { EventView(event: $0).modifier(Feedback()) }
@@ -170,68 +171,74 @@ struct SignInView: View {
     @State private var useCode = false
     @State private var scanning = false
     var server: URL? { store.configured }
-    @Environment(\.dynamicTypeSize) private var type
-    @ScaledMetric var symbol: CGFloat = 68
+    @FocusState private var field: Field?
+    private enum Field { case username, password, invitation }
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    if !type.isAccessibilitySize {
-                        Image(systemName: "camera.aperture").font(.system(size: symbol)).foregroundStyle(.teal)
-                            .accessibilityHidden(true)
-                    }
-                    Text(L.brand).font(.largeTitle.bold())
-                    if !useCode && server != nil {
-                        TextField(L.username, text: $username).textContentType(.username).autocorrectionDisabled()
-                            .textInputAutocapitalization(.never).accessibilityIdentifier("username")
-                        SecureField(L.password, text: $password).textContentType(
-                            store.isolatedTest ? .oneTimeCode : .password
-                        ).accessibilityIdentifier("password")
-                        Button {
-                            if let server {
-                                Task { await store.signIn(server: server, username: username, password: password) }
-                            }
-                        } label: {
-                            Text(L.signIn).frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent).disabled(
-                            server == nil || username.isEmpty || password.isEmpty
-                        ).accessibilityIdentifier("login")
-                        Button(L.useInvitation) { useCode = true }
-                    } else {
-                        Text(L.inviteHint).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        TextField(server == nil ? L.invitation : L.pairCode, text: $code).autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                        Button(L.pair) {
-                            Task {
-                                if let server, !code.hasPrefix("jiris:") {
-                                    await store.signIn(server: server, code: code)
-                                } else if let url = URL(string: code) {
-                                    await store.pair(url)
-                                } else {
-                                    store.notice = L.invalidLink
-                                }
-                            }
-                        }.buttonStyle(.borderedProminent).disabled(code.isEmpty)
-                        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
-                            Button(L.scan, systemImage: "qrcode.viewfinder") { scanning = true }
-                        }
-                        if server != nil { Button(L.signIn) { useCode = false } }
-                    }
-                    if store.busy { ProgressView() }
-                }.textFieldStyle(.roundedBorder).controlSize(.large).disabled(store.busy).frame(maxWidth: 420)
-                    .padding(type.isAccessibilitySize ? 16 : 32)
-                    .padding(.top, type.isAccessibilitySize ? 0 : 60).frame(maxWidth: .infinity)
+        let login = !useCode && server != nil
+        LensPage(title: login ? L.signIn : L.useInvitation) {
+            if !login {
+                Text(L.inviteHint).foregroundStyle(.primary.opacity(0.7)).multilineTextAlignment(.center)
             }
-            .background(
-                LinearGradient(colors: [.teal.opacity(0.13), .clear], startPoint: .topLeading, endPoint: .center)
-            )
-            .sheet(isPresented: $scanning) {
-                Scanner { value in
-                    scanning = false
-                    code = value
-                    if let url = URL(string: value), PairLink(url) != nil { Task { await store.pair(url) } }
+            VStack(spacing: 0) {
+                if login {
+                    EntryField(symbol: "person") {
+                        TextField(iris: L.username, text: $username)
+                            .textContentType(.username).autocorrectionDisabled()
+                            .textInputAutocapitalization(.never).accessibilityIdentifier("username")
+                            .focused($field, equals: .username).submitLabel(.next)
+                            .onSubmit { field = .password }
+                    }
+                    Divider().padding(.leading, 56)
+                    EntryField(symbol: "lock") {
+                        SecureField(iris: L.password, text: $password)
+                            .textContentType(store.isolatedTest ? .oneTimeCode : .password)
+                            .accessibilityIdentifier("password").focused($field, equals: .password)
+                    }
+                } else {
+                    EntryField(symbol: "link") {
+                        let label = server == nil ? L.invitation : L.pairCode
+                        TextField(iris: label, text: $code)
+                            .autocorrectionDisabled().textInputAutocapitalization(.never)
+                            .focused($field, equals: .invitation)
+                    }
                 }
+            }
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+
+            if login, let server {
+                Button(L.signIn) {
+                    field = nil
+                    Task { await store.signIn(server: server, username: username, password: password) }
+                }.buttonStyle(PrimaryAction()).disabled(username.isEmpty || password.isEmpty)
+                    .accessibilityIdentifier("login")
+                Button(L.useInvitation) { useCode = true }.font(.headline)
+            } else {
+                Button(L.pair) {
+                    field = nil
+                    Task {
+                        if let server, !code.hasPrefix("jiris:") {
+                            await store.signIn(server: server, code: code)
+                        } else if let url = URL(string: code) {
+                            await store.pair(url)
+                        } else {
+                            store.notice = L.invalidLink
+                        }
+                    }
+                }.buttonStyle(PrimaryAction()).disabled(code.isEmpty)
+                if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+                    Button(L.scan, systemImage: "qrcode.viewfinder") { scanning = true }.font(.headline)
+                }
+                if server != nil { Button(L.signIn) { useCode = false }.font(.headline) }
+            }
+            if store.busy { ProgressView(L.connecting) }
+        }
+        .disabled(store.busy)
+        .sheet(isPresented: $scanning) {
+            Scanner { value in
+                scanning = false
+                code = value
+                if let url = URL(string: value), PairLink(url) != nil { Task { await store.pair(url) } }
             }
         }
     }
@@ -269,31 +276,49 @@ struct PasswordView: View {
     @State private var current = ""
     @State private var password = ""
     var body: some View {
-        Form {
-            if !first { SecureField(L.current, text: $current).textContentType(.password) }
-            Section {
-                SecureField(L.newPassword, text: $password).textContentType(.newPassword)
-                Button(L.save) {
-                    Task {
-                        await store.perform {
-                            try await store.password(Password(current: first ? nil : current, password: password))
-                            if !first { dismiss() }
-                        }
-                    }
-                }.disabled(password.count < 10)
-            } footer: {
-                Text(L.minimum)
+        if first {
+            LensPage(title: L.newPassword) {
+                Text(L.minimum).foregroundStyle(.secondary)
+                EntryField(symbol: "lock") {
+                    SecureField(iris: L.newPassword, text: $password).textContentType(.newPassword)
+                }.background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+                save.buttonStyle(PrimaryAction())
+                SignOut().font(.subheadline)
             }
-            if first { SignOut() }
-        }.navigationTitle(L.newPassword)
+        } else {
+            Form {
+                SecureField(iris: L.current, text: $current).textContentType(.password)
+                Section {
+                    SecureField(iris: L.newPassword, text: $password).textContentType(.newPassword)
+                    save
+                } footer: {
+                    Text(L.minimum)
+                }
+            }.navigationTitle(L.newPassword).irisList()
+        }
+    }
+
+    private var save: some View {
+        Button(L.save) {
+            Task {
+                await store.perform {
+                    try await store.password(Password(current: first ? nil : current, password: password))
+                    if !first { dismiss() }
+                }
+            }
+        }.disabled(password.count < 10)
     }
 }
 struct AccountView: View {
     @Environment(Store.self) var store
     var body: some View {
         Form {
-            NavigationLink(L.newPassword) { PasswordView(first: false) }
-            Button(store.notificationsEnabled ? L.disableNotifications : L.notifications) {
+            NavigationLink {
+                PasswordView(first: false)
+            } label: {
+                Label(L.newPassword, systemImage: "lock").labelStyle(RecorderLabel())
+            }
+            Button {
                 Task {
                     await store.perform {
                         if store.notificationsEnabled {
@@ -310,8 +335,14 @@ struct AccountView: View {
                         }
                     }
                 }
+            } label: {
+                Label(
+                    store.notificationsEnabled ? L.disableNotifications : L.notifications,
+                    systemImage: store.notificationsEnabled ? "bell.slash" : "bell"
+                )
+                .labelStyle(RecorderLabel())
             }
-            SignOut()
-        }.navigationTitle(store.user?.username ?? L.account)
+            Section { SignOut() }
+        }.irisList().navigationTitle(store.user?.username ?? L.account)
     }
 }

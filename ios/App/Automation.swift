@@ -6,21 +6,21 @@ struct Detectors: View {
     @State private var settings = Hardware(order: [])
     var body: some View {
         List {
-            Section(L.hardware) {
+            Section(header: SectionLabel(L.hardware, "cpu")) {
                 ForEach(devices) { device in
-                    VStack(alignment: .leading) {
-                        Text(device.name)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(device.name, systemImage: "cpu").font(.headline)
                         Text(L.term(device.state)).foregroundStyle(.secondary)
                         if let model = device.model { Text(model).font(.caption) }
                     }
                 }
             }
-            Section(L.priority) {
+            Section(header: SectionLabel(L.priority, "list.number")) {
                 ForEach(settings.order, id: \.self) { Text(L.term($0)) }
                     .onMove { settings.order.move(fromOffsets: $0, toOffset: $1) }
             }
-            TextField(L.model, text: $settings.model.or(""))
-        }.environment(\.editMode, .constant(.active)).navigationTitle(L.detection).toolbar {
+            TextField(iris: L.model, text: $settings.model.or(""))
+        }.environment(\.editMode, .constant(.active)).irisList().navigationTitle(L.detection).toolbar {
             Button(L.save) {
                 Task {
                     await store.perform {
@@ -46,8 +46,9 @@ struct Profiles: View {
         List {
             ForEach(store.profiles) { profile in
                 HStack {
-                    Button(profile.name, systemImage: profile.active == true ? "checkmark.circle.fill" : "circle")
-                    { Task { await store.activate(profile) } }.buttonStyle(.borderless)
+                    Button(profile.name, systemImage: profile.active == true ? "checkmark.circle.fill" : "circle") {
+                        Task { await store.activate(profile) }
+                    }.buttonStyle(.borderless)
                     Spacer()
                     NavigationLink {
                         ProfileEditor(profile: profile)
@@ -56,8 +57,12 @@ struct Profiles: View {
                     }.fixedSize()
                 }
             }
-            NavigationLink(L.add) { ProfileEditor(profile: nil) }
-        }.navigationTitle(L.profiles)
+            NavigationLink {
+                ProfileEditor(profile: nil)
+            } label: {
+                Label(L.add, systemImage: "plus.circle.fill").foregroundStyle(Iris.accent)
+            }
+        }.irisList().navigationTitle(L.profiles)
     }
 }
 struct ProfileEditor: View {
@@ -71,14 +76,14 @@ struct ProfileEditor: View {
     }
     var body: some View {
         Form {
-            TextField(L.name, text: $draft.name)
-            Section(L.schedule) {
+            TextField(iris: L.name, text: $draft.name)
+            Section(header: SectionLabel(L.schedule, "calendar")) {
                 ForEach((draft.schedule ?? []).indices, id: \.self) { index in
                     let period = $draft.schedule.or([])[index]
                     VStack {
                         HStack {
-                            TextField(L.start, text: period.from)
-                            TextField(L.end, text: period.to)
+                            TextField(iris: L.start, text: period.from)
+                            TextField(iris: L.end, text: period.to)
                         }
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 58))]) {
                             ForEach(["mon", "tue", "wed", "thu", "fri", "sat", "sun"], id: \.self) { day in
@@ -95,7 +100,7 @@ struct ProfileEditor: View {
                 }
             }
             if let profile { Remove(path: "profiles/\(profile.id)") }
-        }.navigationTitle(L.profile)
+        }.irisList().navigationTitle(L.profile)
             .toolbar {
                 Button(L.save) {
                     Task {
@@ -150,11 +155,16 @@ struct Rules: View {
                 NavigationLink {
                     RuleEditor(rule: rule)
                 } label: {
-                    Label(rule.name, systemImage: rule.enabled == false ? "bell.slash" : "bell")
+                    Label(rule.name, systemImage: rule.enabled == false ? "bell.slash" : "bell.fill")
+                        .labelStyle(RecorderLabel())
                 }
             }
-            NavigationLink(L.add) { RuleEditor(rule: nil) }
-        }.navigationTitle(L.rules).task(id: store.revision) {
+            NavigationLink {
+                RuleEditor(rule: nil)
+            } label: {
+                Label(L.add, systemImage: "plus.circle.fill").foregroundStyle(Iris.accent)
+            }
+        }.irisList().navigationTitle(L.rules).task(id: store.revision) {
             await store.perform { rules = try await store.api.send(Route<[Rule]>("alert-rules")) }
         }
     }
@@ -176,10 +186,10 @@ struct RuleEditor: View {
     }
     var body: some View {
         Form {
-            TextField(L.name, text: $draft.name)
+            TextField(iris: L.name, text: $draft.name)
             Toggle(L.enabled, isOn: $draft.enabled)
             CameraSelection(ids: $draft.cameraIds)
-            Section(L.profiles) {
+            Section(header: SectionLabel(L.profiles, "house")) {
                 Toggle(
                     L.all,
                     isOn: Binding(get: { draft.profileIds == nil }, set: { draft.profileIds = $0 ? nil : [] }))
@@ -197,7 +207,7 @@ struct RuleEditor: View {
             Stepper(value: $draft.cooldownSeconds, in: 0...3600, step: 10) {
                 LabeledContent(L.cooldown, value: draft.cooldownSeconds.formatted())
             }
-            Section(L.actions) {
+            Section(header: SectionLabel(L.actions, "bolt")) {
                 ForEach(draft.actions.indices, id: \.self) { i in
                     DeliveryEditor(action: $draft.actions[i])
                 }.onDelete { draft.actions.remove(atOffsets: $0) }
@@ -221,7 +231,7 @@ struct RuleEditor: View {
                 }
                 Remove(path: "alert-rules/\(rule.id)")
             }
-        }.navigationTitle(L.rule)
+        }.irisList().navigationTitle(L.rule)
             .toolbar {
                 Button(L.save) {
                     Task {
@@ -251,13 +261,13 @@ struct DeliveryEditor: View {
         case "push": Toggle(L.picture, isOn: $action.picture.or(true))
         case "email":
             TextField(
-                L.recipients,
+                iris: L.recipients,
                 text: Binding(
                     get: { action.to?.joined(separator: ",") ?? "" },
                     set: { action.to = $0.components(separatedBy: ",") })
             ).textInputAutocapitalization(.never)
-        case "webhook": TextField(L.webhook, text: $action.url.or("")).textInputAutocapitalization(.never)
-        case "mqtt": TextField(L.topic, text: $action.topic.or(""))
+        case "webhook": TextField(iris: L.webhook, text: $action.url.or("")).textInputAutocapitalization(.never)
+        case "mqtt": TextField(iris: L.topic, text: $action.topic.or(""))
         default: EmptyView()
         }
     }

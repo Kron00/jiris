@@ -60,7 +60,7 @@ struct Admin: View {
                         } label: {
                             Label(L.health, systemImage: "waveform.path.ecg")
                         }
-                        DisclosureGroup(L.more) {
+                        DisclosureGroup {
                             NavigationLink {
                                 Updates()
                             } label: {
@@ -71,9 +71,16 @@ struct Admin: View {
                             } label: {
                                 Label(L.history, systemImage: "clock.arrow.circlepath")
                             }
+                        } label: {
+                            Label(L.more, systemImage: "ellipsis")
                         }
                     }
-                }.navigationTitle(L.recorder)
+                }
+                .labelStyle(RecorderLabel())
+                .contentMargins(.top, 10, for: .scrollContent)
+                .listSectionSpacing(18)
+                .irisList()
+                .irisTitle(L.recorder)
             }
         }
     }
