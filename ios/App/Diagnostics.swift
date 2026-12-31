@@ -1,15 +1,19 @@
-#if DEBUG && targetEnvironment(simulator)
+#if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
     import UIKit
     import os
 
     // Simulator-only counters for the optional XCTest performance run. No camera
     // names, addresses, credentials or images enter the log.
     @MainActor enum Diagnostics {
-        static let enabled = ProcessInfo.processInfo.arguments.contains("-measure-wall")
-        static let log = Logger(subsystem: "JIris", category: "Simulator")
+        #if JIRIS_METRICS
+            nonisolated static let enabled = true
+        #else
+            nonisolated static let enabled = ProcessInfo.processInfo.arguments.contains("-measure-wall")
+        #endif
+        nonisolated static let log = Logger(subsystem: "JIris", category: "Simulator")
         static var seen = false
         static var closes = 0
-        static var launch: Double = {
+        nonisolated static let launch: Double = {
             var info = kinfo_proc()
             var length = MemoryLayout<kinfo_proc>.size
             var mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
@@ -17,25 +21,19 @@
             let time = info.kp_proc.p_starttime
             return Double(time.tv_sec) + Double(time.tv_usec) / 1e6
         }()
+        nonisolated static func mark(_ label: String) {
+            guard enabled else { return }
+            let elapsed = (Date.now.timeIntervalSince1970 - launch) * 1000
+            log.notice("\(label,privacy:.public) ms \(elapsed,privacy:.public)")
+        }
         static func cachedPicture() {
             guard enabled, !seen else { return }
             seen = true
-            let observer = FirstFrame()
-            observer.start()
-        }
-        @MainActor final class FirstFrame: NSObject {
-            var ticks = 0
-            func start() {
-                let link = CADisplayLink(target: self, selector: #selector(frame))
-                link.add(to: .main, forMode: .common)
-            }
-            @objc func frame(_ link: CADisplayLink) {
-                ticks += 1
-                guard ticks == 2 else { return }
-                link.invalidate()
+            mark("still assigned")
+            AfterDisplay {
                 let ms = (Date.now.timeIntervalSince1970 - Diagnostics.launch) * 1000
                 Diagnostics.log.notice("Cached picture after process start (ms): \(ms,privacy:.public)")
-            }
+            }.start()
         }
         // XCTest reports the scroll signpost duration on Simulator but may omit
         // hitch counts. Count missed display-link deadlines during the same gesture.

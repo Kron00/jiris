@@ -82,6 +82,11 @@ struct Watchdog {
         let ticket = generation
         let path = "cameras/\(camera.id)/live/"
         let query = [URLQueryItem(name: "stream", value: main ? "main" : "sub")]
+
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            if main { Diagnostics.mark("main requested") }
+            let preferHLS = preferHLS || (main && ProcessInfo.processInfo.arguments.contains("-main-hls"))
+        #endif
         if !preferHLS {
             let rtc = Peer(api: api)
             peer = rtc
@@ -95,6 +100,10 @@ struct Watchdog {
                     let result = monitor.check(
                         at: CACurrentMediaTime(), stamp: rtc.frames.timestamp.withLock { $0 })
                     if result == .fallback { break }
+
+                    #if JIRIS_METRICS && targetEnvironment(simulator)
+                        if result == .live && state != .live { Diagnostics.mark(main ? "main WHEP" : "tile WHEP") }
+                    #endif
                     state = result == .live ? .live : .connecting
                     try await Task.sleep(for: .milliseconds(300))
                 }
@@ -134,6 +143,10 @@ struct Watchdog {
                     let result = monitor.check(
                         at: CACurrentMediaTime(), stamp: stamp, failed: item.status == .failed)
                     if result == .reconnect { break }
+
+                    #if JIRIS_METRICS && targetEnvironment(simulator)
+                        if result == .live && state != .live { Diagnostics.mark(main ? "main HLS" : "tile HLS") }
+                    #endif
                     if result == .live {
                         capacityLimited = false
                         state = .live

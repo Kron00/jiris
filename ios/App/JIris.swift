@@ -4,8 +4,18 @@ import Vision
 import VisionKit
 import os
 
-@main struct JIrisApp: App {
-    #if DEBUG && targetEnvironment(simulator)
+@main enum Entry {
+    @MainActor static func main() {
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.mark("entry")
+        #endif
+        // Start the session-scoped cache read before SwiftUI constructs its scene.
+        _ = Store.shared
+        JIrisApp.main()
+    }
+}
+struct JIrisApp: App {
+    #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
         init() {
             if Diagnostics.enabled {
                 let ms = (Date.now.timeIntervalSince1970 - Diagnostics.launch) * 1000
@@ -26,7 +36,7 @@ import os
                     SignInView()
                 } else if store.session?.needsPassword == true {
                     NavigationStack { PasswordView(first: true) }
-                } else if store.user != nil {
+                } else if store.user != nil && !store.showingLaunchStill {
                     Home()
                 } else if store.offline {
                     ContentUnavailableView {
@@ -40,6 +50,9 @@ import os
             }
             .environment(store)
             .tint(Color("Iris"))
+            .onAppear {
+                if store.showingLaunchStill { AfterDisplay { store.showingLaunchStill = false }.start() }
+            }
             .task(id: connection) {
                 guard connection.active, let saved = connection.session, !saved.needsPassword else { return }
                 await store.selectRoute(saved)
@@ -63,13 +76,33 @@ import os
         let network: Int
     }
 }
+// Keep a fast local response from replacing the still with the full grid
+// during the initial scene transaction. Requests can run concurrently.
+@MainActor final class AfterDisplay: NSObject {
+    let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    func start() {
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+    }
+    private var hasTicked = false
+    @objc private func tick(_ link: CADisplayLink) {
+        guard hasTicked else {
+            hasTicked = true
+            return
+        }
+        link.invalidate()
+        action()
+    }
+}
+
 private struct StartingWall: View {
     @Environment(Store.self) var store
-    @State private var still: UIImage?
+    @State private var still = Store.shared.initialStill?.ready
     var body: some View {
         VStack {
             if let still {
-                Image(uiImage: still).resizable().scaledToFit().brightness(-0.22)
+                Image(uiImage: still).resizable().scaledToFit().opacity(0.65).background(.black)
                     .overlay {
                         Label(L.notLive, systemImage: "video.slash.fill").foregroundStyle(.orange).padding(6)
                             .background(.black.opacity(0.75), in: .capsule)
@@ -82,9 +115,14 @@ private struct StartingWall: View {
             }
         }
         .task {
-            still = await store.initialStill?.value
-            #if DEBUG && targetEnvironment(simulator)
-                if still != nil && !Task.isCancelled { Diagnostics.cachedPicture() }
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("layout")
+            #endif
+            if still == nil { still = await store.initialStill?.task.value }
+        }
+        .onChange(of: still != nil, initial: true) { _, ready in
+            #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
+                if ready { Diagnostics.cachedPicture() }
             #endif
         }
     }

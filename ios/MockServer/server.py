@@ -265,6 +265,7 @@ if __name__ == '__main__':
     parser.add_argument('--media', type=Path)
     parser.add_argument('--tiles', type=int, default=5)
     args = parser.parse_args()
+    del cameras[args.tiles:]
     for index in range(len(cameras), args.tiles):
         camera = dict(cameras[index % 4], id=str(index), name=f'View {index+1}')
         cameras.append(camera)

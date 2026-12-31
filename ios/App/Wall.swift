@@ -2,6 +2,18 @@ import AVKit
 import Photos
 import SwiftUI
 
+// Observe motion only in tasks for newly visible cameras. A scroll phase
+// transition does not invalidate the entire grid or wake a polling timer.
+@MainActor @Observable final class WallMotion {
+    var scrolling = false
+    func waitForIdle() async {
+        guard scrolling else { return }
+        for await moving in Observations({ self.scrolling }) {
+            if !moving || Task.isCancelled { return }
+        }
+    }
+}
+
 struct Wall: View {
     @Environment(Store.self) var store
     @Environment(\.horizontalSizeClass) var width
@@ -10,7 +22,7 @@ struct Wall: View {
     @AppStorage("wall.order") private var order = Data()
     @State private var focus: Selection?
     @State private var editing = false
-    @State private var scrolling = false
+    @State private var motion = WallMotion()
     var ordered: [Camera] {
         let ids = (try? JSONDecoder().decode([String].self, from: order)) ?? []
         return ids.compactMap(store.camera) + store.cameras.filter { !ids.contains($0.id) }
@@ -31,18 +43,18 @@ struct Wall: View {
                 }.padding(.horizontal, 14).padding(.vertical, 6)
             }
             .onScrollPhaseChange { _, phase in
-                scrolling = phase.isScrolling
-                #if DEBUG && targetEnvironment(simulator)
-                    if scrolling { Diagnostics.scroll.begin() } else { Diagnostics.scroll.end() }
+                motion.scrolling = phase.isScrolling
+                #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
+                    if phase.isScrolling { Diagnostics.scroll.begin() } else { Diagnostics.scroll.end() }
                 #endif
             }
             .onDisappear {
-                scrolling = false
-                #if DEBUG && targetEnvironment(simulator)
+                motion.scrolling = false
+                #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
                     Diagnostics.scroll.end()
                 #endif
             }
-            #if DEBUG && targetEnvironment(simulator)
+            #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
                 .onAppear { Diagnostics.sample() }
             #endif
             .overlay {
@@ -88,7 +100,7 @@ struct Wall: View {
         }
     }
     func tile(_ camera: Camera) -> some View {
-        WallTile(camera: camera, focus: $focus, scrolling: $scrolling)
+        WallTile(camera: camera, focus: $focus, motion: motion)
     }
 }
 struct Selection: Identifiable {
@@ -101,7 +113,7 @@ struct WallTile: View {
     @Environment(\.displayScale) var scale
     let camera: Camera
     @Binding var focus: Selection?
-    @Binding var scrolling: Bool
+    let motion: WallMotion
     @State private var playback = Playback()
     @State private var visible = false
     @State private var pixels = 0
@@ -115,6 +127,10 @@ struct WallTile: View {
         let active = visible && store.tab == 0 && phase == .active && focus == nil
         Button {
             playback.held = true
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("open camera")
+            #endif
+
             focus = Selection(id: camera.id, sub: playback)
         } label: {
             PictureView(camera: camera, playback: playback, preview: playback.preview, showVideo: active)
@@ -135,20 +151,22 @@ struct WallTile: View {
             let width = max(320, pixels)
             if playback.preview == nil {
                 playback.preview = await Frames.cached(api, id: camera.id, width: width)
-                #if DEBUG && targetEnvironment(simulator)
+                #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
                     if playback.preview != nil && !Task.isCancelled { Diagnostics.cachedPicture() }
                 #endif
             }
             guard !Task.isCancelled, camera.status.state == "online" else { return }
             // Keep visible streams running during a swipe. For newly exposed rows,
             // show the cached still and defer decoder setup until scrolling settles.
-            while scrolling {
-                do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
-            }
+            await motion.waitForIdle()
             guard !Task.isCancelled else { return }
             playback.startTile(api: api, camera: camera)
             if playback.preview == nil {
                 playback.preview = try? await Frames.snapshot(api, id: camera.id, width: width)
+                #if JIRIS_METRICS && targetEnvironment(simulator)
+                    if playback.preview != nil { Diagnostics.mark("still fetched") }
+                #endif
+
             }
             while !Task.isCancelled {
                 do {
@@ -282,7 +300,7 @@ struct CameraView: View {
             .onDisappear {
                 releaseSub()
                 playback.stop()
-                #if DEBUG && targetEnvironment(simulator)
+                #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
                     if Diagnostics.enabled {
                         Diagnostics.closes += 1
                         Diagnostics.sample()

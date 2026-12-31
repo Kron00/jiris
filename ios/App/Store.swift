@@ -7,7 +7,7 @@ import UserNotifications
 @MainActor @Observable final class Store {
     static let shared = Store()
     var session: Session? = {
-        #if DEBUG && targetEnvironment(simulator)
+        #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-mock") {
                 if ProcessInfo.processInfo.arguments.contains("-measure-wall"),
                     let url = URL(string: "http://localhost:8799")
@@ -17,19 +17,24 @@ import UserNotifications
                 return nil
             }
         #endif
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.mark("keychain start")
+            defer { Diagnostics.mark("keychain end") }
+        #endif
         return Vault.read()
     }()
     // Start decoding while SwiftUI builds the first scene. A new login must
     // never inherit a previous session's still.
-    @ObservationIgnored private(set) var initialStill: Task<UIImage?, Never>?
+    @ObservationIgnored private(set) var initialStill: LaunchStill?
+    var showingLaunchStill = false
     init() {
         if let session, !session.needsPassword {
-            let api = API(server: session.server, token: session.token)
-            initialStill = Task.detached(priority: .userInitiated) { await Frames.first(api) }
+            initialStill = LaunchStill(api: API(server: session.server, token: session.token))
+            showingLaunchStill = true
         }
     }
     var isolatedTest: Bool {
-        #if DEBUG && targetEnvironment(simulator)
+        #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
             return ProcessInfo.processInfo.arguments.contains("-mock")
         #else
             return false
@@ -43,17 +48,23 @@ import UserNotifications
     var push: PushTarget?
     var selectedEvent: Event?
     var pendingEvent: String?
-    var tab = 0
+    var tab = 0 {
+        didSet {
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("tab \(tab)")
+            #endif
+        }
+    }
     var offline = false
     var busy = false
     var configured: URL? {
-        #if DEBUG && targetEnvironment(simulator)
+        #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-mock") { return URL(string: "http://localhost:8799") }
         #endif
         guard let value = Bundle.main.object(forInfoDictionaryKey: "JIrisServer") as? String,
             let url = URL(string: value), url.host != nil
         else { return nil }
-        #if DEBUG && targetEnvironment(simulator)
+        #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
             if url.host == "localhost" { return url }
         #endif
         return url.scheme == "https" ? url : nil
@@ -97,7 +108,13 @@ import UserNotifications
             let input = SignIn(
                 username: username, password: password, code: code, deviceName: UIDevice.current.model,
                 push: notificationsEnabled ? push : nil)
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("login sent")
+            #endif
             let grant = try await client.send(.signIn(input))
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("login returned")
+            #endif
             let value = Session(
                 server: server, token: grant.token, needsPassword: code != nil, fingerprint: fingerprint)
             if !isolatedTest { try Vault.save(value) }
@@ -110,7 +127,7 @@ import UserNotifications
             return
         }
         var server = invitation.server
-        #if DEBUG && targetEnvironment(simulator)
+        #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
             if server.host == "localhost", configured?.host == "localhost", let configured { server = configured }
         #endif
         await signIn(server: server, code: invitation.code, fingerprint: invitation.fingerprint)
@@ -123,7 +140,6 @@ import UserNotifications
         session = saved
     }
     func clear() {
-        initialStill?.cancel()
         initialStill = nil
         if let token = session?.token { Task { await Frames.clear(token) } }
         if !isolatedTest { Vault.clear() }
@@ -227,6 +243,9 @@ import UserNotifications
     }
     func listen() async {
         guard let session, !session.needsPassword else { return }
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.mark("session check")
+        #endif
         while !Task.isCancelled && self.session == session {
             let client = api
             do {
@@ -283,6 +302,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.mark("did finish")
+        #endif
         UNUserNotificationCenter.current().delegate = self
         monitor.pathUpdateHandler = { _ in Task { @MainActor in Store.shared.networkRevision += 1 } }
         monitor.start(queue: DispatchQueue(label: "JIris.path"))

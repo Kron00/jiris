@@ -18,7 +18,7 @@ For interactive simulator use, create an ignored `Config/Local.xcconfig` with th
 JIRIS_SERVER = http:/$()/localhost:8799
 ```
 
-Sign in as `admin`, `operator` or `viewer` with the fixture password `demo`. For pairing, use `jiris://pair?host=localhost&code=DEMO` once per server run. Plain HTTP is limited to localhost in Debug simulator builds. A normal simulator build uses Xcode's local ad hoc signature and exercises Keychain. An unsigned build checks compilation only.
+Sign in as `admin`, `operator` or `viewer` with the fixture password `demo`. For pairing, use `jiris://pair?host=localhost&code=DEMO` once per server run. Plain HTTP is limited to localhost in Debug or explicitly instrumented simulator builds. A normal simulator build uses Xcode's local ad hoc signature and exercises Keychain. An unsigned build checks compilation only.
 
 ## Checks
 
@@ -41,7 +41,11 @@ UI tests use the Debug simulator argument `-mock` for an isolated session. This 
 
 ## Performance measurements
 
-The simulator-only argument `-measure-wall` logs measurements to the `JIris` subsystem in category `Simulator`. Combined with `-mock` it restores a fixture admin session. Without `-mock` it uses the ordinary sign-in and Keychain path.
+The Debug simulator argument `-measure-wall` logs measurements to the `JIris` subsystem in category `Simulator`. Combined with `-mock` it restores a fixture admin session. Without `-mock` it uses the ordinary sign-in and Keychain path.
+
+For Release measurements, use the Release build command above with `SWIFT_ACTIVE_COMPILATION_CONDITIONS=JIRIS_METRICS` in place of `CODE_SIGNING_ALLOWED=NO`. This explicitly enables simulator counters, localhost and the optional `-main-hls` argument for exercising the main HLS route. A normal Release build excludes them. Install only on the chosen simulator, sign in through the fixture and keep the same session between runs. Use the device tools for input and launch. Read only the JIris subsystem in the simulator log.
+
+Use both `--tiles 4` and `--tiles 16` with the single-column wall so both scroll. Take the median of three process launches per configuration. Pan up and back 200 points over 1.15 seconds each way. Then fling 440 points up and back. Count the first pair and a warmed pair separately. Wait for deceleration before reading the counters.
 
 - Warm the snapshot cache with one visit, then relaunch the app process with the device tools. The startup interval is process creation to the second display-link callback after the cached still is assigned. This is a display estimate. XCTest launches also include automation startup.
 - The scrolling test uses XCTest's scrolling and deceleration signpost metric. The simulator can report duration alone. A display link separately counts gaps longer than the nearest 60 Hz interval while scrolling. This measures main-thread callback timing. It cannot count frames actually presented by a physical display.
@@ -49,3 +53,21 @@ The simulator-only argument `-measure-wall` logs measurements to the `JIris` sub
 - For a stall check, suspend only the local mock process long enough to drain the HLS buffer. The video must lose the live indicator and show the localized stale warning, then reconnect after the fixture resumes.
 
 Run the root private check before pushing. Keep local configurations, screenshots, recordings, generated video, certificates, logs and build products out of version control.
+
+### Release reference run
+
+iPhone 17 simulator, 60 Hz display link, one column, optimized Swift, fixture signed in via Keychain. The baseline was 395ce64 with the same timing probes and exact fixture tile counts. Time values below are medians of three new processes using a warm disk cache. The layout checkpoint is the first task on the launch view. Only the first camera's cached image is shown during launch, marked stale.
+
+| Metric | Four before | Four after | Sixteen before | Sixteen after |
+|---|---:|---:|---:|---:|
+| First app code, ms from process creation | 233 | 234 | 234 | 237 |
+| Keychain start, ms from process creation | 1145 | 236 | 1151 | 238 |
+| Keychain read duration, ms | 4 | 8 | 4 | 8 |
+| JPEG decode duration, ms | 36 | 35 | 38 | 36 |
+| Decoded JPEG ready, ms from process creation | 1185 | 282 | 1193 | 287 |
+| First layout checkpoint, ms from process creation | 1284 | 1275 | 1285 | 1281 |
+| Cached display estimate, ms from process creation | 1952 | 1794 | 1954 | 1839 |
+| Missed callbacks during slow gestures | 0 | 0 | 0 | 0 |
+| Missed callbacks during rapid flings | 0 | 0 | 10 | 8 |
+
+With sixteen cameras, the reverse gesture began 1.65 seconds after the first command returned, while the wall was still decelerating. Allowing 4.5 seconds between the flings gave zero misses over 343 measured intervals before and 345 after. Retest both cases on a phone. The one-second cached display target remains open. The launch delegate's first checkpoint was already 1.16 seconds after process creation on this simulator. No database is opened during launch.

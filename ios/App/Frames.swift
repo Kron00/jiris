@@ -1,7 +1,29 @@
 import CryptoKit
 import Foundation
 import ImageIO
+import Synchronization
 import UIKit
+
+// Start once, before the first scene. If decoding has already completed, the
+// initial view can render the image without scheduling a second layout.
+final class LaunchStill: Sendable {
+    private final class Box: Sendable { let image = Mutex<UIImage?>(nil) }
+    private let value = Box()
+    let task: Task<UIImage?, Never>
+    var ready: UIImage? { value.image.withLock { $0 } }
+
+    init(api: API) {
+        task = Task.detached(priority: .userInitiated) { [value] in
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("decode start")
+                defer { Diagnostics.mark("decode end") }
+            #endif
+            let decoded = await Frames.first(api)
+            value.image.withLock { $0 = decoded }
+            return decoded
+        }
+    }
+}
 
 enum Frames {
     // Scope previews to a login so switching accounts cannot reveal another wall.

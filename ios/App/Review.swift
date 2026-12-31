@@ -272,7 +272,22 @@ struct ReviewSurface: UIViewRepresentable {
     let player: AVPlayer
     final class Screen: UIView { override class var layerClass: AnyClass { AVPlayerLayer.self } }
     func makeUIView(context: Context) -> Screen { Screen() }
-    func updateUIView(_ view: Screen, context: Context) { (view.layer as? AVPlayerLayer)?.player = player }
+    func updateUIView(_ view: Screen, context: Context) {
+        guard let layer = view.layer as? AVPlayerLayer, layer.player !== player else { return }
+        layer.player = player
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Task { @MainActor [weak layer] in
+                for _ in 0..<400 {
+                    guard let layer else { return }
+                    if layer.isReadyForDisplay {
+                        Diagnostics.mark("timeline picture")
+                        return
+                    }
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+        #endif
+    }
 }
 struct TimelineStrip: View {
     let row: Timeline
@@ -346,6 +361,10 @@ struct ExportView: View {
         defer { busy = false }
         await store.perform {
             let request = ExportInput(cameraId: camera, from: start, to: end)
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("export request")
+            #endif
+
             var export = try await store.api.send(Route<Export>("exports", "POST", request))
             while export.state == "working" {
                 progress = export.progress ?? 0
@@ -354,6 +373,10 @@ struct ExportView: View {
             }
             guard export.state == "ready" else { throw APIError(export.problem ?? "failed") }
             file = try await store.api.export(export.id)
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("export ready")
+            #endif
+
         }
     }
 }

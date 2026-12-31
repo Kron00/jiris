@@ -127,6 +127,10 @@ struct Thumbnail: View {
             .task(id: path + String(width)) {
                 guard width > 0 else { return }
                 image = try? await Frames.thumbnail(store.api, path: path, width: width)
+                #if JIRIS_METRICS && targetEnvironment(simulator)
+                    if image != nil { Diagnostics.mark("event picture") }
+                #endif
+
             }
     }
 }
