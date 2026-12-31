@@ -168,7 +168,7 @@ func (m *Manager) run(ctx context.Context, c *camera, settings model.Camera) {
 	wait := time.Second
 	for {
 		started := time.Now()
-		src := media.Source{URL: settings.Main.URL, Username: settings.Username, Password: settings.Password, UDP: settings.Main.Transport == "udp"}
+		src := media.Source{URL: settings.Main.URL, Username: settings.Username, Password: settings.Password, UDP: settings.Main.Transport == "udp", Basic: settings.Main.BasicLogin}
 		sink := &sink{m: m, c: c, record: settings.Record.Mode != "off", audio: settings.Audio, frames: make(chan any, queueLength), log: log}
 		var writer sync.WaitGroup
 		writer.Go(sink.write)

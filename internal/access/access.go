@@ -179,6 +179,17 @@ func (a *Access) stranger(address string) bool {
 	return !ok || a.now().Sub(at) >= knownTime
 }
 
+// Seen remembers the address of a phone that is signed in. When many strangers try passwords, somebody
+// at home can then still sign in.
+func (a *Access) Seen(address string) {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if len(a.known) > 1000 {
+		clear(a.known)
+	}
+	a.known[wide(address)] = a.now()
+}
+
 // worked takes back what begin counted, and remembers the address.
 func (a *Access) worked(keys []string, address string, guess bool) {
 	a.mutex.Lock()
@@ -311,13 +322,27 @@ func (a *Access) Local(ctx context.Context) (*Session, error) {
 	return nil, ErrWrong
 }
 
-const mediaLife = 12 * time.Hour
+const (
+	mediaLife   = 12 * time.Hour
+	pictureLife = time.Hour // as long as Apple keeps a notification for a phone that is off
+)
 
 // MediaToken makes a token for addresses of video. Addresses end up in logs, so it can only watch,
 // and it ends soon, or when the token behind it is deleted.
 func (a *Access) MediaToken(ctx context.Context, s *Session) (string, time.Time, error) {
-	until := a.now().Add(mediaLife)
-	text := s.TokenID + "." + strconv.FormatInt(until.Unix(), 36)
+	return a.mediaToken(ctx, s.TokenID, "", mediaLife)
+}
+
+// PictureToken opens the picture of one event and nothing else. It is for notifications, which go
+// through Apple.
+func (a *Access) PictureToken(ctx context.Context, s *Session, event string) (string, error) {
+	token, _, err := a.mediaToken(ctx, s.TokenID, "."+event, pictureLife)
+	return token, err
+}
+
+func (a *Access) mediaToken(ctx context.Context, id, only string, life time.Duration) (string, time.Time, error) {
+	until := a.now().Add(life)
+	text := id + "." + strconv.FormatInt(until.Unix(), 36) + only
 	seal, err := a.seal(ctx, text)
 	return text + "." + seal, until, err
 }
@@ -329,8 +354,9 @@ func (a *Access) seal(ctx context.Context, text string) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), err
 }
 
-// CheckMedia finds the session of a media token. It never has more than the role viewer.
-func (a *Access) CheckMedia(ctx context.Context, secret string) (*Session, error) {
+// CheckMedia finds the session of a media token. It never has more than the role viewer. picture is the
+// event whose picture somebody asks for, or "" for anything else.
+func (a *Access) CheckMedia(ctx context.Context, secret, picture string) (*Session, error) {
 	cut := strings.LastIndexByte(secret, '.')
 	if cut < 0 {
 		return nil, ErrWrong
@@ -344,6 +370,10 @@ func (a *Access) CheckMedia(ctx context.Context, secret string) (*Session, error
 		return nil, ErrWrong
 	}
 	id, end, _ := strings.Cut(text, ".")
+	end, only, limited := strings.Cut(end, ".")
+	if limited && (picture == "" || only != picture) {
+		return nil, ErrWrong
+	}
 	until, err := strconv.ParseInt(end, 36, 64)
 	if err != nil || a.now().Unix() > until {
 		return nil, ErrWrong
@@ -355,12 +385,12 @@ func (a *Access) CheckMedia(ctx context.Context, secret string) (*Session, error
 	return s, err
 }
 
-// NewCode makes a pairing code for a user.
-func (a *Access) NewCode(ctx context.Context, userID string, valid time.Duration) (string, time.Time, error) {
+// NewCode makes a pairing code for a user. It ends with the token that asked for it.
+func (a *Access) NewCode(ctx context.Context, userID, madeBy string, valid time.Duration) (string, time.Time, error) {
 	text := rand.Text()
 	code := fmt.Sprintf("%s-%s-%s-%s", text[:4], text[4:8], text[8:12], text[12:16])
 	until := a.now().Add(valid)
-	return code, until, a.store.AddCode(ctx, hash(code), userID, until)
+	return code, until, a.store.AddCode(ctx, hash(code), userID, madeBy, until)
 }
 
 // UseCode trades a code for a token. A code works once.
@@ -396,28 +426,37 @@ func (a *Access) First(ctx context.Context, code string) error {
 		return err
 	}
 	// The PC can wait in a box for a long time before somebody turns it on.
-	return a.store.AddCode(ctx, hash(strings.ToUpper(strings.TrimSpace(code))), owner.ID, a.now().AddDate(1, 0, 0))
+	return a.store.AddCode(ctx, hash(strings.ToUpper(strings.TrimSpace(code))), owner.ID, "", a.now().AddDate(1, 0, 0))
 }
 
 // SetPassword makes the form of a new password that the store keeps. Somebody who has one already must
-// know it, with the same limits as a login.
+// know it.
 func (a *Access) SetPassword(ctx context.Context, address string, user model.User, current, password string) (made string, err error) {
-	keys := a.keys(address, user.Username)
-	if err := a.begin(keys, address, false); err != nil {
+	if err := a.Knows(ctx, address, user, current); err != nil {
 		return "", err
 	}
-	fits := user.PasswordHash == ""
-	err = a.slowly(ctx, func() {
-		if fits = fits || passwordFits(user.PasswordHash, current); fits {
-			made = HashPassword(password)
-		}
-	})
-	if err != nil {
-		return "", err
+	err = a.slowly(ctx, func() { made = HashPassword(password) })
+	return made, err
+}
+
+// Knows asks for the password of somebody who is signed in, before something that a lost phone must not
+// do. It has the same limits as a login, and one more for the user: a thief can have many addresses. Who
+// has no password yet knows it.
+func (a *Access) Knows(ctx context.Context, address string, user model.User, password string) error {
+	if user.PasswordHash == "" {
+		return nil
+	}
+	keys := append(a.keys(address, user.Username), "password of "+user.ID)
+	if err := a.begin(keys, address, false); err != nil {
+		return err
+	}
+	fits := false
+	if err := a.slowly(ctx, func() { fits = passwordFits(user.PasswordHash, password) }); err != nil {
+		return err
 	}
 	if !fits {
-		return "", ErrWrong
+		return ErrWrong
 	}
 	a.worked(keys, address, false)
-	return made, nil
+	return nil
 }

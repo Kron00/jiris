@@ -111,39 +111,60 @@ func (s *Store) Tokens(ctx context.Context) ([]Token, error) {
 	return list, rows.Err()
 }
 
-// DeleteTokens ends one token, or all of a user when id is "".
-func (s *Store) DeleteTokens(ctx context.Context, id, userID string) error {
-	result, err := s.db.ExecContext(ctx, "delete from tokens where id = ? or (? = '' and user_id = ?)", id, id, userID)
-	if err != nil {
-		return err
-	}
-	// A phone that signed out gets no more notifications.
-	if _, err := s.db.ExecContext(ctx, "delete from push where token_id not in (select id from tokens)"); err != nil {
-		return err
-	}
-	if n, _ := result.RowsAffected(); n == 0 && id != "" {
-		return ErrNotFound
-	}
-	return nil
+// DeleteToken ends one token, and the codes with which its phone could come back: those of the same
+// user, and those that it made for others.
+func (s *Store) DeleteToken(ctx context.Context, id string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "delete from codes where made_by = ? or user_id = (select user_id from tokens where id = ?)", id, id); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, "delete from tokens where id = ?", id)
+		if err != nil {
+			return err
+		}
+		if n, _ := result.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return forgetPush(ctx, tx)
+	})
+}
+
+// SignOut ends all tokens of a user except one, also those of agents, and all codes for or from them.
+func (s *Store) SignOut(ctx context.Context, userID, keep string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "delete from codes where user_id = ? or made_by in (select id from tokens where user_id = ?)", userID, userID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "delete from tokens where user_id = ? and id <> ?", userID, keep); err != nil {
+			return err
+		}
+		return forgetPush(ctx, tx)
+	})
+}
+
+// forgetPush: a phone that signed out gets no more notifications.
+func forgetPush(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, "delete from push where token_id not in (select id from tokens)")
+	return err
 }
 
 // SignOutOthers ends all phones of a user except one, and the codes that nobody used yet. Tokens of
 // agents stay: they are in the list of tokens, and each one is ended there.
 func (s *Store) SignOutOthers(ctx context.Context, userID, keep string) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "delete from codes where user_id = ? or made_by in (select id from tokens where user_id = ?)", userID, userID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "delete from tokens where user_id = ? and id <> ? and not agent", userID, keep); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "delete from codes where user_id = ?", userID); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, "delete from push where token_id not in (select id from tokens)")
-		return err
+		return forgetPush(ctx, tx)
 	})
 }
 
-func (s *Store) AddCode(ctx context.Context, hash []byte, userID string, until time.Time) error {
-	_, err := s.db.ExecContext(ctx, "insert or replace into codes (hash, user_id, expires_at) values (?, ?, ?)", hash, userID, until.UnixMilli())
+// AddCode keeps a code for a user. madeBy is the token that asked for it, "" for the box itself.
+func (s *Store) AddCode(ctx context.Context, hash []byte, userID, madeBy string, until time.Time) error {
+	_, err := s.db.ExecContext(ctx, "insert or replace into codes (hash, user_id, made_by, expires_at) values (?, ?, ?, ?)", hash, userID, madeBy, until.UnixMilli())
 	return err
 }
 

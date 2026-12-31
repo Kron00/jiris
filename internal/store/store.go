@@ -56,6 +56,8 @@ create index events_by_camera on events (camera_id, start_ms);
 `, `
 alter table segments add column archived integer not null default 0; -- 1: the file is on the NAS
 create index segments_by_place on segments (archived, start_ms);
+`, `
+alter table codes add column made_by text not null default ''; -- the token that asked for it
 `}
 
 // Store is the database. It is safe for several goroutines.

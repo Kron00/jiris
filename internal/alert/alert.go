@@ -248,8 +248,8 @@ func (a *Alerts) push(ctx context.Context, settings model.Settings, action model
 			"sound": "default", "thread-id": e.CameraID, "category": "EVENT", "mutable-content": 1, "interruption-level": "time-sensitive"},
 			"event_id": e.ID, "camera_id": e.CameraID}
 		if _, err := os.Stat(a.Picture(e.ID)); err == nil && (action.Picture == nil || *action.Picture) {
-			// The phone fetches it from the box. Apple sees neither the picture nor a token that can do more than watch.
-			if media, _, err := a.Access.MediaToken(ctx, session); err == nil {
+			// The phone fetches it from the box. Apple sees neither the picture nor a token that opens more than it.
+			if media, err := a.Access.PictureToken(ctx, session, e.ID); err == nil {
 				message["picture"] = "/api/v1/events/" + e.ID + "/thumbnail?access_token=" + media
 			}
 		}
