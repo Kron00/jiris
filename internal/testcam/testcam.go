@@ -47,9 +47,7 @@ func StartWith(t testing.TB, video, audio, picture string) *Camera {
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := listener.Addr().String()
-	listener.Close()
-	c, err := Open(address, video, audio, "-re", "-f", "lavfi", "-i", picture)
+	c, err := open(listener, video, audio, "-re", "-f", "lavfi", "-i", picture)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +57,18 @@ func StartWith(t testing.TB, video, audio, picture string) *Camera {
 
 // Open runs a camera at an address such as 127.0.0.1:5540. input is what ffmpeg shows, such as -i and a file.
 func Open(address, video, audio string, input ...string) (*Camera, error) {
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	return open(listener, video, audio, input...)
+}
+
+func open(listener net.Listener, video, audio string, input ...string) (*Camera, error) {
+	address := listener.Addr().String()
 	c := &Camera{URL: "rtsp://" + address + "/live"}
-	c.server = &gortsplib.Server{Handler: c, RTSPAddress: address}
+	// Not a free port that is closed and opened again: another test can take it in between.
+	c.server = &gortsplib.Server{Handler: c, RTSPAddress: address, Listen: func(string, string) (net.Listener, error) { return listener, nil }}
 	if err := c.server.Start(); err != nil {
 		return nil, err
 	}
