@@ -27,6 +27,21 @@ struct Watchdog {
     var talking = false
     var pip: AVPictureInPictureController?
     private var generation = UUID()
+    @ObservationIgnored private var wallTask:Task<Void,Never>?
+    @ObservationIgnored var held = false
+    var preview:UIImage?
+    func startTile(api:API,camera:Camera) {
+        guard wallTask == nil else { return }
+        wallTask = Task {
+            await live(api:api,camera:camera,main:false,preferHLS:false,talk:false)
+        }
+    }
+    func stopTile() {
+        guard !held else { return }
+        wallTask?.cancel()
+        wallTask = nil
+        stop()
+    }
 
     init() {
         layer.player = player
@@ -113,8 +128,8 @@ struct PlayerSurface: UIViewRepresentable {
         private var video: UIView?
         private var player:AVPlayerLayer?
         func install(_ current:UIView?,layer next:AVPlayerLayer) {
-            if player !== next { player?.removeFromSuperlayer(); player = next; layer.addSublayer(next) }
-            if current !== video { video?.removeFromSuperview(); video = current; if let current { addSubview(current) } }
+            if player !== next || next.superlayer !== layer { player?.removeFromSuperlayer(); player = next; layer.addSublayer(next) }
+            if current !== video || current?.superview !== self { video?.removeFromSuperview(); video = current; if let current { addSubview(current) } }
             setNeedsLayout()
         }
         override func layoutSubviews() {

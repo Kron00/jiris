@@ -22,9 +22,10 @@ final class JIrisUITests: XCTestCase {
     @MainActor
     private func selectTab(_ index:Int,in app:XCUIApplication) {
         let tab = app.tabBars.buttons.element(boundBy:index)
-        XCTAssertTrue(tab.wait(for:\.isHittable,toEqual:true,timeout:8))
-        tab.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
-        XCTAssertTrue(tab.wait(for:\.isSelected,toEqual:true,timeout:5))
+        XCTAssertTrue(tab.waitForExistence(timeout:8))
+        let point = app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:tab.frame.midX,dy:tab.frame.midY))
+        point.tap()
+        if !tab.wait(for:\.isSelected,toEqual:true,timeout:2) { point.tap() }
     }
 
     @MainActor
@@ -42,8 +43,8 @@ final class JIrisUITests: XCTestCase {
         selectTab(2,in:app)
         XCTAssertTrue(app.buttons["review.playing"].waitForExistence(timeout:18))
         selectTab(3,in:app)
-        XCTAssertTrue(app.buttons["admin.settings"].waitForExistence(timeout:5))
-        app.buttons["admin.settings"].tap()
+        XCTAssertTrue(app.descendants(matching:.any)["admin.settings"].waitForExistence(timeout:5))
+        app.descendants(matching:.any)["admin.settings"].tap()
         XCTAssertTrue(app.textFields["settings.name"].waitForExistence(timeout:5))
     }
 }

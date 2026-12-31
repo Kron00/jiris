@@ -52,7 +52,9 @@ struct CameraEditor:View {
                 Button(L.probe) { test() }.disabled(address.isEmpty)
                 if working { ProgressView() }
                 if let probe { Label(probe.model ?? L.connected,systemImage:"checkmark.circle") }
+                Text(L.mainStream).font(.caption).foregroundStyle(.secondary)
                 TextField(L.mainStream,text:$draft.main.or(Source(url:"")).url).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text(L.subStream).font(.caption).foregroundStyle(.secondary)
                 TextField(L.subStream,text:$draft.sub.or(Source(url:"")).url).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Toggle(L.audio,isOn:$draft.audio.or(true))
             }
@@ -63,12 +65,24 @@ struct CameraEditor:View {
                 Stepper(value:$draft.record.or(Recording()).preSeconds.or(5),in:0...60) { LabeledContent(L.before,value:(draft.record?.preSeconds ?? 5).formatted()) }
                 Stepper(value:$draft.record.or(Recording()).postSeconds.or(10),in:0...300) { LabeledContent(L.after,value:(draft.record?.postSeconds ?? 10).formatted()) }
             }
+            Section(L.retention) {
+                Toggle(L.retentionAuto,isOn:Binding(get:{draft.record?.keepDays == nil},set:{ draft.record?.keepDays = $0 ? nil:30 }))
+                if let days = draft.record?.keepDays {
+                    Stepper(value:$draft.record.or(Recording()).keepDays.or(30),in:1...3650) { LabeledContent(L.days,value:days.formatted()) }
+                }
+            }
             Section(L.detection) {
                 Toggle(L.motion,isOn:$draft.motion.or(Motion()).enabled.or(true))
+                LabeledContent(L.sensitivity,value:(draft.motion?.sensitivity ?? 50).formatted())
                 Slider(value:Binding(get:{ Double(draft.motion?.sensitivity ?? 50) },set:{ draft.motion?.sensitivity = Int($0) }),in:1...100,step:1) { Text(L.sensitivity) }
                 Toggle(L.detection,isOn:$draft.detect.or(Detection()).enabled.or(true))
                 LabeledContent(L.minimumScore,value:(draft.detect?.minScore ?? 0.6).formatted(.percent))
                 Slider(value:$draft.detect.or(Detection()).minScore.or(0.6),in:0.1...0.99,step:0.01) { Text(L.minimumScore) }
+                DisclosureGroup(L.activity) {
+                    ForEach(L.labels.filter { $0 != "motion" },id:\.self) { name in
+                        Toggle(L.label(name),isOn:$draft.detect.or(Detection()).labels.or([]).includes(name))
+                    }
+                }
                 if let camera {
                     NavigationLink(L.regions) { Regions(camera:camera,zones:$draft.zones.or([]),masks:$draft.motion.or(Motion()).masks.or([])) }
                 }

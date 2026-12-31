@@ -8,7 +8,7 @@ struct Wall: View {
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("wall.size") private var size = 0
     @AppStorage("wall.order") private var order = Data()
-    @State private var focus: Camera?
+    @State private var focus: Selection?
     @State private var editing = false
     var ordered: [Camera] {
         let ids = (try? JSONDecoder().decode([String].self,from:order)) ?? []
@@ -28,7 +28,13 @@ struct Wall: View {
                 }.padding(.horizontal,14).padding(.vertical,6)
             }
             .overlay { if store.cameras.isEmpty { ContentUnavailableView(L.noCameras,systemImage:"video.slash") } }
+            .task(id:ordered.first?.id) {
+                if let first = ordered.first { await Frames.rememberFirst(store.api,id:first.id) }
+            }
             .navigationTitle(L.live)
+            #if DEBUG && targetEnvironment(simulator)
+            .onAppear { Diagnostics.sample() }
+            #endif
             .toolbar {
                 ToolbarItem(placement:.topBarLeading) {
                     NavigationLink { AccountView() } label: { Label(L.account,systemImage:"person.crop.circle") }
@@ -47,16 +53,66 @@ struct Wall: View {
             .refreshable { await store.perform { try await store.reload() } }
             .sheet(isPresented:$editing) { LayoutEditor(cameras:ordered,size:$size,order:$order).modifier(Feedback()) }
             .fullScreenCover(item:$focus) { camera in
-                if let current = store.camera(camera.id) { CameraView(camera:current).modifier(Feedback()) }
+                if let current = store.camera(camera.id) { CameraView(camera:current,sub:camera.sub).modifier(Feedback()) }
                 else { Color.clear.onAppear { focus = nil } }
             }
         }
     }
     func tile(_ camera:Camera) -> some View {
-        Button { focus = camera } label: {
-            Feed(camera:camera,active:store.tab == 0 && focus == nil).aspectRatio(16/9,contentMode:.fit)
+        WallTile(camera:camera,focus:$focus)
+    }
+}
+struct Selection:Identifiable {
+    let id:String
+    let sub:Playback
+}
+struct WallTile:View {
+    @Environment(Store.self) var store
+    @Environment(\.scenePhase) var phase
+    @Environment(\.displayScale) var scale
+    let camera:Camera
+    @Binding var focus:Selection?
+    @State private var playback = Playback()
+    @State private var visible = false
+    @State private var pixels = 0
+    private struct Request:Equatable { let visible:Bool; let state:String; let server:URL; let id:String }
+    var body:some View {
+        let active = visible && store.tab == 0 && phase == .active && focus == nil
+        Button {
+            playback.held = true
+            focus = Selection(id:camera.id,sub:playback)
+        } label: {
+            PictureView(camera:camera,playback:playback,preview:playback.preview,showVideo:active)
+                .aspectRatio(16/9,contentMode:.fit)
                 .clipShape(.rect(cornerRadius:16))
-        }.buttonStyle(.plain).accessibilityIdentifier("camera."+camera.id)
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("camera."+camera.id)
+        .onGeometryChange(for:Int.self) { [scale] proxy in Int(proxy.size.width * scale) } action: { pixels = $0 }
+        .onScrollVisibilityChange(threshold:0.01) { visible = $0 }
+        .task(id:Request(visible:active,state:camera.status.state,server:store.api.server,id:camera.id)) {
+            playback.stopTile()
+            guard active else { return }
+            let api = store.api
+            let width = max(320,pixels)
+            if playback.preview == nil {
+                playback.preview = await Frames.cached(api,id:camera.id,width:width)
+                #if DEBUG && targetEnvironment(simulator)
+                if playback.preview != nil && !Task.isCancelled { Diagnostics.cachedPicture() }
+                #endif
+            }
+            guard !Task.isCancelled, camera.status.state == "online" else { return }
+            playback.startTile(api:api,camera:camera)
+            if playback.preview == nil {
+                playback.preview = try? await Frames.snapshot(api,id:camera.id,width:width)
+            }
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for:.seconds(60))
+                    if let image = try await Frames.snapshot(api,id:camera.id,width:width) { playback.preview = image }
+                } catch { if Task.isCancelled { return } }
+            }
+        }
+        .onDisappear { playback.stopTile() }
     }
 }
 struct LayoutEditor: View {
@@ -86,29 +142,25 @@ struct LayoutEditor: View {
         }
     }
 }
-struct Feed: View {
-    @Environment(Store.self) var store
-    @Environment(\.scenePhase) var phase
+struct PictureView:View {
     let camera: Camera
-    var active = true
-    var main = false
-    @State var playback = Playback()
-    var preferHLS = false
-    var talk = false
+    let playback: Playback
+    let preview: UIImage?
+    var showVideo = true
     var scale: CGFloat = 1
-    struct Request: Equatable { let active, hls, talk:Bool; let state,id:String }
     var body: some View {
-        let running = active && (phase == .active || (main && playback.pip?.isPictureInPictureActive == true))
-        let live = running && playback.state == .live && camera.status.state == "online"
-        Color.black
-            .overlay { PlayerSurface(playback:playback).scaleEffect(scale).clipped().accessibilityHidden(true) }
+        let live = showVideo && playback.state == .live && camera.status.state == "online"
+        Color(white:0.085)
+            .overlay {
+                if let preview { Image(uiImage:preview).resizable().scaledToFit().opacity(0.55).accessibilityHidden(true) }
+                if showVideo {
+                    PlayerSurface(playback:playback).scaleEffect(scale).clipped().opacity(live ? 1:0).accessibilityHidden(true)
+                }
+            }
             .overlay {
                 if !live {
-                    ZStack {
-                        Color(white:0.085).opacity(0.93)
-                        if playback.state == .connecting && camera.status.state == "online" { ProgressView().tint(.white).accessibilityLabel(L.connecting) }
-                        else { Label(camera.status.problem.map { L.failure(APIError($0)) } ?? L.notLive,systemImage:"video.slash.fill").font(.callout.bold()).foregroundStyle(.orange) }
-                    }
+                    Label(L.notLive,systemImage:"video.slash.fill").font(.callout.bold()).foregroundStyle(.orange)
+                        .padding(5).background(.black.opacity(0.75),in:.capsule)
                 }
             }
             .overlay(alignment:.bottomLeading) {
@@ -119,11 +171,6 @@ struct Feed: View {
             }
             .foregroundStyle(.white)
             .accessibilityElement(children:.combine)
-            .task(id:Request(active:running,hls:preferHLS,talk:talk,state:camera.status.state,id:camera.id)) {
-                if running { await playback.live(api:store.api,camera:camera,main:main,preferHLS:preferHLS,talk:talk) }
-                else { playback.stop() }
-            }
-            .onDisappear { playback.stop() }
     }
 }
 struct CameraView: View {
@@ -131,6 +178,9 @@ struct CameraView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.verticalSizeClass) var height
     let camera:Camera
+    let sub:Playback
+    @Environment(\.scenePhase) var phase
+    private struct Request:Equatable { let active,hls,talk:Bool; let state:String; let server:URL }
     @State private var playback = Playback()
     @State private var zoom:CGFloat = 1
     @GestureState private var magnification:CGFloat = 1
@@ -141,14 +191,35 @@ struct CameraView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            Feed(camera:camera,main:true,playback:playback,preferHLS:hls,talk:talk,scale:zoom*magnification)
+            let active = phase == .active || playback.pip?.isPictureInPictureActive == true
+            let handoff = active && playback.state != .live && sub.state == .live
+            ZStack {
+                if handoff { PictureView(camera:camera,playback:sub,preview:sub.preview,scale:zoom*magnification) }
+                PictureView(camera:camera,playback:playback,preview:sub.preview,scale:zoom*magnification)
+                    .opacity(handoff ? 0:1)
+                    .accessibilityIdentifier(playback.state == .live ? "camera.main.ready" : "camera.main.waiting")
+            }
+                .task(id:Request(active:active,hls:hls,talk:talk,state:camera.status.state,server:store.api.server)) {
+                    if !active || camera.status.state != "online" { releaseSub(); playback.stop(); return }
+                    await playback.live(api:store.api,camera:camera,main:true,preferHLS:hls,talk:talk)
+                }
+                .onChange(of:playback.state) { _,state in
+                    if state == .live { releaseSub() }
+                }
+                .onDisappear {
+                    releaseSub()
+                    playback.stop()
+                    #if DEBUG && targetEnvironment(simulator)
+                    if Diagnostics.enabled { Diagnostics.closes += 1; Diagnostics.sample() }
+                    #endif
+                }
                 .aspectRatio(16/9,contentMode:.fit)
                 .gesture(MagnifyGesture().updating($magnification) { value,state,_ in state = value.magnification }
                     .onEnded { zoom = min(6,max(1,zoom*$0.magnification)) })
                 .onTapGesture(count:2) { zoom = 1 }
                 .accessibilityAdjustableAction { direction in zoom = min(6,max(1,zoom + (direction == .increment ? 1 : -1))) }
             VStack {
-                HStack { Button(L.close,systemImage:"xmark") { dismiss() }; Spacer() }
+                HStack { Button(L.close,systemImage:"xmark") { dismiss() }.accessibilityIdentifier("camera.close"); Spacer() }
                 Spacer()
                 ScrollView(.horizontal) {
                     HStack(spacing:16) {
@@ -189,6 +260,11 @@ struct CameraView: View {
             store.notice = L.notLive
         }
         .onAppear { try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.moviePlayback) }
+    }
+    func releaseSub() {
+        guard sub.held else { return }
+        sub.held = false
+        sub.stopTile()
     }
     func saveImage() async {
         await store.perform {

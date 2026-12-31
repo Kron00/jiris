@@ -82,6 +82,7 @@ struct Review: View {
     @State private var model = ReviewPlayers()
     @State private var ids:[String] = []
     @State private var end = Date.now
+    @State private var preview:UIImage?
     @State private var exporting = false
     @State private var exportCamera = ""
     @State private var spanSeconds = 600
@@ -99,7 +100,9 @@ struct Review: View {
                         ForEach(ids,id:\.self) { id in
                             Color.black.aspectRatio(16/9,contentMode:.fit)
                                 .overlay {
-                                    if model.unavailable.contains(id) { Label(L.badStream,systemImage:"video.slash").foregroundStyle(.white) }
+                                    if model.scrubbing, id == ids.first, let preview {
+                                        Image(uiImage:preview).resizable().scaledToFit()
+                                    } else if model.unavailable.contains(id) { Label(L.badStream,systemImage:"video.slash").foregroundStyle(.white) }
                                     else if let player = model.players[id] { ReviewSurface(player:player) }
                                     else { ProgressView().tint(.white) }
                                 }
@@ -128,6 +131,7 @@ struct Review: View {
                 }.padding()
             }
             .navigationTitle(L.review)
+            .toolbar { Button(L.goNow,systemImage:"clock.arrow.circlepath") { end = .now; model.position = 0.97 } }
             .toolbar {
                 Menu(L.export,systemImage:"square.and.arrow.up") {
                     ForEach(ids,id:\.self) { id in Button(store.camera(id)?.title ?? id) { exportCamera = id; exporting = true } }
@@ -144,6 +148,16 @@ struct Review: View {
                     model.tick(span)
                     try? await Task.sleep(for:.milliseconds(250))
                 }
+            }
+            .task(id:model.scrubbing ? span.at(model.position) : nil) {
+                guard model.scrubbing, let camera = ids.first else { preview = nil; return }
+                let at = span.at(model.position)
+                do {
+                    try await Task.sleep(for:.milliseconds(65))
+                    let next = try await Frames.snapshot(store.api,id:camera,width:720,at:at)
+                    try Task.checkCancellation()
+                    preview = next
+                } catch { if !Task.isCancelled { preview = nil } }
             }
             .onDisappear { model.stop() }
             .sheet(isPresented:$exporting) {

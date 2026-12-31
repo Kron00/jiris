@@ -8,11 +8,16 @@ import UserNotifications
     static let shared = Store()
     var session:Session? = {
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-mock") { return nil }
+        if ProcessInfo.processInfo.arguments.contains("-mock") {
+            if ProcessInfo.processInfo.arguments.contains("-measure-wall"),let url = URL(string:"http://localhost:8799") {
+                return Session(server:url,token:"admin",needsPassword:false)
+            }
+            return nil
+        }
         #endif
         return Vault.read()
     }()
-    private var isolatedTest:Bool {
+    var isolatedTest:Bool {
         #if DEBUG && targetEnvironment(simulator)
         return ProcessInfo.processInfo.arguments.contains("-mock")
         #else
@@ -90,6 +95,7 @@ import UserNotifications
         session = saved
     }
     func clear() {
+        if let token = session?.token { Task { await Frames.clear(token) } }
         if !isolatedTest { Vault.clear() }
         Task { await MediaTokens.shared.reset() }
         direct = nil; session = nil; cameras = []; profiles = []; user = nil; tab = 0

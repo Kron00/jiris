@@ -256,7 +256,11 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--media', type=Path)
+    parser.add_argument('--tiles', type=int, default=5)
     args = parser.parse_args()
+    for index in range(len(cameras), args.tiles):
+        camera = dict(cameras[index % 4], id=str(index), name=f'View {index+1}')
+        cameras.append(camera)
     with tempfile.TemporaryDirectory() as temp:
         server = ThreadingHTTPServer(('localhost', 8799), Handler)
         server.media = args.media or Path(temp)

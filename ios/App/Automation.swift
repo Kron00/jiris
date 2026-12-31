@@ -18,10 +18,10 @@ struct Detectors:View {
             Section(L.priority) {
                 ForEach(settings.order,id:\.self) { Text(L.term($0)) }
                     .onMove { settings.order.move(fromOffsets:$0,toOffset:$1) }
-            }.environment(\.editMode,.constant(.active))
+            }
             Toggle(L.plates,isOn:$settings.plates.or(false))
             TextField(L.model,text:$settings.model.or(""))
-        }.navigationTitle(L.detection).toolbar { Button(L.save) {
+        }.environment(\.editMode,.constant(.active)).navigationTitle(L.detection).toolbar { Button(L.save) {
             Task { await store.perform {
                 settings = try await store.api.send(Route<Hardware>("detection","PATCH",settings))
                 store.notice = L.saved

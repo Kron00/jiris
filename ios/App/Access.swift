@@ -100,7 +100,7 @@ struct Tokens:View {
                     Button(L.done) { self.secret = nil }
                 }
             }
-        }.navigationTitle(L.tokens)
+        }.navigationTitle(L.tokens).navigationBarTitleDisplayMode(.inline)
         .task(id:store.revision) { await store.perform { items = try await store.api.send(Route<[Access]>("tokens")) } }
         .confirmationDialog(L.revoke,isPresented:Binding(get:{revoke != nil},set:{if !$0 { revoke = nil }}),presenting:revoke) { item in
             Button(L.revoke,role:.destructive) { Task { await store.perform {

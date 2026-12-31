@@ -87,14 +87,17 @@ struct EventsView: View {
 struct Thumbnail: View {
     @Environment(Store.self) var store
     let path:String
+    @Environment(\.displayScale) var scale
+    @State private var width = 0
     @State private var image:UIImage?
     var body: some View {
         Color.secondary.opacity(0.12).aspectRatio(16/9,contentMode:.fit)
             .overlay { if let image { Image(uiImage:image).resizable().scaledToFill() } else { Image(systemName:"photo") } }
             .clipped().accessibilityHidden(true)
-            .task(id:path) {
-                image = nil
-                if let data = try? await store.api.image(path) { image = UIImage(data:data) }
+            .onGeometryChange(for:Int.self) { [scale] proxy in Int(proxy.size.width * scale) } action: { width = $0 }
+            .task(id:path+String(width)) {
+                guard width > 0 else { return }
+                image = try? await Frames.thumbnail(store.api,path:path,width:width)
             }
     }
 }

@@ -6,7 +6,7 @@ import UserNotifications
 @main struct JIrisApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @Environment(\.scenePhase) var phase
-    @Environment(\.colorScheme) var scheme
+
     @State private var store = Store.shared
     var body: some Scene {
         WindowGroup {
@@ -16,10 +16,12 @@ import UserNotifications
                 else if store.user != nil { Home() }
                 else if store.offline {
                     ContentUnavailableView { Label(L.offline,systemImage:"wifi.slash") } actions: { SignOut() }
-                } else { ProgressView() }
+                } else { StartingWall() }
             }
             .environment(store)
-            .tint(scheme == .dark ? .mint : Color(red:0.0,green:0.39,blue:0.39))
+            .tint(Color(uiColor:UIColor { traits in
+                traits.userInterfaceStyle == .dark ? .systemMint : UIColor(red:0,green:0.39,blue:0.39,alpha:1)
+            }))
             .task(id:Connection(session:store.session,active:phase == .active,network:store.networkRevision)) {
                 if phase == .active { await store.listen() }
             }
@@ -30,6 +32,30 @@ import UserNotifications
     }
     struct Connection: Equatable { let session:Session?; let active:Bool; let network:Int }
 }
+private struct StartingWall:View {
+    @Environment(Store.self) var store
+    @State private var still:UIImage?
+    var body:some View {
+        NavigationStack {
+            VStack {
+                if let still {
+                    Image(uiImage:still).resizable().scaledToFit().brightness(-0.22)
+                        .overlay { Label(L.notLive,systemImage:"video.slash.fill").foregroundStyle(.orange).padding(6).background(.black.opacity(0.75),in:.capsule) }
+                        .clipShape(.rect(cornerRadius:16))
+                        .padding(.horizontal,14)
+                    Spacer()
+                } else { ProgressView().accessibilityLabel(L.connecting) }
+            }.navigationTitle(L.live)
+        }
+        .task {
+            still = await Frames.first(store.api)
+            #if DEBUG && targetEnvironment(simulator)
+            if still != nil && !Task.isCancelled { Diagnostics.cachedPicture() }
+            #endif
+        }
+    }
+}
+
 struct Feedback: ViewModifier {
     @State private var store = Store.shared
     func body(content:Content) -> some View {
@@ -81,7 +107,7 @@ struct SignInView: View {
                             TextField(L.address,text:$address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         }
                         TextField(L.username,text:$username).textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("username")
-                        SecureField(L.password,text:$password).textContentType(.password).accessibilityIdentifier("password")
+                        SecureField(L.password,text:$password).textContentType(store.isolatedTest ? .oneTimeCode:.password).accessibilityIdentifier("password")
                         Button { if let server { Task { await store.signIn(server:server,username:username,password:password) } } } label: { Text(L.signIn).frame(maxWidth:.infinity) }
                             .buttonStyle(.borderedProminent).disabled(server == nil || username.isEmpty || password.isEmpty).accessibilityIdentifier("login")
                         Button(L.useInvitation) { useCode = true }

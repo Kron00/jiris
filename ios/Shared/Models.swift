@@ -67,7 +67,19 @@ struct Camera: Decodable, Identifiable {
     var title: String { name ?? id }
 }
 struct Source: Codable { var url: String; var transport: String? }
-struct Recording: Codable { var mode: String?; var preSeconds, postSeconds, keepDays, maxGb: Int? }
+struct Recording: Codable {
+    var mode: String?
+    var preSeconds, postSeconds, keepDays, maxGb: Int?
+    enum CodingKeys:CodingKey { case mode,preSeconds,postSeconds,keepDays,maxGb }
+    func encode(to encoder:Encoder) throws {
+        var c = encoder.container(keyedBy:CodingKeys.self)
+        try c.encodeIfPresent(mode,forKey:.mode)
+        try c.encodeIfPresent(preSeconds,forKey:.preSeconds)
+        try c.encodeIfPresent(postSeconds,forKey:.postSeconds)
+        try c.encode(keepDays,forKey:.keepDays)
+        try c.encodeIfPresent(maxGb,forKey:.maxGb)
+    }
+}
 struct Motion: Codable { var enabled: Bool?; var sensitivity: Int?; var masks: [Polygon]? }
 struct Detection: Codable { var enabled: Bool?; var labels: [String]?; var minScore, fps: Double? }
 typealias Polygon = [[Double]]
