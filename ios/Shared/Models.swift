@@ -58,14 +58,14 @@ struct Account: Encodable {
         try c.encode(cameraIds, forKey: .cameraIds)
     }
 }
-struct Camera: Decodable, Identifiable {
-    struct Status: Decodable {
+struct Camera: Codable, Identifiable {
+    struct Status: Codable, Equatable {
         let state: String
         let recording: Bool?
         let problem: String?
         let width, height: Int?
     }
-    struct Ability: Decodable {
+    struct Ability: Codable, Equatable {
         let audio: Bool?
     }
     let id: String
