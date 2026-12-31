@@ -50,7 +50,12 @@ change this repo.
   Releases, checks its own health after the switch, and goes back to the old version if that
   fails. An update never touches recordings, and a database change must work with the version
   before it. Every change must reach boxes that are already installed, not only new installs.
-- **No open ports to the internet.** Remote access is Tailscale.
+- **Family members have no Tailscale.** They install the iOS app from TestFlight, sign in, and it
+  works, at home and away. The box and its owner's agents use Tailscale. Never ask an app user for an
+  address, a VPN or a key. How phones reach the box from outside is in `docs/plan.md`.
+- **Nothing is reachable from the internet until the owner says yes.** After that, only the API is,
+  over HTTPS, and it must hold up to strangers: limits on wrong passwords, no secrets in answers, and
+  no camera data without a token.
 - **Detection hardware is optional.** Use a Coral (USB or PCIe), an Intel or NVIDIA GPU, or the CPU,
   in the order that the owner sets. A missing or unplugged device must not stop anything else.
 - **Nothing leaves the box** unless the owner sets it up: no telemetry, no cloud account.

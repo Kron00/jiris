@@ -27,7 +27,19 @@ paths:
       requestBody: {content: {application/json: {schema: {type: object, required: [code, device_name], properties: {code: {type: string}, device_name: {type: string}, push: {$ref: "#/components/schemas/PushTarget"}}}}}}
       responses: {"200": {description: "Paired", content: {application/json: {schema: {$ref: "#/components/schemas/NewToken"}}}}, "401": {$ref: "#/components/responses/Error"}, "429": {$ref: "#/components/responses/Error"}}
   /pairing-codes:
-    post: {tags: [access], operationId: createPairingCode, summary: "A new phone for yourself, or for another user when an admin asks. Valid for 10 minutes. `link` is for a QR code.", requestBody: {content: {application/json: {schema: {type: object, properties: {user_id: {type: string, description: "Default: the user who asks"}}}}}}, responses: {"201": {description: "Code", content: {application/json: {schema: {type: object, properties: {code: {type: string}, link: {type: string, examples: ["jiris://pair?host=box.example.com&code=ABCD-1234"]}, expires_at: {$ref: "#/components/schemas/Time"}}}}}}}}
+    post: {tags: [access], operationId: createPairingCode, summary: "A new phone for yourself, or for another user when an admin asks. `invitation` makes a link for a message that is valid for 7 days, otherwise it is for a QR code and valid for 10 minutes.", requestBody: {content: {application/json: {schema: {type: object, properties: {user_id: {type: string, description: "Default: the user who asks"}, invitation: {type: boolean, default: false}}}}}}, responses: {"201": {description: "Code", content: {application/json: {schema: {type: object, properties: {code: {type: string}, link: {type: string, examples: ["jiris://pair?host=box.example.com&code=ABCD-1234"]}, expires_at: {$ref: "#/components/schemas/Time"}}}}}}}}
+  /login:
+    post:
+      tags: [access]
+      operationId: login
+      security: []
+      summary: "For a person who has a name and a password. Slows down after wrong tries, for each address and each user"
+      requestBody: {content: {application/json: {schema: {type: object, required: [username, password, device_name], properties: {username: {type: string}, password: {type: string, format: password}, device_name: {type: string}, push: {$ref: "#/components/schemas/PushTarget"}}}}}}
+      responses: {"200": {description: "Signed in", content: {application/json: {schema: {$ref: "#/components/schemas/NewToken"}}}}, "401": {$ref: "#/components/responses/Error"}, "429": {$ref: "#/components/responses/Error"}}
+  /logout:
+    post: {tags: [access], operationId: logout, summary: "Ends the token of this phone", responses: {"204": {description: "Signed out"}}}
+  /me/password:
+    put: {tags: [access], operationId: setPassword, summary: "`current` is not needed when the user has no password yet, as after an invitation", requestBody: {content: {application/json: {schema: {type: object, required: [password], properties: {current: {type: string, format: password}, password: {type: string, format: password, minLength: 10}}}}}}, responses: {"204": {description: "Saved"}, "422": {$ref: "#/components/responses/Error"}}}
   /me:
     get: {tags: [access], operationId: getMe, responses: {"200": {description: "Who is signed in", content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}}}
   /users:
