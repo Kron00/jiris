@@ -1,3 +1,5 @@
 # Made-up public keys in a test of t3os, which is gone. Its commit is still in the history.
 b3508aee824134c7dc128d7ba7fe91fb21e70135:tests/test_setup.py:generic-api-key:682
 b3508aee824134c7dc128d7ba7fe91fb21e70135:tests/test_setup.py:generic-api-key:726
+# The SHA-256 of a public header of TensorFlow, which has "api" in its name.
+6105131996455fe9307eb34d3a77b02626bdcd91:tests/test_detect.py:generic-api-key:450
