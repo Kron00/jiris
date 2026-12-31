@@ -132,7 +132,7 @@ cloudflared() { /usr/local/sbin/jiris-cloudflared; }
 app() {
   /usr/local/sbin/jiris-update install /usr/local/share/jiris/app.tar.zst
   hand_over
-  systemctl enable jirisd.service jiris-update.timer jiris-update-recover.service jiris-apply.path jiris-apply.service
+  systemctl enable jirisd.service jiris-update.timer jiris-update-recover.service jiris-apply.service
 }
 
 # The pairing code and the settings of build.sh, for the recorder. They are secret, so they leave

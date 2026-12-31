@@ -1,17 +1,21 @@
 #!/usr/bin/python3
 """jiris-apply: does what the recorder may not do itself, because it has no root rights.
 
-The recorder writes two files, and jiris-apply.path starts this script when one changes:
+The recorder writes two files. This script looks at them each second (with --once, only one time):
   /srv/jiris/data/system.json     {"timezone": "...", "tunnel": {"enabled": true, "token": "..."}}
   /srv/jiris/data/update-request  check, now or rollback
 Somebody who breaks into the recorder can write them too. So everything is checked here, and
 there is no way to give a command.
+
+It is not a systemd.path unit. Those miss a file that is renamed right after it was made, and a change
+that comes just when the script ends (tried with systemd 259).
 """
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(os.environ.get("JIRIS_ROOT", "/"))
@@ -65,23 +69,35 @@ def tunnel(wanted):
     run("systemctl", "restart", "jiris-tunnel.service")
 
 
-def main():
-    # systemd does not start this again for a change that happens while it runs.
-    before = None
-    while (text := read("system.json")) != before:
-        before = text
-        try:
-            wanted = json.loads(text or "{}")
-        except ValueError:
-            sys.exit("jiris-apply: system.json is not JSON")
-        if isinstance(wanted, dict):
-            timezone(wanted.get("timezone"))
-            tunnel(wanted.get("tunnel"))
+def settings(text):
+    try:
+        wanted = json.loads(text or "{}")
+    except ValueError:
+        return print("jiris-apply: system.json is not JSON", file=sys.stderr)
+    if isinstance(wanted, dict):
+        timezone(wanted.get("timezone"))
+        tunnel(wanted.get("tunnel"))
+
+
+def update():
+    if not os.path.lexists(DATA / "update-request"):
+        return
     request = read("update-request").strip()
-    if request:
-        (DATA / "update-request").unlink(missing_ok=True)
-        if request in ("check", "now", "rollback"):
-            run("systemd-run", "--collect", "--unit", f"jiris-update-{request}", "/usr/local/sbin/jiris-update", request)
+    (DATA / "update-request").unlink()
+    if request in ("check", "now", "rollback"):
+        run("systemd-run", "--collect", "--unit", f"jiris-update-{request}", "/usr/local/sbin/jiris-update", request)
+
+
+def main():
+    before = None
+    while True:
+        if (text := read("system.json")) != before:
+            before = text
+            settings(text)
+        update()
+        if sys.argv[1:] == ["--once"]:
+            return
+        time.sleep(1)
 
 
 if __name__ == "__main__":
