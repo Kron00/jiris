@@ -198,6 +198,18 @@ func (u *usage) tailnet(ctx context.Context) any {
 	return now
 }
 
+// RestartNeeded is the file that packages of Ubuntu make when they need a restart. It goes away with the restart.
+var RestartNeeded = "/run/reboot-required"
+
+func restartNeeded() *time.Time {
+	since, err := born(RestartNeeded)
+	if err != nil {
+		return nil
+	}
+	since = since.UTC()
+	return &since
+}
+
 type disk struct {
 	Path    string  `json:"path"`
 	TotalGB float64 `json:"total_gb"`
@@ -281,7 +293,7 @@ func (a *Server) getSystem(w http.ResponseWriter, r *http.Request, _ *access.Ses
 		up, _ = strconv.ParseFloat(strings.Fields(string(text) + " 0")[0], 64)
 	}
 	return reply(w, 200, map[string]any{"name": settings.Name, "version": a.Version, "uptime_seconds": int(up), "cpu_percent": a.usage.cpu(), "memory_percent": memory(),
-		"temperature": temperature(), "disks": disks, "days_of_recording": days, "tailscale": a.usage.tailnet(r.Context()), "problems": problems})
+		"temperature": temperature(), "restart_needed_since": restartNeeded(), "disks": disks, "days_of_recording": days, "tailscale": a.usage.tailnet(r.Context()), "problems": problems})
 }
 
 // --- updates

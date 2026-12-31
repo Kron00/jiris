@@ -307,8 +307,29 @@ func TestSystemAndUpdate(t *testing.T) {
 			TotalGB float64 `json:"total_gb"`
 		}
 		Problems []struct{ Code string }
+		Restart  *time.Time `json:"restart_needed_since"`
 	}
+	RestartNeeded = filepath.Join(t.TempDir(), "reboot-required")
 	b.want(200, owner, "GET", "/system", nil, &system)
+	if system.Restart != nil {
+		t.Error("nothing needs a restart", system.Restart)
+	}
+	os.WriteFile(RestartNeeded, nil, 0o600)
+	os.Chtimes(RestartNeeded, time.Time{}, time.Now().Add(24*time.Hour)) // the next update writes into it again
+	b.want(200, owner, "GET", "/system", nil, &system)
+	if system.Restart == nil || time.Since(*system.Restart).Abs() > time.Minute {
+		t.Error("no restart needed", system.Restart)
+	}
+	var settings model.Settings
+	b.want(200, owner, "GET", "/settings", nil, &settings)
+	if settings.Updates.Restart != "off" {
+		t.Error("the PC restarts without a yes of the owner")
+	}
+	b.want(422, owner, "PATCH", "/settings", object{"updates": object{"restart": "now"}}, nil)
+	b.want(200, owner, "PATCH", "/settings", object{"updates": object{"restart": "automatic"}}, &settings)
+	if u := settings.Updates; u != (model.UpdateSettings{Mode: "automatic", FromHour: 3, ToHour: 5, Restart: "automatic"}) {
+		t.Errorf("%+v", u)
+	}
 	if system.Version != "1.2.3" || len(system.Disks) == 0 || system.Disks[0].TotalGB < 1 || len(system.Problems) != 2 {
 		t.Fatalf("%+v", system)
 	}
