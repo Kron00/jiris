@@ -96,7 +96,7 @@ Each recorder checks GitHub Releases every hour (`jiris-update`), verifies the s
 
 ## License
 
-JIris's own code does not have a license yet: it is public to read, and no rights to use, change, or share it are given until the owner chooses one. Parts from other projects keep their own licenses, listed below.
+JIris's own code is under the MIT License ([`LICENSE`](LICENSE)) and comes without a warranty. You may use, change, and share it, including commercially, as long as you keep the copyright and license notice. Parts from other projects keep their own licenses, listed below.
 
 Third-party notices are in `LICENSES/`:
 
