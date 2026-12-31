@@ -50,9 +50,11 @@ class CopyTests(unittest.TestCase):
         for permission in ('Camera', 'Microphone', 'PhotoLibraryAdd', 'LocalNetwork'):
             self.assertIn(f'NS{permission}UsageDescription', PERMISSIONS)
         for label in 'person car truck bus bicycle motorcycle dog cat bird horse sheep cow bear package motion other'.split():
+            self.assertIn(f'box.{label}', CATALOG)
             self.assertIn(f'push.{label}.title', CATALOG)
-            value = CATALOG[f'push.{label}.body']['localizations']['en']['stringUnit']['value']
-            self.assertEqual(len(re.findall(r'%(?:1\$)?@', value)), 1)
+            self.assertEqual(CATALOG[f'push.{label}.body']['localizations']['en']['stringUnit']['value'], '%@')
+        accessibility = CATALOG['box.accessibility']['localizations']['en']['stringUnit']['value']
+        self.assertCountEqual(re.findall(r'%\d\$@', accessibility), ['%1$@', '%2$@'])
         for problem in ('camera_offline', 'disk', 'archive'):
             self.assertIn('push.' + problem + '.title', CATALOG)
             self.assertIn('push.' + problem + '.body', CATALOG)

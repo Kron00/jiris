@@ -50,7 +50,7 @@ struct EventsView: View {
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
                             : AnyLayout(HStackLayout(spacing: 14))
                         layout {
-                            Thumbnail(path: "events/\(event.id)/thumbnail")
+                            EventPhoto(event: event)
                                 .frame(width: type.isAccessibilitySize ? nil : wide ? 190 : 148)
                                 .clipShape(.rect(cornerRadius: Iris.radius))
                             VStack(alignment: .leading, spacing: 6) {
@@ -173,6 +173,63 @@ struct Thumbnail: View {
             }
     }
 }
+/// A detection belongs to one still. Never reuse the rectangle on frames of the recording.
+private struct EventPhoto: View {
+    @Environment(Store.self) private var store
+    @Environment(\.displayScale) private var scale
+    let event: Event
+    var recording: Span?
+    @State private var width: CGFloat = 0
+    @State private var picture: DetectionPicture?
+    @State private var failed = false
+    @State private var playing = false
+
+    var body: some View {
+        Group {
+            if let recording, playing || failed || event.label == "motion" || (picture != nil && picture?.label == nil) {
+                Clip(camera: event.cameraId, span: recording)
+            } else {
+                Color.black.overlay {
+                    if let picture {
+                        let still = Image(decorative: picture.image, scale: 1).resizable().scaledToFit()
+                        if let label = picture.label {
+                            still.accessibilityElement()
+                                .accessibilityLabel(L.highlighted(
+                                    label, camera: store.camera(event.cameraId)?.title ?? event.cameraId))
+                        } else {
+                            still
+                        }
+                    } else if failed {
+                        Image(systemName: "photo").foregroundStyle(.secondary).accessibilityHidden(true)
+                    } else {
+                        ProgressView().tint(.white).accessibilityHidden(true)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if recording != nil {
+                        Button(L.play, systemImage: "play.fill") { playing = true }
+                            .labelStyle(.iconOnly).buttonStyle(.glass).controlSize(.large).tint(.white)
+                            .padding(10)
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.up) } action: { width = $0 }
+                .task(id: width) {
+                    guard width > 0 else { return }
+                    let result = try? await Frames.event(
+                        store.api, id: event.id, label: event.label, points: width, scale: scale)
+                    guard !Task.isCancelled else { return }
+                    picture = result
+                    failed = result == nil
+                    #if JIRIS_METRICS && targetEnvironment(simulator)
+                        if result != nil { Diagnostics.mark("event picture") }
+                    #endif
+                }
+            }
+        }
+        .aspectRatio(16 / 9, contentMode: .fit)
+    }
+}
+
 struct EventView: View {
     @Environment(Store.self) var store
     @Environment(\.dismiss) var dismiss
@@ -189,11 +246,7 @@ struct EventView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if event.hasRecording != false {
-                        Clip(camera: event.cameraId, span: range).aspectRatio(16 / 9, contentMode: .fit)
-                    } else {
-                        Thumbnail(path: "events/\(event.id)/thumbnail")
-                    }
+                    EventPhoto(event: event, recording: event.hasRecording == false ? nil : range)
                     VStack(alignment: .leading, spacing: 16) {
                         Text(store.camera(event.cameraId)?.title ?? event.cameraId).font(.title.bold())
                         Text(event.startedAt, format: .dateTime.day().month().year().hour().minute().second())
