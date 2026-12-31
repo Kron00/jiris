@@ -11,6 +11,23 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
+| `box.accessibility` | Event and notification picture | VoiceOver description of a highlighted object in an event picture | 120 | One %1$@ object label and one %2$@ camera name |
+| `box.bear` | Event and notification picture | Name of the highlighted bear | 16 | — |
+| `box.bicycle` | Event and notification picture | Name of the highlighted bicycle | 16 | — |
+| `box.bird` | Event and notification picture | Name of the highlighted bird | 16 | — |
+| `box.bus` | Event and notification picture | Name of the highlighted bus | 16 | — |
+| `box.car` | Event and notification picture | Name of the highlighted car | 16 | — |
+| `box.cat` | Event and notification picture | Name of the highlighted cat | 16 | — |
+| `box.cow` | Event and notification picture | Name of the highlighted cow | 16 | — |
+| `box.dog` | Event and notification picture | Name of the highlighted dog | 16 | — |
+| `box.horse` | Event and notification picture | Name of the highlighted horse | 16 | — |
+| `box.motion` | Event and notification picture | Name of the highlighted motion | 16 | — |
+| `box.motorcycle` | Event and notification picture | Name of the highlighted motorcycle | 16 | — |
+| `box.other` | Event and notification picture | Name of the highlighted unrecognized object | 16 | — |
+| `box.package` | Event and notification picture | Name of the highlighted package | 16 | — |
+| `box.person` | Event and notification picture | Name of the highlighted person | 16 | — |
+| `box.sheep` | Event and notification picture | Name of the highlighted sheep | 16 | — |
+| `box.truck` | Event and notification picture | Name of the highlighted truck | 16 | — |
 | `NSCameraUsageDescription` | iOS permission dialog | Scan your invitation code | 90 | — |
 | `NSLocalNetworkUsageDescription` | iOS permission dialog | Connect to your recorder | 90 | — |
 | `NSMicrophoneUsageDescription` | iOS permission metadata required by the WebRTC binary | Playback only. The app never requests or uses the microphone | 90 | — |

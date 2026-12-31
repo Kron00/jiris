@@ -1,5 +1,9 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
+import UserNotifications
 
 @testable import JIris
 
@@ -163,4 +167,91 @@ import Testing
     }
     #expect(!PushInfo.known("push.horse.body", title: "push.other.title"))
     #expect(EventFilter(label: "horse").query.contains(URLQueryItem(name: "label", value: "horse")))
+}
+
+@Test func thumbnailGeometryIsValidatedBeforeClipping() throws {
+    let good = try #require(DetectionBox(" 0.4895, 0.0921,0.3062,0.9052 "))
+    #expect(good.bounds == CGRect(x: 0.4895, y: 0.0921, width: 0.3062, height: 0.9052))
+    #expect(DetectionBox("-0.3,0.75,2,0.8")?.bounds == CGRect(x: 0, y: 0.75, width: 1, height: 0.25))
+    #expect(DetectionBox(nil) == nil)
+    for header in [
+        "", ",0,1,1", "0,0,0.5", "0,,1,1", "0,0,1,1,", "0,0,1,1,2", "0,0,-1,1", "0,0,1,0",
+        "1.1,0,0.5,0.4", "0,1,1,1", "0,0,1,NaN", "-inf,0,1,1", "0,0,1e999,1", "0,a,1,1",
+    ] {
+        #expect(DetectionBox(header) == nil)
+    }
+}
+
+@Test func thumbnailCropKeepsTheEntireHighlight() throws {
+    for size in [CGSize(width: 1024, height: 576), CGSize(width: 360, height: 640), CGSize(width: 100, height: 100)] {
+        for x in [0, 0.11, 0.48, 0.85, 0.999] {
+            for y in [0, 0.55, 0.999] {
+                for extent in [0.001, 0.2, 0.99, 1] {
+                    let box = try #require(DetectionBox("\(x),\(y),\(extent),\(extent)"))
+                    let crop = box.preview(in: size)
+                    let tolerance = 0.000001
+                    #expect(crop.insetBy(dx: -tolerance, dy: -tolerance).contains(box.bounds))
+                    #expect(CGRect(x: 0, y: 0, width: 1, height: 1)
+                        .insetBy(dx: -tolerance, dy: -tolerance).contains(crop))
+                    #expect(crop.width * size.width >= min(size.width, 160) - tolerance)
+                    #expect(crop.height * size.height >= min(size.height, 160) - tolerance)
+                }
+            }
+        }
+    }
+    let box = try #require(DetectionBox("0.8,0.1,0.08,0.2"))
+    let size = CGSize(width: 960, height: 540)
+    let tag = CGRect(x: 768, y: 8, width: 140, height: 40)
+    let crop = box.preview(in: size, including: tag)
+    #expect(crop.applying(CGAffineTransform(scaleX: size.width, y: size.height)).contains(tag))
+}
+
+@Test func damagedPhotoStillDeliversTheAlertExactlyOnce() throws {
+    let original = UNMutableNotificationContent()
+    original.title = L.person
+    let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data([0xff, 0xd8, 0x00, 0xff]).write(to: file)
+    let url = try #require(URL(string: "https://jiris.example.com/api/v1/events/1/thumbnail"))
+    let response = try #require(HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: nil, headerFields: ["Jiris-Box": "0,0,1,1"]))
+    var calls = 0
+    let delivery = AlertDelivery(content: original) { result in
+        calls += 1
+        #expect(result.title == original.title)
+        #expect(result.attachments.isEmpty)
+    }
+    delivery.deliver(file: file, response: response, event: "1", word: "person")
+    delivery.finish()
+    #expect(calls == 1)
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+}
+
+@Test func onlyMatchingResponseHeadersMarkTheDecodedPhoto() throws {
+    let bitmap = try #require(CGContext(
+        data: nil, width: 640, height: 360, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    let bytes = NSMutableData()
+    let encoder = try #require(CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil))
+    let image = try #require(bitmap.makeImage())
+    CGImageDestinationAddImage(encoder, image, nil)
+    try #require(CGImageDestinationFinalize(encoder))
+    let source = try #require(CGImageSourceCreateWithData(bytes, nil))
+    let url = try #require(URL(string: "https://jiris.example.com/api/v1/events/1/thumbnail"))
+    func decode(_ word: String, _ header: String?) throws -> DetectionPicture {
+        let response = try #require(HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: nil, headerFields: header.map { ["jiris-box": $0] }))
+        return try #require(DetectionPicture.decode(
+            source, response: response, word: word, maxPixels: 320, displayWidth: 150))
+    }
+    let valid = "0.2,0.3,0.1,0.25"
+    let marked = try decode("person", valid)
+    #expect(marked.label == L.boxLabel("person"))
+    #expect(marked.preview != nil)
+    #expect(marked.image.width == 320)
+    #expect(try decode("unknown", valid).label == L.boxLabel("other"))
+    for plain in [try decode("motion", valid), try decode("person", nil), try decode("person", "broken")] {
+        #expect(plain.label == nil)
+        #expect(plain.preview == nil)
+        #expect(plain.image.width == 320)
+    }
 }

@@ -1,6 +1,210 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "box.accessibility": {
+      "comment": "Event and notification picture. VoiceOver description of a highlighted object in an event picture. Maximum 120 characters. One %1$@ object label and one %2$@ camera name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ highlighted, %2$@"
+          }
+        }
+      }
+    },
+    "box.bear": {
+      "comment": "Event and notification picture. Name of the highlighted bear. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bear"
+          }
+        }
+      }
+    },
+    "box.bicycle": {
+      "comment": "Event and notification picture. Name of the highlighted bicycle. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bicycle"
+          }
+        }
+      }
+    },
+    "box.bird": {
+      "comment": "Event and notification picture. Name of the highlighted bird. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bird"
+          }
+        }
+      }
+    },
+    "box.bus": {
+      "comment": "Event and notification picture. Name of the highlighted bus. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bus"
+          }
+        }
+      }
+    },
+    "box.car": {
+      "comment": "Event and notification picture. Name of the highlighted car. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Car"
+          }
+        }
+      }
+    },
+    "box.cat": {
+      "comment": "Event and notification picture. Name of the highlighted cat. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cat"
+          }
+        }
+      }
+    },
+    "box.cow": {
+      "comment": "Event and notification picture. Name of the highlighted cow. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cow"
+          }
+        }
+      }
+    },
+    "box.dog": {
+      "comment": "Event and notification picture. Name of the highlighted dog. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dog"
+          }
+        }
+      }
+    },
+    "box.horse": {
+      "comment": "Event and notification picture. Name of the highlighted horse. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horse"
+          }
+        }
+      }
+    },
+    "box.motion": {
+      "comment": "Event and notification picture. Name of the highlighted motion. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motion"
+          }
+        }
+      }
+    },
+    "box.motorcycle": {
+      "comment": "Event and notification picture. Name of the highlighted motorcycle. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motorcycle"
+          }
+        }
+      }
+    },
+    "box.other": {
+      "comment": "Event and notification picture. Name of the highlighted unrecognized object. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Object"
+          }
+        }
+      }
+    },
+    "box.package": {
+      "comment": "Event and notification picture. Name of the highlighted package. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package"
+          }
+        }
+      }
+    },
+    "box.person": {
+      "comment": "Event and notification picture. Name of the highlighted person. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Person"
+          }
+        }
+      }
+    },
+    "box.sheep": {
+      "comment": "Event and notification picture. Name of the highlighted sheep. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sheep"
+          }
+        }
+      }
+    },
+    "box.truck": {
+      "comment": "Event and notification picture. Name of the highlighted truck. Maximum 16 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Truck"
+          }
+        }
+      }
+    },
     "jiris.account": {
       "comment": "Sign-in and account, Live wall and camera. Account. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -3044,7 +3248,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bear"
+            "value": "Bear detected"
           }
         }
       }
@@ -3068,7 +3272,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bicycle"
+            "value": "Bicycle detected"
           }
         }
       }
@@ -3092,7 +3296,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bird"
+            "value": "Bird detected"
           }
         }
       }
@@ -3116,7 +3320,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bus"
+            "value": "Bus detected"
           }
         }
       }
@@ -3152,7 +3356,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Car"
+            "value": "Car detected"
           }
         }
       }
@@ -3176,7 +3380,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cat"
+            "value": "Cat detected"
           }
         }
       }
@@ -3212,7 +3416,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cow"
+            "value": "Cow detected"
           }
         }
       }
@@ -3236,7 +3440,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dog"
+            "value": "Dog detected"
           }
         }
       }
@@ -3260,7 +3464,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Horse"
+            "value": "Horse detected"
           }
         }
       }
@@ -3284,7 +3488,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Motion"
+            "value": "Motion detected"
           }
         }
       }
@@ -3308,7 +3512,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Motorcycle"
+            "value": "Motorcycle detected"
           }
         }
       }
@@ -3356,7 +3560,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Package"
+            "value": "Package detected"
           }
         }
       }
@@ -3380,7 +3584,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Person"
+            "value": "Person detected"
           }
         }
       }
@@ -3404,7 +3608,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sheep"
+            "value": "Sheep detected"
           }
         }
       }
@@ -3428,7 +3632,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Truck"
+            "value": "Truck detected"
           }
         }
       }

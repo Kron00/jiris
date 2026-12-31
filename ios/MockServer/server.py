@@ -32,7 +32,7 @@ cameras = [
          zones=[dict(name='Path', area=[[.2, .9], [.4, .7], [.6, .7], [.8, .9]])],
          motion=dict(enabled=True, sensitivity=55, masks=[]))
     for i, name in enumerate(names)]
-event_labels = ['bird', 'cat', 'car', 'motion', 'dog', 'bicycle', 'horse', 'sheep', 'cow', 'bear', 'fox']
+event_labels = ['person', 'cat', 'car', 'motion', 'dog', 'bird', 'bicycle', 'horse', 'sheep', 'cow', 'bear', 'fox']
 events = [dict(id=str(i), camera_id=str(i % 4), label=label,
                started_at=iso(-60 - i * 93), ended_at=iso(-52 - i * 93),
                has_recording=True, starred=i == 1, reviewed=i > 2, zones=['Path'])
@@ -80,14 +80,26 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def reply(self, body=None, status=200, mime='application/json'):
+    def reply(self, body=None, status=200, mime='application/json', box=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else b''
         self.send_response(status)
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
+        if box:
+            self.send_header('Jiris-Box', box)
         self.end_headers()
         self.wfile.write(data)
+
+    def thumbnail(self, event_id):
+        event = item('events', event_id)
+        folder = self.folder(event['camera_id'])
+        name, box = 'still.jpg', None
+        if event['label'] in pictures.SUBJECTS:
+            name = event['label'] + '.jpg'
+            x, y, w, h = pictures.SUBJECTS[event['label']]
+            box = f'{x / pictures.WIDTH},{y / pictures.HEIGHT},{w / pictures.WIDTH},{h / pictures.HEIGHT}'
+        return self.reply((folder / name).read_bytes(), mime='image/jpeg', box=box)
 
     def fail(self, code='not_found', status=404):
         self.reply(dict(code=code, message=code), status)
@@ -149,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
             if parts[3] == 'init.mp4' or parts[3] in [f'video{i}.m4s' for i in range(6)]:
                 return self.reply((self.folder(parts[1]) / parts[3]).read_bytes(), mime='video/mp4')
         if method == 'GET' and kind == 'events' and len(parts) == 3 and parts[2] == 'thumbnail' and query.get('access_token') == ['watch']:
-            return self.reply((self.folder(item('events', parts[1])['camera_id']) / 'still.jpg').read_bytes(), mime='image/jpeg')
+            return self.thumbnail(parts[1])
         role = self.headers.get('Authorization', '').removeprefix('Bearer ')
         if role not in ['admin', 'operator', 'viewer']:
             return self.fail('unauthorized', 401)
@@ -171,8 +183,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(dict(code=code, link=f'jiris://pair?host=localhost&code={code}', expires_at=iso(604800)), 201)
         if path.endswith('/whep'):
             return self.fail('use_hls', 406)
-        if path.endswith(('/snapshot', '/thumbnail')):
-            camera = parts[1] if kind == 'cameras' else item('events', parts[1])['camera_id']
+        if kind == 'events' and path.endswith('/thumbnail'):
+            return self.thumbnail(parts[1])
+        if kind == 'cameras' and path.endswith('/snapshot'):
+            camera = parts[1]
             return self.reply((self.folder(camera) / 'still.jpg').read_bytes(), mime='image/jpeg')
         if path == 'timeline':
             start, end = query['from'][0], query['to'][0]
