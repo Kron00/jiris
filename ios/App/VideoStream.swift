@@ -774,8 +774,8 @@ private final class StreamWorker: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "JIris.stream.worker", qos: .userInitiated)
     private let videoRenderer: AVSampleBufferVideoRenderer
-    private let synchronizer = AVSampleBufferRenderSynchronizer()
-    private let audioRenderer = AVSampleBufferAudioRenderer()
+    private var _synchronizer: AVSampleBufferRenderSynchronizer?
+    private var audioRenderer: AVSampleBufferAudioRenderer?
     private var audioAttached = false
     private let callbacks: Callbacks
 
@@ -813,7 +813,12 @@ private final class StreamWorker: @unchecked Sendable {
     init(videoRenderer: AVSampleBufferVideoRenderer, callbacks: Callbacks) {
         self.videoRenderer = videoRenderer
         self.callbacks = callbacks
-        synchronizer.addRenderer(videoRenderer)
+    }
+
+    private var synchronizer: AVSampleBufferRenderSynchronizer {
+        if let existing = _synchronizer { return existing }
+        let sync = AVSampleBufferRenderSynchronizer()
+        sync.addRenderer(videoRenderer)
         flushObserver = NotificationCenter.default.addObserver(
             forName: AVSampleBufferVideoRenderer.requiresFlushToResumeDecodingDidChangeNotification,
             object: videoRenderer,
@@ -821,11 +826,13 @@ private final class StreamWorker: @unchecked Sendable {
         ) { [weak self] _ in
             self?.handleFlushNotification()
         }
+        _synchronizer = sync
+        return sync
     }
 
     deinit {
         if let flushObserver { NotificationCenter.default.removeObserver(flushObserver) }
-        if let timeObserver { synchronizer.removeTimeObserver(timeObserver) }
+        if let timeObserver { _synchronizer?.removeTimeObserver(timeObserver) }
         active?.cancel()
         standby?.cancel()
         retryTimer?.cancel()
@@ -894,10 +901,10 @@ private final class StreamWorker: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self else { return }
             self.muted = nextMuted
-            self.audioRenderer.isMuted = nextMuted
+            self.audioRenderer?.isMuted = nextMuted
             if nextMuted {
                 if self.audioAttached {
-                    self.audioRenderer.flush()
+                    self.audioRenderer?.flush()
                 }
                 return
             }
@@ -955,7 +962,7 @@ private final class StreamWorker: @unchecked Sendable {
             self.generation = UUID()
             self.mode = nil
             self.cancelConnections(removeImage: false)
-            self.synchronizer.rate = 0
+            self._synchronizer?.rate = 0
             self.publishState(.idle, hasPicture: self.hasPicture, stalled: false, capacityLimited: false)
         }
     }
@@ -966,7 +973,7 @@ private final class StreamWorker: @unchecked Sendable {
             self.generation = UUID()
             self.mode = nil
             self.cancelConnections(removeImage: true)
-            self.synchronizer.rate = 0
+            self._synchronizer?.rate = 0
             self.resetTimeline()
             self.publishState(.idle, hasPicture: false, stalled: false, capacityLimited: false)
         }
@@ -978,7 +985,7 @@ private final class StreamWorker: @unchecked Sendable {
         healthTimer?.cancel()
         healthTimer = nil
         if let timeObserver {
-            synchronizer.removeTimeObserver(timeObserver)
+            _synchronizer?.removeTimeObserver(timeObserver)
             self.timeObserver = nil
         }
         active?.cancel()
@@ -990,7 +997,7 @@ private final class StreamWorker: @unchecked Sendable {
             videoRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
             hasPicture = false
         } else {
-            synchronizer.rate = 0
+            _synchronizer?.rate = 0
         }
     }
 
@@ -1007,15 +1014,20 @@ private final class StreamWorker: @unchecked Sendable {
 
     private func attachAudioIfNeeded() {
         guard !muted, !audioAttached else { return }
-        audioRenderer.isMuted = false
-        synchronizer.addRenderer(audioRenderer)
+        let renderer = audioRenderer ?? {
+            let created = AVSampleBufferAudioRenderer()
+            audioRenderer = created
+            return created
+        }()
+        renderer.isMuted = false
+        synchronizer.addRenderer(renderer)
         audioAttached = true
     }
 
     private func detachAudio() {
-        guard audioAttached else { return }
+        guard audioAttached, let audioRenderer else { return }
         audioRenderer.flush()
-        synchronizer.removeRenderer(audioRenderer, at: .invalid)
+        _synchronizer?.removeRenderer(audioRenderer, at: .invalid)
         audioAttached = false
     }
 
@@ -1187,8 +1199,9 @@ private final class StreamWorker: @unchecked Sendable {
     }
 
     private func currentPlaybackDate() -> Date? {
-        let cur = synchronizer.currentTime()
-        if cur.isNumeric, let mapped = wallDate(forDisplayUs: Int64((cur.seconds * 1_000_000.0).rounded())) {
+        if let cur = _synchronizer?.currentTime(), cur.isNumeric,
+            let mapped = wallDate(forDisplayUs: Int64((cur.seconds * 1_000_000.0).rounded()))
+        {
             return mapped
         }
         return lastWallUs.map { Date(timeIntervalSince1970: Double($0) / 1_000_000.0) }
@@ -1261,6 +1274,7 @@ private final class StreamWorker: @unchecked Sendable {
             guard let base = baseUs else { return }
             if case .recording = mode, !reachedFrom { return }
             attachAudioIfNeeded()
+            guard let audioRenderer else { return }
             let displayUs = record.timestampUs - base - gapSkippedUs
             guard displayUs >= -500_000 else { return }
             let pts = CMTime(value: max(0, displayUs), timescale: 1_000_000)
