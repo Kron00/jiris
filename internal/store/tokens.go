@@ -127,6 +127,21 @@ func (s *Store) DeleteTokens(ctx context.Context, id, userID string) error {
 	return nil
 }
 
+// SignOutOthers ends all phones of a user except one, and the codes that nobody used yet. Tokens of
+// agents stay: they are in the list of tokens, and each one is ended there.
+func (s *Store) SignOutOthers(ctx context.Context, userID, keep string) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "delete from tokens where user_id = ? and id <> ? and not agent", userID, keep); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "delete from codes where user_id = ?", userID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "delete from push where token_id not in (select id from tokens)")
+		return err
+	})
+}
+
 func (s *Store) AddCode(ctx context.Context, hash []byte, userID string, until time.Time) error {
 	_, err := s.db.ExecContext(ctx, "insert or replace into codes (hash, user_id, expires_at) values (?, ?, ?)", hash, userID, until.UnixMilli())
 	return err

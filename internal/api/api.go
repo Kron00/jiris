@@ -259,6 +259,8 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		p = &problem{status: 401, code: "wrong_login", message: "the name, password or code is wrong"}
 	case errors.Is(err, access.ErrTooMany):
 		p = &problem{status: 429, code: "too_many_tries", message: "too many wrong tries, wait a moment"}
+	case errors.Is(err, cameras.ErrBusy):
+		p = &problem{status: 429, code: "too_many_viewers", message: "too many live connections, close some"}
 	case errors.Is(err, cameras.ErrOffline):
 		p = &problem{status: 503, code: "camera_offline", message: "the camera sends no picture now"}
 	case errors.Is(err, cameras.ErrOffer):
@@ -441,16 +443,18 @@ func (a *Server) setPassword(w http.ResponseWriter, r *http.Request, s *access.S
 	if len([]rune(in.Password)) < 10 {
 		return &model.Invalid{Code: "password_short", Field: "password", Message: "use 10 characters or more"}
 	}
-	if s.User.PasswordHash != "" {
-		// The same limits as for a login, and a check that makes no new token.
-		if err := a.Access.Confirm(r.Context(), address(r), s.User, in.Current); err != nil {
-			return err
-		}
-	}
-	hash := access.HashPassword(in.Password)
-	err := edit(r.Context(), a.Store, s.Actor(), "setPassword", store.Users, s.User.ID, func(u *model.User) error { u.PasswordHash = hash; return nil })
+	hash, err := a.Access.SetPassword(r.Context(), address(r), s.User, in.Current, in.Password)
 	if err != nil {
 		return err
+	}
+	err = edit(r.Context(), a.Store, s.Actor(), "setPassword", store.Users, s.User.ID, func(u *model.User) error { u.PasswordHash = hash; return nil })
+	if err != nil {
+		return err
+	}
+	if s.User.PasswordHash != "" { // whoever had the old one, or a lost phone, is out
+		if err := a.Store.SignOutOthers(r.Context(), s.User.ID, s.TokenID); err != nil {
+			return err
+		}
 	}
 	return none(w)
 }

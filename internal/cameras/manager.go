@@ -36,6 +36,9 @@ type Manager struct {
 	mutex   sync.Mutex
 	running map[string]*camera
 	disk    error // why recordings cannot be written, or nil
+	trying  sync.Mutex
+	health  error // what the last try to write said
+	tried   time.Time
 	ctx     context.Context
 
 	hlsMutex sync.Mutex
@@ -425,11 +428,17 @@ func (m *Manager) Healthy() error {
 	if disk != nil {
 		return disk
 	}
-	file, err := os.CreateTemp(m.Folder, ".health-")
-	if err != nil {
-		return err
+	m.trying.Lock() // not the mutex above: recording needs that one, and a bad disk can take long
+	defer m.trying.Unlock()
+	if time.Since(m.tried) < time.Second { // strangers can ask this, so it must not work the disk
+		return m.health
 	}
-	return errors.Join(file.Close(), os.Remove(file.Name()))
+	file, err := os.CreateTemp(m.Folder, ".health-")
+	if err == nil {
+		err = errors.Join(file.Close(), os.Remove(file.Name()))
+	}
+	m.tried, m.health = time.Now(), err
+	return err
 }
 
 // repair finds files that are not in the index, such as those that a power cut left open.
@@ -560,6 +569,13 @@ func (m *Manager) delete(ctx context.Context, list []store.OldSegment) error {
 		return nil
 	}
 	return m.Store.ForgetSegments(ctx, list)
+}
+
+// Size is how many bytes the disk of the recordings has.
+func (m *Manager) Size() (int64, error) {
+	var fs syscall.Statfs_t
+	err := syscall.Statfs(m.Folder, &fs)
+	return int64(fs.Blocks) * int64(fs.Bsize), err
 }
 
 // Used says how full the disk of the recordings is, in percent.

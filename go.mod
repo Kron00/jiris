@@ -1,6 +1,6 @@
 module github.com/Kron00/jiris
 
-go 1.26.8
+go 1.26.12
 
 require (
 	github.com/bluenviron/gohlslib/v2 v2.4.10

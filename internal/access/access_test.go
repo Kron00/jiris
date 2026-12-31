@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -164,5 +166,29 @@ func TestATokenNeverHasMoreThanItsUser(t *testing.T) {
 	}
 	if _, err := a.Check(ctx, secret); !errors.Is(err, ErrWrong) {
 		t.Fatal("a deleted token still works", err)
+	}
+}
+
+// Tries that come at the same moment must not all get through before the first one is counted.
+func TestParallelGuessesCountToo(t *testing.T) {
+	a, db, _ := open(t)
+	addUser(t, db, model.User{Username: "sam", Role: "admin", PasswordHash: HashPassword("correct horse")})
+	var wait sync.WaitGroup
+	var checked atomic.Int32
+	for i := range 100 {
+		wait.Go(func() {
+			password := "wrong"
+			if i > 90 {
+				password = "correct horse"
+			}
+			_, _, err := a.Login(t.Context(), "tunnel 198.51.100.7", "sam", password, "phone")
+			if !errors.Is(err, ErrTooMany) {
+				checked.Add(1)
+			}
+		})
+	}
+	wait.Wait()
+	if n := checked.Load(); n > 10 { // 5, and 5 more if one of them was the right one
+		t.Fatal("passwords checked:", n)
 	}
 }

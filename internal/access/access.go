@@ -131,70 +131,87 @@ const (
 	knownTime    = 90 * 24 * time.Hour
 )
 
-// crowded says if a new address has to wait because many others try passwords right now.
-func (a *Access) crowded(address string) bool {
+// begin counts a try as wrong before anybody looks at the password, and says if it has to wait. Counting
+// afterwards would let tries that come at the same moment all through. Five tries are free, then the
+// wait doubles up to 15 minutes. A guess at a password by a new address also waits when many others
+// try passwords right now.
+func (a *Access) begin(keys []string, address string, guess bool) error {
 	a.mutex.Lock()
 	defer a.mutex.Unlock()
-	if at, ok := a.known[wide(address)]; ok && a.now().Sub(at) < knownTime {
-		return false
-	}
-	if a.now().Sub(a.strangeSince) > strangeTime {
-		a.strangeSince, a.strange = a.now(), 0
-	}
-	return a.strange >= strangeTries
-}
-
-// wait says if somebody has to wait. Five tries are free, then the wait doubles up to 15 minutes.
-func (a *Access) wait(keys []string) error {
-	a.mutex.Lock()
-	defer a.mutex.Unlock()
+	now := a.now()
 	for _, key := range keys {
-		if t := a.wrong[key]; t != nil && a.now().Before(t.until) {
+		if t := a.wrong[key]; t != nil && now.Before(t.until) {
 			return ErrTooMany
+		}
+	}
+	if guess && a.stranger(address) {
+		if now.Sub(a.strangeSince) > strangeTime {
+			a.strangeSince, a.strange = now, 0
+		}
+		if a.strange >= strangeTries {
+			return ErrTooMany
+		}
+		a.strange++
+	}
+	if len(a.wrong) > 10_000 {
+		for key, t := range a.wrong {
+			if now.Sub(t.until) > time.Hour {
+				delete(a.wrong, key)
+			}
+		}
+	}
+	for _, key := range keys {
+		t := a.wrong[key]
+		if t == nil || now.Sub(t.until) > time.Hour && !t.until.IsZero() {
+			t = &tries{}
+			a.wrong[key] = t
+		}
+		if t.count++; t.count >= 5 {
+			t.until = now.Add(min(time.Second<<min(t.count-3, 10), 15*time.Minute))
 		}
 	}
 	return nil
 }
 
-func (a *Access) failed(keys []string) {
-	a.mutex.Lock()
-	defer a.mutex.Unlock()
-	if len(a.wrong) > 10_000 {
-		for key, t := range a.wrong {
-			if a.now().Sub(t.until) > time.Hour {
-				delete(a.wrong, key)
-			}
-		}
-	}
-	a.strange++
-	for _, key := range keys {
-		t := a.wrong[key]
-		if t == nil || a.now().Sub(t.until) > time.Hour && !t.until.IsZero() {
-			t = &tries{}
-			a.wrong[key] = t
-		}
-		if t.count++; t.count >= 5 {
-			t.until = a.now().Add(min(time.Second<<min(t.count-3, 10), 15*time.Minute))
-		}
-	}
+// stranger says if nobody signed in from this address lately. The mutex is locked.
+func (a *Access) stranger(address string) bool {
+	at, ok := a.known[wide(address)]
+	return !ok || a.now().Sub(at) >= knownTime
 }
 
-func (a *Access) worked(keys []string) {
+// worked takes back what begin counted, and remembers the address.
+func (a *Access) worked(keys []string, address string, guess bool) {
 	a.mutex.Lock()
 	defer a.mutex.Unlock()
 	for _, key := range keys {
 		delete(a.wrong, key)
 	}
+	if guess && a.stranger(address) {
+		a.strange = max(a.strange-1, 0)
+	}
+	if len(a.known) > 1000 {
+		clear(a.known)
+	}
+	a.known[wide(address)] = a.now()
+}
+
+// slowly runs work that needs much memory, for two at a time.
+func (a *Access) slowly(ctx context.Context, work func()) error {
+	select {
+	case a.checks <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-a.checks }()
+	work()
+	return nil
 }
 
 // Login checks a name and a password and makes a token for the phone.
 func (a *Access) Login(ctx context.Context, address, username, password, device string) (string, *Session, error) {
 	keys := a.keys(address, username)
-	if err := a.wait(keys); err != nil {
+	if err := a.begin(keys, address, true); err != nil {
 		return "", nil, err
-	}
-	if a.crowded(address) {
-		return "", nil, ErrTooMany
 	}
 	users, err := store.List[model.User](ctx, a.store, store.Users)
 	if err != nil {
@@ -207,29 +224,15 @@ func (a *Access) Login(ctx context.Context, address, username, password, device 
 			user, hash = u, u.PasswordHash
 		}
 	}
-	select {
-	case a.checks <- struct{}{}:
-	case <-ctx.Done():
-		return "", nil, ctx.Err()
+	fits := false
+	if err := a.slowly(ctx, func() { fits = passwordFits(hash, password) }); err != nil {
+		return "", nil, err
 	}
-	fits := passwordFits(hash, password)
-	<-a.checks
 	if !fits || user.ID == "" {
-		a.failed(keys)
 		return "", nil, ErrWrong
 	}
-	a.worked(keys)
-	a.remember(address)
+	a.worked(keys, address, true)
 	return a.NewToken(ctx, user, device, user.Role, false)
-}
-
-func (a *Access) remember(address string) {
-	a.mutex.Lock()
-	defer a.mutex.Unlock()
-	if len(a.known) > 1000 {
-		clear(a.known)
-	}
-	a.known[wide(address)] = a.now()
 }
 
 // Hash is the form of a token or a code that the store keeps.
@@ -364,12 +367,11 @@ func (a *Access) NewCode(ctx context.Context, userID string, valid time.Duration
 func (a *Access) UseCode(ctx context.Context, address, code, device string) (string, *Session, error) {
 	// Codes have 80 random bits. Nobody can guess one, so the total of all others does not count.
 	keys := a.keys(address, "")
-	if err := a.wait(keys); err != nil {
+	if err := a.begin(keys, address, false); err != nil {
 		return "", nil, err
 	}
 	userID, err := a.store.TakeCode(ctx, hash(strings.ToUpper(strings.TrimSpace(code))), a.now())
 	if errors.Is(err, store.ErrNotFound) {
-		a.failed(keys)
 		return "", nil, ErrWrong
 	}
 	if err != nil {
@@ -379,8 +381,7 @@ func (a *Access) UseCode(ctx context.Context, address, code, device string) (str
 	if err := a.store.Get(ctx, store.Users, userID, &user); err != nil {
 		return "", nil, ErrWrong
 	}
-	a.worked(keys)
-	a.remember(address)
+	a.worked(keys, address, false)
 	return a.NewToken(ctx, user, device, user.Role, false)
 }
 
@@ -398,23 +399,25 @@ func (a *Access) First(ctx context.Context, code string) error {
 	return a.store.AddCode(ctx, hash(strings.ToUpper(strings.TrimSpace(code))), owner.ID, a.now().AddDate(1, 0, 0))
 }
 
-// Confirm checks the password of somebody who is signed in, with the same limits as a login.
-func (a *Access) Confirm(ctx context.Context, address string, user model.User, password string) error {
+// SetPassword makes the form of a new password that the store keeps. Somebody who has one already must
+// know it, with the same limits as a login.
+func (a *Access) SetPassword(ctx context.Context, address string, user model.User, current, password string) (made string, err error) {
 	keys := a.keys(address, user.Username)
-	if err := a.wait(keys); err != nil {
-		return err
+	if err := a.begin(keys, address, false); err != nil {
+		return "", err
 	}
-	select {
-	case a.checks <- struct{}{}:
-	case <-ctx.Done():
-		return ctx.Err()
+	fits := user.PasswordHash == ""
+	err = a.slowly(ctx, func() {
+		if fits = fits || passwordFits(user.PasswordHash, current); fits {
+			made = HashPassword(password)
+		}
+	})
+	if err != nil {
+		return "", err
 	}
-	fits := passwordFits(user.PasswordHash, password)
-	<-a.checks
 	if !fits {
-		a.failed(keys)
-		return ErrWrong
+		return "", ErrWrong
 	}
-	a.worked(keys)
-	return nil
+	a.worked(keys, address, false)
+	return made, nil
 }
