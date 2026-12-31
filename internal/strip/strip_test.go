@@ -74,3 +74,22 @@ func TestStrips(t *testing.T) {
 		t.Fatal(at)
 	}
 }
+
+// The camera is not a clock: with 1.97 s from one to the next, two pictures are sometimes in one step.
+func TestNoSmallPictureIsLostToRounding(t *testing.T) {
+	s := &Strips{Folder: t.TempDir()}
+	start := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
+	for i := range 100 {
+		data := jpeg(byte(i))
+		data[0], data[1] = 0xff, 0xd8
+		if err := s.Add("door", start.Add(time.Duration(i)*1970*time.Millisecond), data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if at, _ := s.all(t, start, start.Add(time.Hour), Every); len(at) != 100 {
+		t.Fatal(len(at))
+	}
+	if at, _ := s.all(t, start, start.Add(time.Hour), 60*time.Second); len(at) != 4 {
+		t.Fatal(at)
+	}
+}
