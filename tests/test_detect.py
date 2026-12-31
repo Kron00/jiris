@@ -321,6 +321,10 @@ class ServerTest(ServerCase):
         client.configure(order=["coral_usb"], model=None)
         while client.status["model"] != "mobiledet-320":
             client.status = client.read()
+        client.configure(order=["cpu"], model="")
+        client.until("cpu")
+        client.configure(order=None, model=None)  # no wish: the usual order
+        client.until("coral_usb")
 
     def test_coral_without_driver(self):
         self.start()

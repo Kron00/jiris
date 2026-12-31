@@ -38,12 +38,14 @@ What the client has to know:
   up to 10 seconds and then get an answer from the next detector.
 - After a change of size, pictures in the size of any other model still work. All other sizes are
   bad input.
-- Stretch a picture to the size. Do not add bars: the models learned with stretched pictures.
+- Stretch a picture to the size, without bars: the models learned with stretched pictures. With bars,
+  `dfine-n-640` found fewer small persons (AP50 0.50 instead of 0.56).
 - Bad input closes the connection. More than 8 open pictures are not an error: the server reads on
   when it has answered some.
 - Boxes with a score below 0.1 are not sent. Two boxes on the same thing are reduced to one.
 - The first status waits up to 10 seconds for a detector after a start.
 - Settings are not stored. Send them after each connect.
+- An empty or missing `order` or `model` means no wish: the usual order, and the model that fits.
 - A kind that is not in `order` is not used. The CPU is always the last way out, even if it is missing
   there. A `model` that the kind cannot run is ignored for that kind.
 

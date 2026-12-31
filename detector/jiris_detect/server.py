@@ -382,6 +382,7 @@ class Server:
         if not self.active:  # right after the start. The first status should be a useful one.
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.ready.wait(), NO_DETECTOR_AFTER)
+        self.tell()  # the others now, so that this one does not get the same twice
         self.clients.add(client)
         client.send(self.status())
         sender = asyncio.ensure_future(self._send(client))
@@ -433,7 +434,7 @@ class Server:
     def _configure(self, settings):
         if not isinstance(settings, dict):
             raise BadInput("configure is not an object")
-        order, model = settings.get("order", self.order), settings.get("model")
+        order, model = settings.get("order") or ORDER, settings.get("model") or None
         if not (isinstance(order, list) and all(isinstance(k, str) for k in order)):
             raise BadInput("order is not a list of kinds")
         if not (model is None or isinstance(model, str)):
