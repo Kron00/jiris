@@ -69,7 +69,7 @@ def can_isolate() -> bool:
 
 @unittest.skipUnless(can_isolate(), "needs Linux with nftables and user namespaces")
 class FirewallTests(unittest.TestCase):
-    def test_strangers_reach_only_ssh(self):
+    def test_strangers_reach_nothing(self):
         # The first two addresses of each private network in the rules, so none is forgotten.
         sets = re.findall(r"set private[46] \{.*?elements = \{(.*?)\}", RULES.read_text())
         nets = [ipaddress.ip_network(net.strip()) for part in sets for net in part.split(",")]
@@ -86,8 +86,7 @@ class FirewallTests(unittest.TestCase):
                              capture_output=True, text=True, timeout=60)
         opened = [line.split(" ", 1) for line in run.stdout.splitlines()]
         self.assertEqual([t for who, t in opened if who == "home"], targets(home), run.stderr)
-        self.assertEqual([t for who, t in opened if who == "internet"],
-                         [t for t in targets(INTERNET) if t.endswith("/22")], run.stderr)
+        self.assertEqual([t for who, t in opened if who == "internet"], [], run.stderr)
 
 
 if __name__ == "__main__":
