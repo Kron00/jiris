@@ -28,7 +28,7 @@ JIris is an operating system for a network camera recorder (NVR), built on Ubunt
   </tr>
   <tr>
     <td><strong>Live video and playback</strong><br>
-      Live viewing over WebRTC and HLS, timeline playback, snapshots, clip exports, and timelapses.</td>
+      Live video and recordings start at once over one plain HTTPS request, with scrubbing previews, snapshots, clip exports, timelapses, and WebRTC or HLS for other players.</td>
   </tr>
   <tr>
     <td><strong>Motion and object detection<br>(<code>jiris-detect</code>)</strong><br>
@@ -142,10 +142,10 @@ stick/flash.sh sdb
 
 The iOS app is not in the App Store. The owner shares it through TestFlight or builds it from [`ios/`](ios/) on a Mac with Xcode.
 
-- **First setup:** Open the one-time pairing link printed by [`stick/build.sh`](stick/build.sh) (valid for 1 year) on the owner's iPhone. The first phone to open it becomes the owner.
+- **First setup:** Open the one-time pairing link (valid for 1 year) on the owner's iPhone. [`stick/build.sh`](stick/build.sh) saves it in a file and prints where that file is. The first phone to open it becomes the owner.
 - **Family access:** Family members do not need Tailscale, a VPN, or a server address. The owner sends them an invitation from the app.
 - **At home:** The app connects directly to the recorder over HTTPS with a pinned certificate.
-- **Away from home:** Nothing is reachable from the internet until you turn on remote access (in the app, or with `JIRIS_ADDRESS` and `JIRIS_TUNNEL_TOKEN_FILE` on the stick). When enabled, `cloudflared` creates an outbound Cloudflare Tunnel to a Unix socket on the recorder with no router ports opened. Only the public API is exposed (never `/mcp`), and live video uses direct WebRTC between the phone and recorder when networks allow.
+- **Away from home:** Nothing is reachable from the internet until you turn on remote access (in the app, or with `JIRIS_ADDRESS` and `JIRIS_TUNNEL_TOKEN_FILE` on the stick). When enabled, `cloudflared` creates an outbound Cloudflare Tunnel to a Unix socket on the recorder with no router ports opened. Only the API is exposed (never `/mcp`), agent access tokens are refused there, and live video goes through the same tunnel.
 
 ## Updates
 
