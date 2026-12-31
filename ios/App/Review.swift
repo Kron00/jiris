@@ -373,7 +373,11 @@ import UIKit
             previousCamera = camera
             return true
         } else if previousCamera != camera {
-            cover?.clear()
+            if live, let cached = Frames.preloaded(api?.token, id: camera)?.cgImage {
+                cover?.show(cached)
+            } else {
+                cover?.clear()
+            }
         }
         previousCamera = camera
         return false
@@ -500,7 +504,11 @@ private struct Still: UIViewRepresentable {
         if let id {
             view.id = id
             deck.miniatures.add(view)
-            if let result = deck.nearest(id, deck.position) { view.show(result.image) }
+            if let result = deck.nearest(id, deck.position) {
+                view.show(result.image)
+            } else if deck.live, let cached = Frames.preloaded(deck.api?.token, id: id)?.cgImage {
+                view.show(cached)
+            }
         } else {
             deck.cover = view
             if !deck.playing || deck.moving { deck.updatePreview() }
@@ -517,7 +525,7 @@ private struct Readout: UIViewRepresentable {
         deck.clock = label
         label.adjustsFontForContentSizeCategory = true
         label.font = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(
-            for: .monospacedDigitSystemFont(ofSize: 36, weight: .semibold), maximumPointSize: 46)
+            for: .monospacedDigitSystemFont(ofSize: 28, weight: .semibold), maximumPointSize: 38)
         label.textAlignment = .center
         label.textColor = .white
         label.adjustsFontSizeToFitWidth = true
@@ -539,6 +547,8 @@ struct Review: View {
     @State private var exporting = false
     @State private var hidden = false
     @State private var wide = false
+    @State private var panY: CGFloat = 0
+    @GestureState private var dragY: CGFloat = 0
     private var landscape: Bool { vertical == .compact || wide }
     private var ids: [String] { store.cameras.map(\.id) }
     private var active: Bool { phase == .active && store.tab == 2 && !exporting && !calendar }
@@ -570,7 +580,7 @@ struct Review: View {
                     if ids.isEmpty {
                         EmptyScene(title: L.noCameras, symbol: "video.slash")
                     } else if landscape {
-                        VStack(spacing: 6) {
+                        VStack(spacing: 0) {
                             HStack {
                                 cameras
                                 Spacer()
@@ -579,32 +589,40 @@ struct Review: View {
                                 sound
                                 actions
                             }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, Iris.inset)
+                            .background(alignment: .top) {
+                                LinearGradient(colors: [.black.opacity(0.5), .clear],
+                                    startPoint: .top, endPoint: .bottom)
+                                    .ignoresSafeArea().allowsHitTesting(false)
+                            }
                             Spacer(minLength: 0)
-                            rail.frame(height: 96)
-                            transport
+                            VStack(spacing: 0) {
+                                rail.frame(height: 96)
+                                transport
+                            }
+                            .padding(.top, 6)
+                            .background(.black, ignoresSafeAreaEdges: [.horizontal, .bottom])
                         }
-                        .background(
-                            LinearGradient(
-                                colors: [.black.opacity(0.8), .clear, .black.opacity(0.9), .black],
-                                startPoint: .top, endPoint: .bottom
-                            ).ignoresSafeArea().allowsHitTesting(false)
-                        )
                         .opacity(hidden && deck.selection == nil ? 0 : 1)
                         .allowsHitTesting(!hidden || deck.selection != nil)
                         .accessibilityHidden(hidden)
                     } else {
                         VStack(spacing: 0) {
                             Color.clear.frame(height: pictureHeight).allowsHitTesting(false)
-                            if ids.count > 1 {
-                                cameraRow.frame(height: compact ? 51 : min(94, height * 0.13))
-                                    .padding(.top, compact ? 6 : 10)
+                            HStack(spacing: 4) {
+                                sound.frame(width: 44, height: 44)
+                                cameraRow.frame(height: compact ? 42 : 62)
+                                actions.frame(width: 44, height: 44)
                             }
+                            .buttonStyle(.plain).font(.title3)
+                            .padding(.horizontal, 8).padding(.top, compact ? 6 : 12)
                             Spacer(minLength: 4)
-                            day
-                            Readout(deck: deck).frame(height: compact ? 38 : 50)
-                            Spacer(minLength: 6)
-                            rail.frame(height: compact ? 96 : min(176, max(126, height * 0.24)))
-                            Spacer(minLength: 6)
+                            day.frame(height: 44)
+                            Spacer(minLength: 4)
+                            rail.frame(height: compact ? 144 : 182)
+                            Spacer(minLength: 2)
                             transport.padding(.bottom, compact ? 4 : 14)
                         }
                     }
@@ -618,14 +636,7 @@ struct Review: View {
                 wide = $0
             }
             .background(landscape ? Color.black : Iris.canvas)
-            .irisTitle(L.review)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    sound
-                    actions
-                }
-            }
-            .toolbar(landscape ? .hidden : .visible, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             .toolbar(landscape && (vertical == .compact || hidden) ? .hidden : .visible, for: .tabBar)
             .statusBarHidden(landscape && hidden)
             .onChange(of: Session(api: store.api, active: active, ids: ids), initial: true) { _, value in
@@ -648,7 +659,9 @@ struct Review: View {
                     hidden = true
                 }
             }
+            .onChange(of: deck.camera) { panY = 0 }
             .onChange(of: landscape) {
+                panY = 0
                 if active && !deck.playing { deck.seek(deck.position, play: false) }
                 hidden = false
                 deck.lastAction = .now
@@ -670,18 +683,44 @@ struct Review: View {
         }
     }
 
+    private var sensorAspect: CGFloat {
+        if let status = store.camera(deck.camera)?.status, let width = status.width,
+            let height = status.height, width > 0, height > 0 {
+            return CGFloat(width) / CGFloat(height)
+        }
+        return 16.0 / 9
+    }
+
     private var picture: some View {
         Color.black.overlay {
-            VideoSurface(stream: deck.video)
-            Still(deck: deck)
+            GeometryReader { proxy in
+                let size = proxy.size
+                let aspect = sensorAspect
+                let width = landscape ? max(size.width, size.height * aspect) : size.width
+                let height = landscape ? max(size.height, size.width / aspect) : size.height
+                let limit = max(0, (height - size.height) / 2)
+                ZStack {
+                    VideoSurface(stream: deck.video)
+                    Still(deck: deck)
+                }
+                .frame(width: width, height: height)
+                .position(x: size.width / 2, y: size.height / 2 + min(limit, max(-limit, panY + dragY)))
+                .contentShape(.rect)
+                .gesture(
+                    DragGesture().updating($dragY) { value, state, _ in state = value.translation.height }
+                        .onEnded { value in
+                            panY = min(limit, max(-limit, panY + value.translation.height))
+                        }, isEnabled: landscape)
+            }
         }.overlay {
             if deck.gap
                 || !deck.moving
                     && (deck.stale || deck.video.stalled || deck.video.state == .offline || deck.video.state == .ended)
             {
                 Label(deck.live ? L.notLive : L.noRecording, systemImage: "video.slash")
-                    .font(.callout.weight(.semibold)).padding(12).background(.black.opacity(0.8), in: .capsule)
-                    .padding(.horizontal)
+                    .font(.callout.weight(.semibold)).foregroundStyle(deck.live ? Iris.videoWarning : .white)
+                    .shadow(color: .black, radius: 2).padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }.clipped().contentShape(.rect)
     }
@@ -697,21 +736,24 @@ struct Review: View {
                             let selected = camera.id == deck.camera
                             VStack(spacing: 4) {
                                 Color.black.overlay { Still(deck: deck, id: camera.id) }
-                                    .frame(maxWidth: max(48, (proxy.size.height - 18) * 16 / 9))
+                                    .frame(height: 40)
                                     .clipShape(.rect(cornerRadius: Iris.radius))
                                     .overlay {
                                         RoundedRectangle(cornerRadius: Iris.radius)
                                             .strokeBorder(.white.opacity(selected ? 1 : 0.14), lineWidth: selected ? 2 : 1)
                                     }
-                                Text(camera.title).font(.caption.weight(selected ? .bold : .regular))
-                                    .lineLimit(1).foregroundStyle(.white)
+                                if proxy.size.height >= 60 {
+                                    Text(camera.title).font(.caption.weight(selected ? .bold : .regular))
+                                        .lineLimit(1).foregroundStyle(.white)
+                                }
                             }
-                            .frame(width: max(92, (proxy.size.width - 2 * Iris.inset - 16) / 3))
+                            .frame(width: min(78, max(66, (proxy.size.width - 16) / 3)))
                         }.buttonStyle(.plain)
+                            .accessibilityLabel(camera.title)
                             .accessibilityIdentifier("review.camera." + camera.id)
                             .accessibilityAddTraits(camera.id == deck.camera ? .isSelected : [])
                     }
-                }.padding(.horizontal, Iris.inset)
+                }.frame(minWidth: proxy.size.width)
             }.scrollIndicators(.hidden)
         }
     }
@@ -720,7 +762,7 @@ struct Review: View {
         Menu(L.cameras, systemImage: "video") {
             ForEach(store.cameras) { camera in Button(camera.title) { deck.choose(camera.id) } }
             Button(L.days) { calendar = true }
-        }.labelStyle(.iconOnly).buttonStyle(.glass)
+        }.labelStyle(.iconOnly).buttonStyle(.plain)
     }
 
     private var sound: some View {
@@ -730,24 +772,35 @@ struct Review: View {
         }.labelStyle(.iconOnly).disabled(ids.isEmpty)
     }
 
+    private static let shortDate: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.doesRelativeDateFormatting = true
+        return f
+    }()
+
     private var day: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             dayButton(-1)
+            Spacer(minLength: 0)
             Button { calendar = true } label: {
                 HStack(spacing: 6) {
-                    Text(deck.date, format: .dateTime.weekday(.abbreviated).month().day())
-                    Image(systemName: "chevron.down").font(.caption2.bold())
-                }.font(.body.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                    Image(systemName: "calendar")
+                    Text(Self.shortDate.string(from: deck.date))
+                        .font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                }.frame(height: 44)
             }.accessibilityIdentifier("review.calendar")
+            Readout(deck: deck).frame(maxWidth: 174, maxHeight: 42)
+            Spacer(minLength: 0)
             dayButton(1).disabled(Calendar.current.isDateInToday(deck.date))
-        }.buttonStyle(.plain).foregroundStyle(.secondary)
+        }.buttonStyle(.plain).foregroundStyle(.white)
     }
 
     private func dayButton(_ distance: Int) -> some View {
         let date = Calendar.current.date(byAdding: .day, value: distance, to: deck.date) ?? deck.date
         return Button { deck.jumpDay(distance) } label: {
             Image(systemName: distance < 0 ? "chevron.left" : "chevron.right")
-                .font(.subheadline.bold()).frame(width: 48, height: 40).contentShape(.rect)
+                .font(.subheadline.bold()).frame(width: 44, height: 44).contentShape(.rect)
         }
         .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
         .accessibilityIdentifier(distance < 0 ? "review.yesterday" : "review.tomorrow")
@@ -823,6 +876,11 @@ struct Review: View {
         deck.seek(deck.position, play: deck.playing)
     }
 
+    private var liveIndicator: Color {
+        guard deck.live else { return .secondary }
+        return deck.stale || deck.video.stalled || deck.video.state != .playing ? Iris.videoWarning : Iris.live
+    }
+
     @ViewBuilder private var transport: some View {
         if let range = deck.selection {
             HStack(spacing: 12) {
@@ -861,7 +919,7 @@ struct Review: View {
                 Spacer(minLength: 0)
                 Button { deck.seek(.now) } label: {
                     HStack(spacing: 4) {
-                        Circle().fill(deck.live && !deck.stale && !deck.video.stalled && deck.video.state == .playing ? Iris.orange : Color.secondary).frame(width: 7, height: 7)
+                        Circle().fill(liveIndicator).frame(width: 7, height: 7)
                         Text(L.live).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
                     }
                 }.accessibilityLabel(L.goNow).accessibilityIdentifier("review.now")
@@ -949,7 +1007,7 @@ private struct TransportButton: ButtonStyle {
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .frame(width: 56, height: 56)
             .foregroundStyle(Color.white)
-            .background(primary ? Color.white.opacity(0.17) : .clear, in: .circle)
+            .background(primary ? Color(white: 0.19) : .clear, in: .circle)
             .contentShape(.circle)
             .opacity(!enabled ? 0.33 : configuration.isPressed ? 0.65 : 1)
     }

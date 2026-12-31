@@ -75,6 +75,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     private let line = LayerPool()
     private let labels = NSCache<NSString, UIImage>()
     private let time = DateFormatter()
+    private let hour = DateFormatter()
     private var icons = [String: UIImage]()
     private var hits: [(Double, Timeline.Mark)] = []
     private var handles: [UIView] = []
@@ -105,13 +106,14 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     init(_ deck: ReviewDeck) {
         self.deck = deck
         super.init(frame: .zero)
-        time.dateFormat = "HH:mm"
+        time.timeStyle = .short
+        hour.setLocalizedDateFormatFromTemplate("j")
         labels.countLimit = 120
         clipsToBounds = true
         scroll.showsHorizontalScrollIndicator = false
         scroll.accessibilityElementsHidden = true
         scroll.contentInsetAdjustmentBehavior = .never
-        scroll.decelerationRate = .normal
+        scroll.decelerationRate = .fast
         scroll.panGestureRecognizer.maximumNumberOfTouches = 1
         scroll.bounces = false
         scroll.delegate = self
@@ -214,6 +216,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         #if JIRIS_METRICS && targetEnvironment(simulator)
+            trace.report("drag")
             Diagnostics.mark("finger lifted")
         #endif
         if !decelerate && !pinchActive { finish() }
@@ -229,6 +232,10 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         #endif
         deck.settle()
     }
+    private var filmHeight: Double { bounds.height < 120 ? 0 : (bounds.height < 160 ? 32 : 44) }
+    private var barY: Double { filmHeight + (bounds.height < 120 ? 22 : 29) }
+    private var eventSide: Double { bounds.height < 120 ? 48 : (bounds.height < 160 ? 52 : 72) }
+
     @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
         switch gesture.state {
         case .began:
@@ -237,7 +244,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             scaleAtStart = deck.window
             // Use the nearest tile center as the local origin. Scaling a fractional
             // stride from the Unix epoch would reshuffle all thumbnails on every frame.
-            let interval = max(58, (bounds.height - (bounds.height >= 120 ? 99 : 83)) * 16 / 9) * scale.seconds
+            let interval = max(58, filmHeight * 16 / 9) * scale.seconds
             let time = deck.position.timeIntervalSince1970
             filmAnchor += ((time - filmAnchor) / interval).rounded() * interval
             deck.begin()
@@ -254,8 +261,8 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     }
     @objc private func tap(_ gesture: UITapGestureRecognizer) {
         let p = gesture.location(in: self)
-        if p.y > bounds.height - 53, let hit = hits.min(by: { abs($0.0 - p.x) < abs($1.0 - p.x) }),
-            abs(hit.0 - p.x) < 34
+        if p.y >= barY - 4, let hit = hits.min(by: { abs($0.0 - p.x) < abs($1.0 - p.x) }),
+            abs(hit.0 - p.x) <= eventSide / 2 + 5
         {
             deck.jumpEvent(hit.1)
         } else {
@@ -295,8 +302,8 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         let date = deck.position
         let end = min(bounds.width, size.x(.now, at: date))
         let height = bounds.height
-        let bar = height - (height >= 120 ? 56 : 40)
-        let tileHeight = max(0, bar - 43)
+        let bar = barY
+        let tileHeight = filmHeight
         let tileWidth = max(58, tileHeight * 16 / 9)
         let zero = date.timeIntervalSince1970
         let center = bounds.midX
@@ -318,9 +325,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
                 let stamp = Date(timeIntervalSince1970: t + interval / 2)
                 let target = min(.now, stamp)
                 let near = deck.nearest(deck.camera, target)
-                let picture = near.flatMap {
-                    abs($0.time.timeIntervalSince(target)) < max(interval, 4) ? $0.image : nil
-                }
+                let picture = deck.days.recording(at: target) == false ? nil : near?.image
                 film.put(x, 0, tileWidth - 2, tileHeight, railColor, picture, radius: 5)
                 t += interval
             }
@@ -338,15 +343,14 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             let x = center + (t - zero) / seconds
             if x > end { break }
             let major = index.isMultiple(of: count)
-            let length = major ? 11.0 : 5.0
-            ticks.put(x.rounded(), bar - 6 - length, 1, length, major ? .lightGray : minor)
-            if major && x >= 20 && x < bounds.width - 20 && abs(x - center) > 21 {
-                let text = time.string(from: Date(timeIntervalSince1970: t))
+            if major && x >= 29 && x < bounds.width - 29 && abs(x - center) > 32 {
+                let stamp = Date(timeIntervalSince1970: t)
+                let text = (Calendar.current.component(.minute, from: stamp) == 0 ? hour : time).string(from: stamp)
                 let label = label(text)
-                ticks.put(x - label.size.width / 2, bar - 37, label.size.width, 16, .clear, label.cgImage)
+                ticks.put(x - label.size.width / 2, bar - 21, label.size.width, 16, .clear, label.cgImage)
             }
         }
-        ticks.put(0, bar, end, 6, railColor, radius: 3)
+        ticks.put(0, bar, end, 3, railColor, radius: 1)
         func ranges(_ spans: [Span], color: UIColor, y: Double, height: Double) {
             var right = -1.0
             for span in spans where span.to > start && span.from <= last {
@@ -357,8 +361,14 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
                 right = max(x + 1, finish)
             }
         }
-        ranges(deck.days.recorded, color: steel, y: bar, height: 6)
+        ranges(deck.days.recorded, color: steel, y: bar, height: 3)
         ranges(deck.days.motion, color: activityColor, y: bar, height: 2)
+        for index in first...first + Int(deck.window / minorStep) + 2 {
+            let x = center + (Double(index) * minorStep - zone - zero) / seconds
+            if x > end { break }
+            let major = index.isMultiple(of: count)
+            ticks.put(x.rounded(), bar - (major ? 4 : 1), 1, major ? 10 : 5, major ? .white : minor)
+        }
         ticks.end()
 
         hits.removeAll(keepingCapacity: true)
@@ -373,21 +383,27 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             while index < all.count {
                 let mark = all[index]
                 visibleMarks.append(mark)
-                index = max(index + 1, all.lowerBound(mark.from.addingTimeInterval(72 * seconds)))
+                index = max(index + 1, all.lowerBound(mark.from.addingTimeInterval((eventSide + 11) * seconds)))
             }
         }
         let marks = visibleMarks
-        var i = marks.lowerBound(start.addingTimeInterval(-35 * seconds))
+        var i = marks.lowerBound(start.addingTimeInterval(-eventSide * seconds))
         while i < marks.count, marks[i].from <= last {
             let mark = marks[i]
             let x = size.x(mark.from, at: date)
             let icon = icon(mark.label)
-            let w = height >= 120 ? 62.0 : 44.0
-            let h = height >= 120 ? 38.0 : 26.0
+            let side = eventSide
+            let y = bar + 10
             let photo = deck.previews.event(mark.id) ?? deck.nearest(deck.camera, mark.from)?.image
-            badges.put(x - 2, bar - 1, 4, 12, .white, radius: 2)
-            badges.put(x - w / 2, bar + 10, w, h, railColor, photo, radius: 6)
-            badges.put(x - w / 2 - 2, bar + h - 9, 24, 24, .black, icon.cgImage, radius: 12)
+            let active = abs(x - center) <= side / 2
+            badges.put(x - 1, bar, 2, 11, .white, radius: 1)
+            if active {
+                badges.put(x - side / 2 - 2, y - 2, side + 4, side + 4, .white, radius: Iris.radius + 2)
+                let caption = label(L.label(mark.label) + "  " + time.string(from: mark.from), width: 174)
+                badges.put(center - 87, y + side + 4, 174, 16, .clear, caption.cgImage)
+            }
+            badges.put(x - side / 2, y, side, side, railColor, photo, radius: Iris.radius)
+            badges.put(x - side / 2, y + side - 21, 21, 21, .black, icon.cgImage, radius: 10.5)
             hits.append((x, mark))
             i += 1
         }
@@ -414,14 +430,14 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         line.end()
     }
 
-    private func label(_ text: String) -> UIImage {
+    private func label(_ text: String, width: CGFloat = 68) -> UIImage {
         if let cached = labels.object(forKey: text as NSString) { return cached }
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 42, height: 16)).image { _ in
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: 16)).image { _ in
             let font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
             let style = NSMutableParagraphStyle()
             style.alignment = .center
             text.draw(
-                in: CGRect(x: 0, y: 0, width: 42, height: 16),
+                in: CGRect(x: 0, y: 0, width: width, height: 16),
                 withAttributes: [.font: font, .foregroundColor: UIColor(white: 0.76, alpha: 1), .paragraphStyle: style])
         }
         labels.setObject(image, forKey: text as NSString)
@@ -537,7 +553,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             guard id.isIdentifier, event(id) == nil, eventTasks[id] == nil,
                 retry[id, default: .distantPast] <= .now else { continue }
             eventTasks[id] = Task { [weak self] in
-                let image = try? await Frames.thumbnail(api, path: "events/\(id)/thumbnail", width: 180)
+                let image = await Self.eventCrop(api, id: id, label: mark.label)
                 guard let self, !Task.isCancelled else { return }
                 self.eventTasks[id] = nil
                 if let image {
@@ -549,6 +565,14 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
                 }
             }
         }
+    }
+
+    @concurrent private static func eventCrop(_ api: API, id: String, label: String) async -> UIImage? {
+        guard let picture = try? await Frames.event(api, id: id, label: label, points: 72, scale: 8) else { return nil }
+        let image = picture.image
+        guard let region = picture.preview else { return UIImage(cgImage: image) }
+        let pixels = region.applying(CGAffineTransform(scaleX: CGFloat(image.width), y: CGFloat(image.height)))
+        return UIImage(cgImage: image.cropping(to: pixels.integral) ?? image)
     }
 
     func nearest(_ camera: String, _ time: Date) -> (image: CGImage, time: Date)? {
@@ -673,8 +697,12 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             lastImage = shown
             lastTime = time
         }
+        func report(_ phase: String) {
+            Diagnostics.mark("\(phase) frames \(frames) late \(late) over33 \(over33) worstUs \(Int(worst * 1000)) lag \(lag) empty \(empty) held \(held) distant \(distant)")
+        }
+
         mutating func finish() {
-            Diagnostics.mark("scrub frames \(frames) late \(late) over33 \(over33) worstUs \(Int(worst * 1000)) lag \(lag) empty \(empty) held \(held) distant \(distant)")
+            report("scrub")
             self = DragTrace()
         }
     }
