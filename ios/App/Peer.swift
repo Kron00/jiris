@@ -21,11 +21,14 @@ final class FrameCounter: NSObject, RTCVideoRenderer, Sendable {
     private(set) var receivesAudio = false
     private var speaker: RTCAudioTrack?
     private var track: RTCVideoTrack?
-    let view = RTCMTLVideoView()
+    private(set) lazy var view: RTCMTLVideoView = {
+        let renderer = RTCMTLVideoView()
+        renderer.videoContentMode = .scaleAspectFit
+        return renderer
+    }()
     let frames = FrameCounter()
     init(api: API) {
         self.api = api
-        view.videoContentMode = .scaleAspectFit
     }
     func mute(_ muted: Bool) { speaker?.isEnabled = !muted }
     func talk(_ enabled: Bool) async -> Bool {

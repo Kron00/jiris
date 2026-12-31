@@ -10,6 +10,7 @@ struct Wall: View {
     @AppStorage("wall.order") private var order = Data()
     @State private var focus: Selection?
     @State private var editing = false
+    @State private var scrolling = false
     var ordered: [Camera] {
         let ids = (try? JSONDecoder().decode([String].self, from: order)) ?? []
         return ids.compactMap(store.camera) + store.cameras.filter { !ids.contains($0.id) }
@@ -29,6 +30,21 @@ struct Wall: View {
                     }
                 }.padding(.horizontal, 14).padding(.vertical, 6)
             }
+            .onScrollPhaseChange { _, phase in
+                scrolling = phase.isScrolling
+                #if DEBUG && targetEnvironment(simulator)
+                    if scrolling { Diagnostics.scroll.begin() } else { Diagnostics.scroll.end() }
+                #endif
+            }
+            .onDisappear {
+                scrolling = false
+                #if DEBUG && targetEnvironment(simulator)
+                    Diagnostics.scroll.end()
+                #endif
+            }
+            #if DEBUG && targetEnvironment(simulator)
+                .onAppear { Diagnostics.sample() }
+            #endif
             .overlay {
                 if store.cameras.isEmpty { ContentUnavailableView(L.noCameras, systemImage: "video.slash") }
             }
@@ -36,13 +52,6 @@ struct Wall: View {
                 if let first = ordered.first { await Frames.rememberFirst(store.api, id: first.id) }
             }
             .navigationTitle(L.live)
-            #if DEBUG && targetEnvironment(simulator)
-                .onAppear { Diagnostics.sample() }
-                .onScrollPhaseChange { _, phase in
-                    if phase.isScrolling { Diagnostics.scroll.begin() } else { Diagnostics.scroll.end() }
-                }
-                .onDisappear { Diagnostics.scroll.end() }
-            #endif
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     NavigationLink {
@@ -79,7 +88,7 @@ struct Wall: View {
         }
     }
     func tile(_ camera: Camera) -> some View {
-        WallTile(camera: camera, focus: $focus)
+        WallTile(camera: camera, focus: $focus, scrolling: $scrolling)
     }
 }
 struct Selection: Identifiable {
@@ -92,6 +101,7 @@ struct WallTile: View {
     @Environment(\.displayScale) var scale
     let camera: Camera
     @Binding var focus: Selection?
+    @Binding var scrolling: Bool
     @State private var playback = Playback()
     @State private var visible = false
     @State private var pixels = 0
@@ -130,9 +140,12 @@ struct WallTile: View {
                 #endif
             }
             guard !Task.isCancelled, camera.status.state == "online" else { return }
-            // A fast swipe can pass several rows between two video frames.
-            // Cancel the pending start if the tile has already left the viewport.
-            do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            // Keep visible streams running during a swipe. For newly exposed rows,
+            // show the cached still and defer decoder setup until scrolling settles.
+            while scrolling {
+                do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
             playback.startTile(api: api, camera: camera)
             if playback.preview == nil {
                 playback.preview = try? await Frames.snapshot(api, id: camera.id, width: width)
@@ -197,7 +210,7 @@ struct PictureView: View {
                 if let preview {
                     Image(uiImage: preview).resizable().scaledToFit().opacity(0.55).accessibilityHidden(true)
                 }
-                if showVideo {
+                if showVideo && (live || playback.hasItem) {
                     PlayerSurface(playback: playback).scaleEffect(scale).clipped().opacity(live ? 1 : 0)
                         .accessibilityHidden(true)
                 }

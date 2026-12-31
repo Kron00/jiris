@@ -43,7 +43,7 @@ struct Watchdog {
     }
     var talking = false
     var pip: AVPictureInPictureController?
-    @ObservationIgnored private var hasItem = false
+    private(set) var hasItem = false
     private var generation = UUID()
     @ObservationIgnored private var wallTask: Task<Void, Never>?
     @ObservationIgnored var held = false
@@ -142,6 +142,7 @@ struct Watchdog {
             state = .stale
             pip?.stopPictureInPicture()
             player.replaceCurrentItem(with: nil)
+            hasItem = false
             try? await Task.sleep(for: .seconds(2))
         }
     }
@@ -150,16 +151,16 @@ struct PlayerSurface: UIViewRepresentable {
     let playback: Playback
     func makeUIView(context: Context) -> Surface { Surface() }
     func updateUIView(_ view: Surface, context: Context) {
-        view.install(playback.peer?.view, layer: playback.layer)
+        view.install(playback.peer?.view, layer: playback.hasItem ? playback.layer : nil)
     }
     final class Surface: UIView {
         private var video: UIView?
         private var player: AVPlayerLayer?
-        func install(_ current: UIView?, layer next: AVPlayerLayer) {
-            if player !== next || next.superlayer !== layer {
+        func install(_ current: UIView?, layer next: AVPlayerLayer?) {
+            if player !== next || next?.superlayer !== layer {
                 player?.removeFromSuperlayer()
                 player = next
-                layer.addSublayer(next)
+                if let next { layer.addSublayer(next) }
             }
             if current !== video || current?.superview !== self {
                 video?.removeFromSuperview()

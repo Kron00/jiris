@@ -2,8 +2,17 @@ import SwiftUI
 import UserNotifications
 import Vision
 import VisionKit
+import os
 
 @main struct JIrisApp: App {
+    #if DEBUG && targetEnvironment(simulator)
+        init() {
+            if Diagnostics.enabled {
+                let ms = (Date.now.timeIntervalSince1970 - Diagnostics.launch) * 1000
+                Diagnostics.log.notice("App initialized after process start (ms): \(ms,privacy:.public)")
+            }
+        }
+    #endif
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @Environment(\.scenePhase) var phase
 
@@ -54,24 +63,22 @@ private struct StartingWall: View {
     @Environment(Store.self) var store
     @State private var still: UIImage?
     var body: some View {
-        NavigationStack {
-            VStack {
-                if let still {
-                    Image(uiImage: still).resizable().scaledToFit().brightness(-0.22)
-                        .overlay {
-                            Label(L.notLive, systemImage: "video.slash.fill").foregroundStyle(.orange).padding(6)
-                                .background(.black.opacity(0.75), in: .capsule)
-                        }
-                        .clipShape(.rect(cornerRadius: 16))
-                        .padding(.horizontal, 14)
-                    Spacer()
-                } else {
-                    ProgressView().accessibilityLabel(L.connecting)
-                }
-            }.navigationTitle(L.live)
+        VStack {
+            if let still {
+                Image(uiImage: still).resizable().scaledToFit().brightness(-0.22)
+                    .overlay {
+                        Label(L.notLive, systemImage: "video.slash.fill").foregroundStyle(.orange).padding(6)
+                            .background(.black.opacity(0.75), in: .capsule)
+                    }
+                    .clipShape(.rect(cornerRadius: 16))
+                    .padding(.horizontal, 14)
+                Spacer()
+            } else {
+                ProgressView().accessibilityLabel(L.connecting)
+            }
         }
         .task {
-            still = await Frames.first(store.api)
+            still = await store.initialStill?.value
             #if DEBUG && targetEnvironment(simulator)
                 if still != nil && !Task.isCancelled { Diagnostics.cachedPicture() }
             #endif

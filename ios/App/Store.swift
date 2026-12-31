@@ -19,6 +19,15 @@ import UserNotifications
         #endif
         return Vault.read()
     }()
+    // Start decoding while SwiftUI builds the first scene. A new login must
+    // never inherit a previous session's still.
+    @ObservationIgnored private(set) var initialStill: Task<UIImage?, Never>?
+    init() {
+        if let session, !session.needsPassword {
+            let api = API(server: session.server, token: session.token)
+            initialStill = Task.detached(priority: .userInitiated) { await Frames.first(api) }
+        }
+    }
     var isolatedTest: Bool {
         #if DEBUG && targetEnvironment(simulator)
             return ProcessInfo.processInfo.arguments.contains("-mock")
@@ -114,6 +123,8 @@ import UserNotifications
         session = saved
     }
     func clear() {
+        initialStill?.cancel()
+        initialStill = nil
         if let token = session?.token { Task { await Frames.clear(token) } }
         if !isolatedTest { Vault.clear() }
         Task { await MediaTokens.shared.reset() }
@@ -134,16 +145,21 @@ import UserNotifications
     }
     func reload() async throws {
         let client = api
+        async let camerasRequest = client.send(Route<[Camera]>("cameras"))
         let me = try await client.send(Route<User>("me"))
         guard client == api, !Task.isCancelled else { return }
-        user = me
+        // Apply role changes immediately. On first launch retain the still
+        // until both responses are available, avoiding an empty wall.
+        if user != nil { user = me }
         if !me.role.manages {
             profiles = []
             if tab == 3 { tab = 0 }
         }
-        let list = try await client.send(Route<[Camera]>("cameras"))
+        let list = try await camerasRequest
         guard client == api, !Task.isCancelled else { return }
         cameras = list
+        user = me
+        initialStill = nil
         offline = false
         revision += 1
         if me.role.manages {
