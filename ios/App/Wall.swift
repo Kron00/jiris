@@ -25,7 +25,6 @@ enum WallSize: Int {
 
 struct Wall: View {
     @Environment(Store.self) var store
-    @Environment(\.horizontalSizeClass) var width
     @Environment(\.dynamicTypeSize) var type
     @AppStorage("wall.size") private var size = WallSize.large
     @AppStorage("wall.order") private var order = Data()
@@ -40,8 +39,8 @@ struct Wall: View {
         NavigationStack {
             ScrollView {
                 let list = ordered
-                let hero = size == .featured && width != .regular
-                let columns = type.isAccessibilitySize || size == .large ? 1 : width == .regular ? 3 : 2
+                let hero = size == .featured
+                let columns = type.isAccessibilitySize || size == .large ? 1 : 2
                 VStack(spacing: 4) {
                     if hero, let first = list.first { tile(first) }
                     LazyVGrid(
