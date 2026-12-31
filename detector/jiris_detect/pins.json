@@ -1,0 +1,174 @@
+{
+ "bundle": [
+  {
+   "name": "numpy 2.5.5",
+   "license": "BSD-3-Clause",
+   "url": "https://files.pythonhosted.org/packages/a4/1f/fcdce1061fba2bfb2e9bfda01fbd8132d5f7522a4f7c8e2b2f629d54ee38/numpy-2.5.5-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+   "sha256": "c48960d420e90cf305cb1fde0d4e6082cc90512cda87a9acf0b6e04e91cf4abe",
+   "size": 15718051,
+   "into": "site",
+   "drop": [
+    "*/tests/*",
+    "numpy/f2py/*",
+    "numpy/_core/include/*",
+    "numpy/_core/lib/*",
+    "numpy/random/lib/*",
+    "*.pyi",
+    "numpy/testing/*",
+    "numpy/_pyinstaller/*"
+   ]
+  },
+  {
+   "name": "openvino 2026.5.1",
+   "license": "Apache-2.0",
+   "url": "https://files.pythonhosted.org/packages/84/2b/cf1ae84b3c967e322924f6188c28ce1664f19a0b09cac62675c649e3077e/openvino-2026.5.1-23908-cp314-cp314-manylinux_2_28_x86_64.whl",
+   "sha256": "709dbaabd833f09168af59236409db0862e2a825b028de3c0bcdc5f48a4a1ac8",
+   "size": 60613001,
+   "into": "site",
+   "drop": [
+    "openvino/include/*",
+    "openvino/cmake/*",
+    "openvino/tools/*",
+    "openvino/torch/*",
+    "*.pyi",
+    "openvino/libs/libopenvino_tensorflow*",
+    "openvino/libs/libopenvino_pytorch*",
+    "openvino/libs/libopenvino_paddle*",
+    "openvino/libs/libopenvino_jax*",
+    "openvino/libs/libopenvino_gguf*",
+    "openvino/libs/libopenvino_auto*",
+    "openvino/libs/libopenvino_hetero*",
+    "openvino/libs/libopenvino_c.so*",
+    "openvino/frontend/pytorch/*",
+    "openvino/frontend/tensorflow/*",
+    "openvino/frontend/paddle/*",
+    "openvino/frontend/jax/*",
+    "*.data/*"
+   ]
+  },
+  {
+   "name": "ai-edge-litert 2.5.0",
+   "license": "Apache-2.0",
+   "url": "https://files.pythonhosted.org/packages/16/84/57824dde615cbbf161ad0ccd9c360148c7f3698ae6855b31ac1fb72e98d8/ai_edge_litert-2.5.0-cp314-cp314-manylinux_2_27_x86_64.whl",
+   "sha256": "da58ebd084b14d9fdffc0aede7e8a8cb4dc3cf859b2a9996a7b75d89b3d34b98",
+   "size": 20433552,
+   "into": "site",
+   "keep": {
+    "ai_edge_litert/__init__.py": "ai_edge_litert/__init__.py",
+    "ai_edge_litert/interpreter.py": "ai_edge_litert/interpreter.py",
+    "ai_edge_litert/metrics_portable.py": "ai_edge_litert/metrics_portable.py",
+    "ai_edge_litert/metrics_interface.py": "ai_edge_litert/metrics_interface.py",
+    "ai_edge_litert/_pywrap_litert_interpreter_wrapper.so": "ai_edge_litert/_pywrap_litert_interpreter_wrapper.so",
+    "ai_edge_litert/libpywrap_litert_common.so": "ai_edge_litert/libpywrap_litert_common.so",
+    "ai_edge_litert-*/LICENSE*": "ai_edge_litert/LICENSE",
+    "ai_edge_litert-*/licenses/LICENSE*": "ai_edge_litert/LICENSE"
+   }
+  },
+  {
+   "name": "libedgetpu 16.0tf2.19.1-1",
+   "license": "Apache-2.0",
+   "url": "https://github.com/feranick/libedgetpu/releases/download/16.0TF2.19.1-1/libedgetpu1-std_16.0tf2.19.1-1.ubuntu24.04_amd64.deb",
+   "sha256": "5010e68411e22cafb135950c7322c769d4041fa5c2d2c11eaf638500fde3f357",
+   "size": 389316,
+   "into": "lib",
+   "keep": {
+    "usr/lib/x86_64-linux-gnu/libedgetpu.so.1.0": "libedgetpu.so.1"
+   }
+  },
+  {
+   "name": "SSDLite MobileDet",
+   "license": "Apache-2.0",
+   "url": "https://raw.githubusercontent.com/google-coral/test_data/104342d2d3480b3e66203073dac24f4e2dbb4c41/ssdlite_mobiledet_coco_qat_postprocess_edgetpu.tflite",
+   "sha256": "b69e508ef2a670e06b80bd3e5559a827d5cd8d557c95d5e332cbf1d31d434a2e",
+   "size": 5395936,
+   "into": "models"
+  },
+  {
+   "name": "EfficientDet-Lite1",
+   "license": "Apache-2.0",
+   "url": "https://raw.githubusercontent.com/google-coral/test_data/104342d2d3480b3e66203073dac24f4e2dbb4c41/efficientdet_lite1_384_ptq_edgetpu.tflite",
+   "sha256": "635dd33cf5be42c74996fd582b5dbb73ca5f448e607d8203d66bde1685fdd493",
+   "size": 8030752,
+   "into": "models"
+  },
+  {
+   "name": "D-FINE-N",
+   "license": "Apache-2.0",
+   "url": "https://huggingface.co/onnx-community/dfine-nano-coco-ONNX/resolve/89df95b0e8575ff9879f13351bafe69bbe8e6823/onnx/model.onnx",
+   "sha256": "f7febe9695cd6f71120abbeb0642d3d6b6c6bcc36f0ba1d79b66d302b5860814",
+   "size": 15434994,
+   "into": "models",
+   "keep": {
+    "model.onnx": "dfine_n_coco.onnx"
+   }
+  },
+  {
+   "name": "D-FINE-S",
+   "license": "Apache-2.0",
+   "url": "https://huggingface.co/onnx-community/dfine_s_coco-ONNX/resolve/a3cf03147a9b86c78475139115c8ac142577352d/onnx/model.onnx",
+   "sha256": "cd8a49a945feda6d28c6304ae8ae85c2759ba1d78a5a83a22c5ce8db82ef7238",
+   "size": 41535197,
+   "into": "models",
+   "keep": {
+    "model.onnx": "dfine_s_coco.onnx"
+   }
+  }
+ ],
+ "nvidia": [
+  {
+   "name": "onnxruntime-gpu 1.32.0",
+   "license": "MIT",
+   "url": "https://files.pythonhosted.org/packages/3f/dd/96aa2326c63667e65282733ce6fa1206389f9f62a62d19187ffb4523b311/onnxruntime_gpu-1.32.0-cp314-cp314-manylinux_2_28_x86_64.whl",
+   "sha256": "98a4ec16dd3c39cff09f1fcbc11fe7cd8074d9953ee6ca3827d5c2847c2a92db",
+   "size": 251385394,
+   "into": "site",
+   "drop": [
+    "onnxruntime/capi/libonnxruntime_providers_tensorrt.so",
+    "onnxruntime/transformers/*",
+    "onnxruntime/quantization/*",
+    "onnxruntime/tools/*",
+    "onnxruntime/datasets/*"
+   ]
+  },
+  {
+   "name": "nvidia-cudnn-cu13 9.29.0.40",
+   "license": "NVIDIA cuDNN license",
+   "url": "https://files.pythonhosted.org/packages/b7/93/026d80a7faa58a6df3e2fbefb68f8951362d62d91ef9a7f2cea3d586612f/nvidia_cudnn_cu13-9.29.0.40-py3-none-manylinux_2_27_x86_64.whl",
+   "sha256": "281e8733cf5fa4b43c062d39b4286a053567ac21f786de87a7c1794bd5e92c82",
+   "size": 498414755,
+   "into": "site"
+  },
+  {
+   "name": "nvidia-cublas 13.11.0.59",
+   "license": "NVIDIA CUDA EULA",
+   "url": "https://files.pythonhosted.org/packages/04/00/2e4c5fea10635a4c722f5d6e6b854ab6846ece521c0f78c6fe873a84e937/nvidia_cublas-13.11.0.59-py3-none-manylinux1_x86_64.manylinux_2_5_x86_64.whl",
+   "sha256": "f174229685d908a1c98313d1ac6c9acb7e5072d6c8c3830c237deb8ea3789ad8",
+   "size": 401110711,
+   "into": "site"
+  },
+  {
+   "name": "nvidia-curand 10.4.5.76",
+   "license": "NVIDIA CUDA EULA",
+   "url": "https://files.pythonhosted.org/packages/ba/87/2019ee052c035e2e7d41bfd2c9eee424972b547113d6f2583d5ffb52dd95/nvidia_curand-10.4.5.76-py3-none-manylinux_2_27_x86_64.whl",
+   "sha256": "7a1dc0a6779b2a2f16822b420f36b2c6b1e67efb9f498af913cd21a8acfda16b",
+   "size": 77289393,
+   "into": "site"
+  },
+  {
+   "name": "nvidia-cuda-runtime 13.5.76",
+   "license": "NVIDIA CUDA EULA",
+   "url": "https://files.pythonhosted.org/packages/88/50/3e587a53bc63b696945a9d40b61c30d4bf96d811883fd84f0b745a3981ce/nvidia_cuda_runtime-13.5.76-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+   "sha256": "9b23c3a1cfd00e47ab730c5f74c5ae75521feb803bf4e65b7870e8b6bbff5f13",
+   "size": 2510506,
+   "into": "site"
+  },
+  {
+   "name": "nvidia-cuda-nvrtc 13.5.79",
+   "license": "NVIDIA CUDA EULA",
+   "url": "https://files.pythonhosted.org/packages/8e/1d/dcba3aded6bd4a14f9dea04e701681969a2fdfe59e8e5eeb3c5559dcc294/nvidia_cuda_nvrtc-13.5.79-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+   "sha256": "6aa9dc4ff34175ec50027965859672e10adeab03aecf8b1cf67ca37b2764b313",
+   "size": 58985366,
+   "into": "site"
+  }
+ ]
+}
