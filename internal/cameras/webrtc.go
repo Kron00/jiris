@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -38,8 +39,9 @@ type WebRTC struct {
 }
 
 type call struct {
-	owner string // the token that started it
-	pc    *webrtc.PeerConnection
+	owner  string // the token that started it
+	stream string // which picture it gets
+	pc     *webrtc.PeerConnection
 }
 
 // Open gets ready for calls.
@@ -68,7 +70,7 @@ func (w *WebRTC) Call(ctx context.Context, owner, cameraID string, sub bool, off
 	if w.api == nil {
 		return "", "", ErrOffer
 	}
-	id, mine := store.NewID(), &call{owner: owner}
+	id, mine := store.NewID(), &call{owner: owner, stream: cameraID + strconv.FormatBool(sub)}
 	if err := w.enter(id, mine); err != nil {
 		return "", "", err
 	}
@@ -142,19 +144,34 @@ func (w *WebRTC) Call(ctx context.Context, owner, cameraID string, sub bool, off
 	if err != nil {
 		return fail(fmt.Errorf("%w: %w", ErrOffer, err))
 	}
-	gathered := webrtc.GatheringCompletePromise(pc)
+	gathered, outside := webrtc.GatheringCompletePromise(pc), make(chan struct{}, 1)
+	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
+		if c != nil && c.Typ == webrtc.ICECandidateTypeSrflx {
+			select {
+			case outside <- struct{}{}:
+			default:
+			}
+		}
+	})
 	if err := pc.SetLocalDescription(sdp); err != nil {
 		return fail(fmt.Errorf("%w: %w", ErrOffer, err))
 	}
 	select {
 	case <-gathered:
-	case <-time.After(3 * time.Second): // a slow STUN server. The local addresses are enough at home.
+	case <-outside:
+	// The STUN server does not answer on every network of this box, and the library waits seconds for each.
+	// The local addresses are there at once, and they are enough at home.
+	case <-time.After(250 * time.Millisecond):
 	case <-ctx.Done():
 		return fail(ctx.Err())
 	}
 	w.mutex.Lock()
+	replaced := w.calls[id] != mine
 	mine.pc = pc
 	w.mutex.Unlock()
+	if replaced {
+		return fail(ErrBusy)
+	}
 	connected, ended := make(chan struct{}), make(chan struct{})
 	var once, end sync.Once
 	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
@@ -245,14 +262,22 @@ func send(feed *Feed, out map[int]*webrtc.TrackLocalStaticSample, connected, end
 	}
 }
 
-// enter counts a call from its start.
+// enter counts a call from its start. A phone watches each picture once: when it asks again, it lost the
+// call before, and that one ends.
 func (w *WebRTC) enter(id string, c *call) error {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
 	own := 0
-	for _, other := range w.calls {
-		if other.owner == c.owner {
-			own++
+	for name, other := range w.calls {
+		if other.owner != c.owner {
+			continue
+		}
+		if own++; other.stream == c.stream {
+			own--
+			delete(w.calls, name)
+			if other.pc != nil {
+				go other.pc.Close()
+			}
 		}
 	}
 	if len(w.calls) >= maxCalls || own >= maxOwn {

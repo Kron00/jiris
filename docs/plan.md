@@ -16,7 +16,9 @@ For agents. Update it when you finish a part.
 - The recorder `jirisd`:
   - reads RTSP cameras (H.264, H.265, AAC, Opus, G.711) and records them without gaps
     (`internal/media`, `internal/record`, `internal/cameras`);
-  - live video over WebRTC and HLS, playback, snapshots, exports and timelapses (`internal/export`);
+  - live video and recordings in one request that starts at once (`docs/stream.md`), small pictures for
+    scrubbing (`internal/strip`), WebRTC and HLS for other players, snapshots, exports and timelapses
+    (`internal/export`);
   - motion, tracking, zones and events (`internal/watch`), objects from the detector process
     (`internal/detect`);
   - alert rules with push, email, webhook and MQTT (`internal/alert`), modes with a schedule;
@@ -36,6 +38,9 @@ For agents. Update it when you finish a part.
 
 - It runs on the owner's PC with real 4K cameras and a USB Coral (12 ms a picture) since 2026-12-31, in
   place of Blue Iris. An update there cost less than a second of recording.
+- The direct stream with the three real 4K cameras, on the PC itself: the first picture is there after less
+  than 1 ms, before it was 3,056 ms with WebRTC and 2,684 ms with HLS. 36 viewers of 4K at the same time: 0 to
+  11 ms, and 15 % of one core. A recording starts after 1 ms.
 - The picture of an event carries the box of the object in the same file, so both always fit
   (`internal/watch/box.go`). Phones draw it.
 
@@ -70,7 +75,15 @@ For agents. Update it when you finish a part.
   connects from the box to the outside, so no port is open on the router, and the app needs no VPN.
   It ends at a Unix socket of the recorder, and only what comes from there counts as public: it gets the API,
   for phones only: tokens of agents and `/mcp` get 403 there, because such a token never ends and is in files. At home the app talks to the box directly over HTTPS with a pinned certificate
-  (`GET /local`). Cloudflare's terms restrict much video on normal plans, so live video
-  goes directly between phone and box with WebRTC when the networks allow it.
+  (`GET /local`).
+- **Live video is a plain HTTP answer, also through the tunnel** (`docs/stream.md`). WebRTC needed three
+  seconds to agree on a way, and between a phone network and a home it often found none. Then the app fell
+  back to HLS and tried again and again, until the limit for open views was reached. Cloudflare's terms
+  restrict much video on normal plans. So the app takes the small stream away from home until somebody
+  opens one camera, and it hangs up when nobody looks.
+- **A phone that is slow gets fewer pictures, not later ones.** Each viewer has a short queue, and the kernel
+  may hold only 128 KB for it. When that is full, the phone gets the next key frame and goes on from there.
+- **Small pictures for scrubbing are made while recording,** one every two seconds, from the small stream. A
+  day of one camera is under 1 GB. Making them when somebody scrubs would take seconds each time.
 - **The first goal is the setup that the owner has in Blue Iris,** and then to tune it. The file
   `initial-settings.json` of the stick can bring all cameras, modes and alerts (`internal/api/first.go`).

@@ -17,6 +17,8 @@ change this repo.
   layouts, styles and components. In T3 Code, use `delegate_task` with
   `providerInstanceId: "codex"` and `model: "gpt-6.3-astra"`. Give it the API contract and the
   screens to build. If Astra is not available, say so and stop. Do not use another model instead.
+- **Performance work can go to Gemini Neon** with `options: {thought_level: "xhigh"}`, also in the iOS app.
+  The owner says that it is really good at it. Ask for numbers from before and after.
 - **All words that a person will see are written by Gemini Neon.** That means text in the iOS
   app, notifications, emails, error messages, the installer's screens, the README, and release
   notes. Use `delegate_task` with `providerInstanceId: "antigravity"` and

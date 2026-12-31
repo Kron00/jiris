@@ -28,6 +28,7 @@ import (
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/safefile"
 	"github.com/Kron00/jiris/internal/store"
+	"github.com/Kron00/jiris/internal/strip"
 	"github.com/Kron00/jiris/internal/watch"
 )
 
@@ -125,14 +126,15 @@ func run() error {
 		return s.Storage, err
 	})
 	failed := make(chan error, 4)
-	listener, err := net.Listen("tcp", address)
+	listen := net.ListenConfig{Control: shortQueue}
+	listener, err := listen.Listen(ctx, "tcp", address)
 	if err != nil {
 		stop()
 		manager.Wait()
 		return err
 	}
 	go func() { failed <- web.Serve(listener) }()
-	if secure, err := net.Listen("tcp", secureAddress); err != nil {
+	if secure, err := listen.Listen(ctx, "tcp", secureAddress); err != nil {
 		slog.Error("phones at home have no direct way", "error", err)
 	} else {
 		go func() {
@@ -169,6 +171,12 @@ func run() error {
 	return nil
 }
 
+// shortQueue keeps little in the kernel that a phone did not take yet. Then the recorder sees that a phone
+// is slow, and leaves out old pictures. Otherwise live video would come later and later.
+func shortQueue(_, _ string, c syscall.RawConn) error {
+	return c.Control(func(fd uintptr) { setNotSent(int(fd), 128<<10) })
+}
+
 // listenUnix opens a socket that nobody else can use, not even for the moment before its mode is set.
 func listenUnix(path string, mode os.FileMode) (net.Listener, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -193,7 +201,8 @@ func eventsOf(ctx context.Context, server *api.Server, manager *cameras.Manager,
 		return d.Order, d.Model
 	}}
 	go server.Detector.Run(ctx)
-	watcher := &watch.Watcher{Store: db, Cameras: manager, Detector: server.Detector, Folder: filepath.Join(data, "events")}
+	server.Strips = &strip.Strips{Folder: filepath.Join(manager.Folder, "strips")}
+	watcher := &watch.Watcher{Store: db, Cameras: manager, Detector: server.Detector, Folder: filepath.Join(data, "events"), Strips: server.Strips}
 	alerts := &alert.Alerts{Store: db, Access: server.Access, Settings: server.Settings, Profile: server.Profile, Picture: watcher.Picture}
 	alerts.Init()
 	go alerts.Run(ctx)

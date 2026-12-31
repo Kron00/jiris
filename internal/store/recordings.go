@@ -212,3 +212,24 @@ func (s *Store) HasRecording(ctx context.Context, cameraID string, at time.Time)
 		cameraID, at.UnixMilli()+1000, at.Add(-24*time.Hour).UnixMilli(), at.UnixMilli()-1000).Scan(&yes)
 	return yes, err
 }
+
+// NextSegment finds the start of the first file that has something after a moment.
+func (s *Store) NextSegment(ctx context.Context, cameraID string, at time.Time) (time.Time, error) {
+	var start int64
+	// A file is much shorter than a day. That makes the search short.
+	err := s.db.QueryRowContext(ctx, "select start_ms from segments where camera_id = ? and start_ms > ? and end_ms > ? order by start_ms limit 1",
+		cameraID, at.Add(-24*time.Hour).UnixMilli(), at.UnixMilli()).Scan(&start)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, ErrNotFound
+	}
+	return time.UnixMilli(start).UTC(), err
+}
+
+// HasSegments says if a camera has something between two moments.
+func (s *Store) HasSegments(ctx context.Context, cameraID string, from, to time.Time) (bool, error) {
+	start, err := s.NextSegment(ctx, cameraID, from)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && start.Before(to), err
+}

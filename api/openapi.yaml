@@ -89,12 +89,21 @@ paths:
   /cameras/{id}/live/index.m3u8:
     parameters: [{$ref: "#/components/parameters/id"}]
     get: {tags: [video], operationId: getLiveHls, summary: "HLS, for when WebRTC cannot connect. About 4 seconds of delay", parameters: [{$ref: "#/components/parameters/stream"}], responses: {"200": {description: "Playlist", content: {application/vnd.apple.mpegurl: {}}}}}
+  /cameras/{id}/live/stream:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get: {tags: [video], operationId: streamLive, summary: "Live video for the app, in one request. The picture is there at once. docs/stream.md has the format", parameters: [{$ref: "#/components/parameters/stream"}, {$ref: "#/components/parameters/audio"}], responses: {"200": {description: "Records until the camera or the phone stops", content: {application/x-jiris-stream: {}}}, "404": {$ref: "#/components/responses/Error"}, "429": {$ref: "#/components/responses/Error"}, "503": {$ref: "#/components/responses/Error"}}}
 
   /timeline:
     get: {tags: [video], operationId: getTimeline, summary: "What is recorded in a range", parameters: [{$ref: "#/components/parameters/cameras"}, {$ref: "#/components/parameters/from"}, {$ref: "#/components/parameters/to"}], responses: {"200": {description: "One entry for each camera", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Timeline"}}}}}}}
   /cameras/{id}/recording/index.m3u8:
     parameters: [{$ref: "#/components/parameters/id"}]
     get: {tags: [video], operationId: playRecording, summary: "HLS of the recordings in a range", parameters: [{$ref: "#/components/parameters/from"}, {$ref: "#/components/parameters/to"}], responses: {"200": {description: "Playlist", content: {application/vnd.apple.mpegurl: {}}}}}
+  /cameras/{id}/recording/stream:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get: {tags: [video], operationId: streamRecording, summary: "Plays a recording from a moment on, in one request. docs/stream.md has the format", parameters: [{$ref: "#/components/parameters/from"}, {name: speed, in: query, description: "Above 4 come only key frames", schema: {type: number, minimum: 1, maximum: 16, default: 1}}, {name: still, in: query, description: "Only the key frame at or before `from`", schema: {type: boolean, default: false}}, {$ref: "#/components/parameters/audio"}], responses: {"200": {description: "Records", content: {application/x-jiris-stream: {}}}, "404": {$ref: "#/components/responses/Error"}, "429": {$ref: "#/components/responses/Error"}}}
+  /cameras/{id}/recording/strip:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    get: {tags: [video], operationId: getStrip, summary: "Small pictures of a range, for scrubbing. docs/stream.md has the format", parameters: [{$ref: "#/components/parameters/from"}, {$ref: "#/components/parameters/to"}, {name: every, in: query, description: "One picture for each step of so many seconds", schema: {type: integer, minimum: 2, maximum: 3600, default: 60}}], responses: {"200": {description: "Records. At most 2000 pictures", content: {application/x-jiris-stream: {}}}, "404": {$ref: "#/components/responses/Error"}}}
   /exports:
     get: {tags: [video], operationId: listExports, responses: {"200": {description: "Exports", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Export"}}}}}}}
     post: {tags: [video], operationId: createExport, summary: "Makes an MP4 file of a range. It stays until somebody deletes it. All exports together get a fifth of the disk (409 exports_full)", requestBody: {content: {application/json: {schema: {type: object, required: [camera_id, from, to], properties: {camera_id: {type: string}, from: {$ref: "#/components/schemas/Time"}, to: {$ref: "#/components/schemas/Time"}, timelapse: {type: integer, minimum: 1, maximum: 600, default: 1}, name: {type: string}}}}}}, responses: {"202": {description: "Started", content: {application/json: {schema: {$ref: "#/components/schemas/Export"}}}}}}
@@ -167,6 +176,7 @@ components:
     id: {name: id, in: path, required: true, schema: {type: string}}
     stream: {name: stream, in: query, description: "sub is smaller, for grids", schema: {enum: [main, sub], default: main}}
     cameras: {name: camera, in: query, description: "Repeat for several. Default: all", schema: {type: array, items: {type: string}}}
+    audio: {name: audio, in: query, description: "Also the sound", schema: {type: boolean, default: false}}
     from: {name: from, in: query, required: true, schema: {$ref: "#/components/schemas/Time"}}
     to: {name: to, in: query, required: true, schema: {$ref: "#/components/schemas/Time"}}
   requestBodies:
