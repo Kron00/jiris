@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# All fast checks. GitHub runs this for each change, and bin/publish before each release.
+#
+#   bin/check                 all, at the same time
+#   bin/check python leaks    only these: python, vet, go, shell, private, leaks
+#
+# Needs what the installed box has (ffmpeg, nftables, sqlite3, zstd), and Go, gcc, ShellCheck, gitleaks
+# and PyYAML.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+
+# A process for each file, because many of these tests wait.
+check_python() { printf '%s\n' tests/test_*.py | sed 's|tests/||' | xargs -P 6 -n 1 python3 -m unittest discover tests -p; }
+check_vet() { go vet ./...; }
+check_go() { go test -race ./...; }
+# SC2010: `ls | grep` on /sys/class/net is fine, interface names are plain.
+check_shell() {
+  git grep -lIE '^(#!.*(/|[[:space:]])(ba|da)?sh([[:space:]]|$)|# shellcheck shell=)' |
+    xargs shellcheck --severity=warning --exclude=SC2010
+}
+check_private() { tests/private-check.sh; }
+# All commits, because a deleted secret is still public. --redact: the logs are public too.
+check_leaks() { gitleaks detect --source . --redact --no-banner; }
+
+run() {
+  local name=$1 start=$SECONDS code=0
+  "check_$name" >"$logs/$name" 2>&1 || code=$?
+  ((code == 0)) || sed "s/^/$name: /" "$logs/$name"
+  echo "check: $name $( ((code == 0)) && echo ok || echo FAILED) ($((SECONDS - start)) s)"
+  return "$code"
+}
+
+names=("$@")
+((${#names[@]})) || names=(python vet go shell private leaks)
+jobs=()
+for name in "${names[@]}"; do
+  [[ " python vet go shell private leaks " == *" $name "* ]] || { echo "check: there is no check $name" >&2; exit 2; }
+  run "$name" &
+  jobs+=($!)
+done
+failed=0
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+exit "$failed"
