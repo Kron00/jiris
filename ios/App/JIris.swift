@@ -170,13 +170,16 @@ struct SignInView: View {
     @State private var useCode = false
     @State private var scanning = false
     var server: URL? { store.configured }
+    @Environment(\.dynamicTypeSize) private var type
     @ScaledMetric var symbol: CGFloat = 68
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    Image(systemName: "camera.aperture").font(.system(size: symbol)).foregroundStyle(.teal)
-                        .accessibilityHidden(true)
+                    if !type.isAccessibilitySize {
+                        Image(systemName: "camera.aperture").font(.system(size: symbol)).foregroundStyle(.teal)
+                            .accessibilityHidden(true)
+                    }
                     Text(L.brand).font(.largeTitle.bold())
                     if !useCode && server != nil {
                         TextField(L.username, text: $username).textContentType(.username).autocorrectionDisabled()
@@ -217,7 +220,8 @@ struct SignInView: View {
                     }
                     if store.busy { ProgressView() }
                 }.textFieldStyle(.roundedBorder).controlSize(.large).disabled(store.busy).frame(maxWidth: 420)
-                    .padding(32).padding(.top, 60).frame(maxWidth: .infinity)
+                    .padding(type.isAccessibilitySize ? 16 : 32)
+                    .padding(.top, type.isAccessibilitySize ? 0 : 60).frame(maxWidth: .infinity)
             }
             .background(
                 LinearGradient(colors: [.teal.opacity(0.13), .clear], startPoint: .topLeading, endPoint: .center)
