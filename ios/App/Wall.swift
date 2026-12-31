@@ -198,7 +198,7 @@ struct WallTile: View {
             guard !Task.isCancelled else { return }
             let canStart = camera.status.state == "online" || stream?.state == .playing
             if canStart {
-                if stream == nil {
+                if stream == nil || stream?.state == .idle {
                     // Keep visible streams running during a swipe; defer new ones until scrolling settles.
                     await motion.waitForIdle()
                     guard !Task.isCancelled else { return }
@@ -397,6 +397,9 @@ struct CameraView: View {
             }
             .onChange(of: mainStream?.isPictureInPictureActive == true) { _, activePiP in
                 store.pipStreamKey = activePiP ? StreamKey(camera: currentID, main: true) : nil
+                if !activePiP && phase == .background {
+                    store.streams.suspendAll(except: nil)
+                }
             }
             .onDisappear {
                 let keepPiP = mainStream?.isPictureInPictureActive == true
