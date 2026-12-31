@@ -62,7 +62,7 @@ field_of() { sed -n "s/^$1=//p" "$root/VERSION" 2>/dev/null || true; }
 version=$(field_of version) release_stage=$(field_of stage)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $release_stage =~ ^[a-z]*$ ]] || fail "no version in $root/VERSION"
 prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z $prefix ]] && commit=$(git -C "$root" rev-parse HEAD) ||
-  fail "cannot tell which commit $root is. Use a clone of https://github.com/Kron00/jiris"
+  fail "cannot tell which commit $root is. Use a clone of https://github.com/Kron00/jiris" # copy: placeholder
 changes=$(git -C "$root" status --porcelain -- VERSION bin cmd detector go.mod go.sum internal stick)
 modified=$([[ -z $changes ]] && echo false || echo true)
 name=jiris-$version${release_stage:+-$release_stage}-${commit:0:7}
@@ -187,7 +187,7 @@ esac
 # The recorder refuses other names, and then it would start with none of the settings.
 name_length=$(printf %s "${JIRIS_NAME:-x}" | python3 -c 'import sys; print(len(sys.stdin.read().strip()))')
 if ((name_length < 1 || name_length > 60)) || (LC_ALL=C; [[ ${JIRIS_NAME:-} == *[[:cntrl:]]* ]]); then
-  fail "JIRIS_NAME must have 1 to 60 characters, and no tab or line break"
+  fail "JIRIS_NAME must have 1 to 60 characters, and no tab or line break" # copy: placeholder
 fi
 prefix=${JIRIS_HOSTNAME_PREFIX:-jiris}
 for n in "$prefix" "${JIRIS_HOSTNAME:-ok}"; do
@@ -215,14 +215,14 @@ if [[ -n ${WIFI_SSID:-} && -n ${WIFI_PASS:-} && ! $WIFI_PASS =~ ^[0-9A-Fa-f]{64}
 fi
 [[ -z ${TS_AUTHKEY_FILE:-} ]] || TS_AUTHKEY=$(tr -d '[:space:]' <"$TS_AUTHKEY_FILE")
 # The rules of the recorder for these two (internal/model/settings.go).
-[[ -z ${JIRIS_TUNNEL_TOKEN:-} ]] || fail "put the token into a file, and set JIRIS_TUNNEL_TOKEN_FILE to its name"
+[[ -z ${JIRIS_TUNNEL_TOKEN:-} ]] || fail "put the token into a file, and set JIRIS_TUNNEL_TOKEN_FILE to its name" # copy: placeholder
 tunnel_token=
 [[ -z ${JIRIS_TUNNEL_TOKEN_FILE:-} ]] || tunnel_token=$(tr -d '[:space:]' <"$JIRIS_TUNNEL_TOKEN_FILE")
 if [[ -n ${JIRIS_ADDRESS:-}${JIRIS_TUNNEL_TOKEN_FILE:-} ]]; then
   (LC_ALL=C; [[ ${JIRIS_ADDRESS:-} =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]) ||
-    fail "JIRIS_ADDRESS must be a name such as jiris.example.com, without https://"
+    fail "JIRIS_ADDRESS must be a name such as jiris.example.com, without https://" # copy: placeholder
   (LC_ALL=C; [[ ${#tunnel_token} -le 1000 && $tunnel_token =~ ^[A-Za-z0-9+/=_-]{40,}$ ]]) ||
-    fail "JIRIS_ADDRESS needs JIRIS_TUNNEL_TOKEN_FILE: a file with the token of a Cloudflare tunnel, and nothing else"
+    fail "JIRIS_ADDRESS needs JIRIS_TUNNEL_TOKEN_FILE: a file with the token of a Cloudflare tunnel, and nothing else" # copy: placeholder
 fi
 
 fetch_iso
@@ -243,7 +243,7 @@ if [[ -z $app ]]; then
 fi
 [[ -s $app ]] || fail "there is no recorder at $app. Make it with bin/bundle"
 # First boot refuses a file that is not a bundle, and that is too late.
-[[ $(zstd -dcq "$app" | tar -xO -f - manifest.json) == *'"version"'* ]] || fail "$app is not from bin/bundle"
+[[ $(zstd -dcq "$app" | tar -xO -f - manifest.json) == *'"version"'* ]] || fail "$app is not from bin/bundle" # copy: placeholder
 cp "$app" "$stage/jiris/root/usr/local/share/jiris/app.tar.zst"
 # These are public system files. cp obeys the umask, and a private mode here
 # hides user units and tools from the login user on the installed box.
