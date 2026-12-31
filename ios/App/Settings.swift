@@ -65,12 +65,12 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                TextField(L.name, text: $draft.name).accessibilityIdentifier("settings.name")
+                TextField(iris: L.name, text: $draft.name).accessibilityIdentifier("settings.name")
                 Picker(L.timezone, selection: $draft.timezone) {
                     ForEach(TimeZone.knownTimeZoneIdentifiers + ["UTC"], id: \.self) { Text($0).tag($0) }
                 }
             }
-            Section(L.disks) {
+            Section(header: SectionLabel(L.disks, "externaldrive")) {
                 Stepper(value: $draft.storage.keepFreePercent, in: 1...50) {
                     LabeledContent(L.reserve, value: draft.storage.keepFreePercent.formatted())
                 }
@@ -85,7 +85,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            Section(L.updates) {
+            Section(header: SectionLabel(L.updates, "arrow.triangle.2.circlepath")) {
                 Picker(L.mode, selection: $draft.updates.mode) {
                     Text(L.automatic).tag("automatic")
                     Text(L.notify).tag("notify")
@@ -103,9 +103,9 @@ struct SettingsView: View {
             Section {
                 Toggle(L.remote, isOn: $draft.remote.enabled)
                 if draft.remote.enabled {
-                    TextField(L.remoteHost, text: $draft.remote.address)
-                    SecureField(L.tunnel, text: $draft.remote.tunnelToken.or(""))
-                    TextField(L.stun, text: $draft.remote.stun)
+                    TextField(iris: L.remoteHost, text: $draft.remote.address)
+                    SecureField(iris: L.tunnel, text: $draft.remote.tunnelToken.or(""))
+                    TextField(iris: L.stun, text: $draft.remote.stun)
                 }
             } footer: {
                 Text(L.remoteExplain)
@@ -115,7 +115,7 @@ struct SettingsView: View {
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .disabled(initial == nil || saving)
-        .navigationTitle(L.settings)
+        .irisList().navigationTitle(L.settings)
         .toolbar {
             Button(L.save) {
                 if draft.remote.enabled
@@ -140,29 +140,29 @@ struct SettingsView: View {
     }
     var delivery: some View {
         Group {
-            Section(L.email) {
+            Section(header: SectionLabel(L.email, "envelope")) {
                 Toggle(
                     L.enableMail,
                     isOn: Binding(get: { draft.email != nil }, set: { draft.email = $0 ? .init() : nil }))
                 if draft.email != nil {
                     let mail = $draft.email.or(.init())
-                    TextField(L.emailHost, text: mail.host)
+                    TextField(iris: L.emailHost, text: mail.host)
                     TextField(L.port, value: mail.port, format: .number.grouping(.never)).keyboardType(.numberPad)
-                    TextField(L.sender, text: mail.from)
-                    TextField(L.username, text: mail.username)
-                    SecureField(L.password, text: mail.password.or(""))
+                    TextField(iris: L.sender, text: mail.from)
+                    TextField(iris: L.username, text: mail.username)
+                    SecureField(iris: L.password, text: mail.password.or(""))
                 }
             }
-            Section(L.mqtt) {
+            Section(header: SectionLabel(L.mqtt, "antenna.radiowaves.left.and.right")) {
                 Toggle(
                     L.enableMQTT,
                     isOn: Binding(get: { draft.mqtt != nil }, set: { draft.mqtt = $0 ? .init() : nil }))
                 if draft.mqtt != nil {
                     let broker = $draft.mqtt.or(.init())
-                    TextField(L.mqttAddress, text: broker.url)
-                    TextField(L.prefix, text: broker.prefix)
-                    TextField(L.username, text: broker.username)
-                    SecureField(L.password, text: broker.password.or(""))
+                    TextField(iris: L.mqttAddress, text: broker.url)
+                    TextField(iris: L.prefix, text: broker.prefix)
+                    TextField(iris: L.username, text: broker.username)
+                    SecureField(iris: L.password, text: broker.password.or(""))
                 }
             }
         }

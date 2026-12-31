@@ -106,18 +106,10 @@ struct Review: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    ViewThatFits {
-                        HStack {
-                            DatePicker(L.end, selection: $end, in: ...Date.now).labelsHidden()
-                            Spacer()
-                            cameraMenu
-                        }
-                        VStack {
-                            DatePicker(L.end, selection: $end, in: ...Date.now).labelsHidden()
-                            cameraMenu
-                        }
-                    }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: ids.count > 1 ? 2 : 1)) {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: ids.count > 1 ? 2 : 1),
+                        spacing: 4
+                    ) {
                         ForEach(ids, id: \.self) { id in
                             Color.black.aspectRatio(16 / 9, contentMode: .fit)
                                 .overlay {
@@ -132,41 +124,46 @@ struct Review: View {
                                     }
                                 }
                                 .overlay(alignment: .bottomLeading) {
-                                    Text(store.camera(id)?.title ?? id).font(.caption.bold()).foregroundStyle(
-                                        .white
-                                    ).padding(5).background(.black.opacity(0.6), in: .capsule).padding(6)
-                                }
-                                .clipShape(.rect(cornerRadius: 14))
+                                    MediaCaption(name: store.camera(id)?.title ?? id)
+                                }.clipped()
                         }
                     }
-                    transport
-                    Picker(L.window, selection: $spanSeconds) {
-                        Text(L.tenMinutes).tag(600)
-                        Text(L.hour).tag(3600)
-                        Text(L.day).tag(86400)
-                    }.pickerStyle(.segmented)
-                    ForEach(model.rows, id: \.cameraId) { row in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(store.camera(row.cameraId)?.title ?? row.cameraId).font(.caption.bold())
-                            TimelineStrip(row: row, span: span, position: model.position)
-                                .frame(height: 24)
-                                .overlay {
-                                    GeometryReader { proxy in
-                                        Color.clear.contentShape(.rect).onTapGesture { point in
-                                            model.position = min(1, max(0, point.x / proxy.size.width))
-                                            Task { await model.seek(span, play: true) }
-                                        }
-                                    }
-                                }
+                    VStack(spacing: 16) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                DatePicker(L.end, selection: $end, in: ...Date.now).labelsHidden()
+                                Spacer(minLength: 4)
+                                cameraMenu
+                            }
+                            VStack {
+                                DatePicker(L.end, selection: $end, in: ...Date.now).labelsHidden()
+                                cameraMenu
+                            }
                         }
+                        transport
+                        Picker(L.window, selection: $spanSeconds) {
+                            Text(L.tenMinutes).tag(600)
+                            Text(L.hour).tag(3600)
+                            Text(L.day).tag(86400)
+                        }.pickerStyle(.segmented)
+                        HStack(spacing: 16) {
+                            Label(L.recorded, systemImage: "rectangle.fill")
+                            Label(L.events, systemImage: "circle.fill")
+                                .foregroundStyle(Iris.accent)
+                        }.font(.caption).foregroundStyle(.secondary)
                     }
-                    HStack {
-                        Label(L.recorded, systemImage: "rectangle.fill").foregroundStyle(.teal)
-                        Label(L.events, systemImage: "circle.fill").foregroundStyle(.orange)
-                    }.font(.caption)
-                }.padding()
+                    .padding(18)
+                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 28))
+                    .padding(.horizontal, 12)
+                }.padding(.vertical, 10)
             }
-            .navigationTitle(L.review)
+            .overlay {
+                if store.cameras.isEmpty {
+                    Iris.canvas.overlay { EmptyScene(title: L.noCameras, symbol: "video.slash") }
+                }
+            }
+            .background(Iris.canvas)
+            .irisTitle(L.review)
             .toolbar {
                 Button(L.goNow, systemImage: "clock.arrow.circlepath") {
                     end = .now
@@ -240,23 +237,42 @@ struct Review: View {
         @Bindable var model = model
         return VStack {
             Text(span.at(model.position), format: .dateTime.hour().minute().second()).font(
-                .title2.monospacedDigit())
+                .largeTitle.weight(.semibold).monospacedDigit()
+            )
+            .lineLimit(1).minimumScaleFactor(0.55)
+            ForEach(model.rows, id: \.cameraId) { row in
+                VStack(alignment: .leading, spacing: 6) {
+                    if model.rows.count > 1 {
+                        Text(store.camera(row.cameraId)?.title ?? row.cameraId).font(.caption.bold())
+                    }
+                    TimelineStrip(row: row, span: span, position: model.position)
+                        .frame(height: 36)
+                        .overlay {
+                            GeometryReader { proxy in
+                                Color.clear.contentShape(.rect).onTapGesture { point in
+                                    model.position = min(1, max(0, point.x / proxy.size.width))
+                                    Task { await model.seek(span, play: true) }
+                                }
+                            }
+                        }
+                }
+            }
+
             Slider(value: $model.position, in: 0...1) {
                 Text(L.scrub)
             } onEditingChanged: { changing in
                 model.scrubbing = changing
                 if changing { model.pause() } else { Task { await model.seek(span, play: true) } }
             }
-            HStack {
+            HStack(spacing: 36) {
                 Button(L.previousWindow, systemImage: "backward.end") {
                     end = span.from
                     model.position = 0
                 }
-                Spacer()
                 Button(model.playing ? L.pause : L.play, systemImage: model.playing ? "pause.fill" : "play.fill") {
                     if model.playing { model.pause() } else { Task { await model.seek(span, play: true) } }
                 }.accessibilityIdentifier(model.playing ? "review.playing" : "review.paused")
-                Spacer()
+                    .buttonStyle(TransportButton(primary: true))
                 let next = Timeline.next(model.rows, after: span.at(model.position))
                 Button(L.nextEvent, systemImage: "forward.end") {
                     if let next {
@@ -264,10 +280,26 @@ struct Review: View {
                         Task { await model.seek(span, play: true) }
                     }
                 }.disabled(next == nil)
-            }.labelStyle(.iconOnly).buttonStyle(.bordered).controlSize(.large)
+            }.font(.title2.weight(.semibold)).labelStyle(.iconOnly).buttonStyle(TransportButton())
         }
     }
 }
+
+private struct TransportButton: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .frame(width: 56, height: 56)
+            .foregroundStyle(primary ? Color.black : Color.primary)
+            .background(primary ? Iris.accent : .clear, in: .circle)
+            .contentShape(.circle)
+            .opacity(!enabled ? 0.33 : configuration.isPressed ? 0.65 : 1)
+    }
+}
+
 struct ReviewSurface: UIViewRepresentable {
     let player: AVPlayer
     final class Screen: UIView { override class var layerClass: AnyClass { AVPlayerLayer.self } }
@@ -295,23 +327,29 @@ struct TimelineStrip: View {
     let position: Double
     var body: some View {
         Canvas { context, size in
+            for tick in 0...48 {
+                let height: CGFloat = tick.isMultiple(of: 8) ? 12 : tick.isMultiple(of: 4) ? 8 : 5
+                let rect = CGRect(x: size.width * CGFloat(tick) / 48, y: 13 - height, width: 1, height: height)
+                context.fill(Path(rect), with: .color(.secondary.opacity(0.48)))
+            }
             for range in row.recorded ?? [] {
                 let x = span.fraction(range.from)
                 context.fill(
                     Path(
                         CGRect(
-                            x: x * size.width, y: 7, width: max(0, span.fraction(range.to) - x) * size.width,
-                            height: 10)), with: .color(.teal.opacity(0.6)))
+                            x: x * size.width, y: 19, width: max(0, span.fraction(range.to) - x) * size.width,
+                            height: 8)), with: .color(.secondary.opacity(0.44)))
             }
             for mark in row.events ?? [] {
                 let x = span.fraction(mark.from)
                 context.fill(
-                    Path(ellipseIn: CGRect(x: x * size.width - 4, y: 8, width: 8, height: 8)),
-                    with: .color(.orange))
+                    Path(ellipseIn: CGRect(x: x * size.width - 5, y: 18, width: 10, height: 10)),
+                    with: .color(Iris.orange))
             }
             context.fill(
-                Path(CGRect(x: position * size.width - 1, y: 0, width: 2, height: 24)), with: .color(.primary))
-        }.background(.secondary.opacity(0.1), in: .rect(cornerRadius: 6)).accessibilityLabel(L.recorded)
+                Path(CGRect(x: position * size.width - 1, y: 0, width: 2, height: size.height)),
+                with: .color(Iris.accent))
+        }.accessibilityLabel(L.recorded)
     }
 }
 struct ExportView: View {
@@ -350,7 +388,7 @@ struct ExportView: View {
                     if busy { ProgressView(value: progress) }
                     Button(L.export) { job = Task { await makeFile() } }.disabled(start >= end || busy)
                 }
-            }.navigationTitle(L.export).toolbar { Button(L.done) { dismiss() } }
+            }.irisList().navigationTitle(L.export).toolbar { Button(L.done) { dismiss() } }
         }.onDisappear {
             job?.cancel()
             if let file { try? FileManager.default.removeItem(at: file) }

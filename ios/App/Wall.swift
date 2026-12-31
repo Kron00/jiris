@@ -33,15 +33,16 @@ struct Wall: View {
                 let list = ordered
                 let hero = size == 0 && width != .regular
                 let columns = type.isAccessibilitySize ? 1 : size == 1 ? 1 : width == .regular ? 3 : 2
-                VStack(spacing: 10) {
+                VStack(spacing: 4) {
                     if hero, let first = list.first { tile(first) }
                     LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns), spacing: 10
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 4
                     ) {
                         ForEach(list.dropFirst(hero ? 1 : 0)) { camera in tile(camera) }
                     }
-                }.padding(.horizontal, 14).padding(.vertical, 6)
+                }.padding(.top, 10)
             }
+            .defaultScrollAnchor(store.cameras.count == 1 ? .center : .top, for: .alignment)
             .onScrollPhaseChange { _, phase in
                 motion.scrolling = phase.isScrolling
                 #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
@@ -58,14 +59,15 @@ struct Wall: View {
                 .onAppear { Diagnostics.sample() }
             #endif
             .overlay {
-                if store.cameras.isEmpty { ContentUnavailableView(L.noCameras, systemImage: "video.slash") }
+                if store.cameras.isEmpty { EmptyScene(title: L.noCameras, symbol: "video.slash") }
             }
             .task(id: ordered.first?.id) {
                 if let first = ordered.first { await Frames.rememberFirst(store.api, id: first.id) }
             }
-            .navigationTitle(L.live)
+            .background(Iris.canvas)
+            .irisTitle(L.live)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
                         AccountView()
                     } label: {
@@ -135,7 +137,7 @@ struct WallTile: View {
         } label: {
             PictureView(camera: camera, playback: playback, preview: playback.preview, showVideo: active)
                 .aspectRatio(16 / 9, contentMode: .fit)
-                .clipShape(.rect(cornerRadius: 16))
+                .clipped()
         }
         .buttonStyle(.plain).accessibilityIdentifier("camera." + camera.id)
         .onGeometryChange(for: Int.self) { [scale] proxy in
@@ -197,7 +199,7 @@ struct LayoutEditor: View {
                 ForEach(cameras) { Text($0.title) }.onMove { cameras.move(fromOffsets: $0, toOffset: $1) }
             }
             .environment(\.editMode, .constant(.active))
-            .navigationTitle(L.layout)
+            .irisList().navigationTitle(L.layout)
             .toolbar {
                 Button(L.done) {
                     Task {
@@ -221,6 +223,7 @@ struct PictureView: View {
     let preview: UIImage?
     var showVideo = true
     var scale: CGFloat = 1
+    var expanded = false
     var body: some View {
         let live = showVideo && playback.state == .live && camera.status.state == "online"
         Color(white: 0.085)
@@ -235,19 +238,18 @@ struct PictureView: View {
             }
             .overlay {
                 if !live {
-                    Label(playback.capacityLimited ? L.tooManyViewers : L.notLive, systemImage: "video.slash.fill")
-                        .font(.callout.bold()).foregroundStyle(
-                            .orange
-                        )
-                        .padding(5).background(.black.opacity(0.75), in: .capsule)
+                    let offline = camera.status.state != "online"
+                    let warning = playback.capacityLimited ? L.tooManyViewers : offline ? L.offline : L.notLive
+                    Label(warning, systemImage: offline ? "wifi.slash" : "video.slash.fill")
+                        .font(.caption.bold()).multilineTextAlignment(.center)
+                        .foregroundStyle(Iris.videoWarning)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(.black.opacity(0.8), in: .capsule)
+                        .padding(.bottom, 16)
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                HStack(spacing: 6) {
-                    if live { Circle().fill(.mint).frame(width: 7, height: 7).accessibilityLabel(L.live) }
-                    Text(camera.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-                }.padding(.horizontal, 10).padding(.vertical, 6).background(.black.opacity(0.62), in: .capsule)
-                    .padding(8)
+                MediaCaption(name: camera.title, live: live, expanded: expanded)
             }
             .foregroundStyle(.white)
             .accessibilityElement(children: .combine)
@@ -272,16 +274,28 @@ struct CameraView: View {
     @State private var pipRequested = false
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Iris.black.ignoresSafeArea()
+            if height != .compact {
+                RadialGradient(
+                    colors: [Iris.orange.opacity(0.14), .clear],
+                    center: .center, startRadius: 80, endRadius: 390
+                )
+                .ignoresSafeArea().accessibilityHidden(true)
+            }
             let active = phase == .active || playback.pip?.isPictureInPictureActive == true
             let handoff = active && playback.state != .live && sub.state == .live
             ZStack {
                 if handoff {
-                    PictureView(camera: camera, playback: sub, preview: sub.preview, scale: zoom * magnification)
+                    PictureView(
+                        camera: camera, playback: sub, preview: sub.preview, scale: zoom * magnification,
+                        expanded: height != .compact)
                 }
-                PictureView(camera: camera, playback: playback, preview: sub.preview, scale: zoom * magnification)
-                    .opacity(handoff ? 0 : 1)
-                    .accessibilityIdentifier(playback.state == .live ? "camera.main.ready" : "camera.main.waiting")
+                PictureView(
+                    camera: camera, playback: playback, preview: sub.preview, scale: zoom * magnification,
+                    expanded: height != .compact
+                )
+                .opacity(handoff ? 0 : 1)
+                .accessibilityIdentifier(playback.state == .live ? "camera.main.ready" : "camera.main.waiting")
             }
             .task(
                 id: Request(
@@ -320,29 +334,36 @@ struct CameraView: View {
                 HStack {
                     Button(L.close, systemImage: "xmark") { dismiss() }.accessibilityIdentifier("camera.close")
                     Spacer()
+                    if height != .compact {
+                        Image("Wordmark").resizable().scaledToFit().frame(width: 82)
+                            .accessibilityLabel(L.brand)
+                    }
                 }
                 Spacer()
                 ScrollView(.horizontal) {
-                    HStack(spacing: 16) {
+                    HStack(spacing: 12) {
                         if camera.can?.audio != false {
                             Button(
                                 playback.muted ? L.listen : L.mute,
                                 systemImage: playback.muted ? "speaker.slash.fill" : "speaker.wave.2.fill"
                             ) { playback.muted.toggle() }
+                            .accessibilityLabel(playback.muted ? L.listen : L.mute)
                         }
                         Button(L.snapshot, systemImage: "camera.fill") { Task { await saveImage() } }
+                            .accessibilityLabel(L.snapshot)
                         if AVPictureInPictureController.isPictureInPictureSupported() {
                             Button(L.pip, systemImage: "pip.enter") {
                                 hls = true
                                 pipRequested = true
-                            }
+                            }.accessibilityLabel(L.pip)
                         }
-                    }.padding(4)
-                }.scrollBounceBehavior(.basedOnSize).fixedSize(horizontal: height != .compact, vertical: true)
+                    }.labelStyle(CameraActionLabel()).padding(4)
+                }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center, for: .alignment)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding().buttonStyle(.glass).controlSize(.large).labelStyle(.iconOnly)
         }
-        .preferredColorScheme(.dark).tint(.white)
+        .tint(.white)
         .task(id: pipRequested) {
             guard pipRequested else { return }
             defer { pipRequested = false }
