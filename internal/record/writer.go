@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Kron00/jiris/internal/media"
@@ -186,7 +187,7 @@ func (w *Writer) open(f *media.Frame) error {
 		start = w.after.Add(off / 8)
 	}
 	w.after, w.opened = time.Time{}, f.Time
-	name := filepath.Join(w.CameraID, start.Format("2006-01-02"), start.Format("15"), start.Format("04-05.000")+".mp4")
+	name := Name(w.CameraID, start)
 	path := filepath.Join(w.Folder, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
@@ -348,6 +349,22 @@ func (w *Writer) Close() error {
 	default:
 	}
 	return err
+}
+
+// The names of files are camera/day/hour/minute-second, in UTC. Without .mp4: Go would read its 4 as the minute.
+const names = "2006-01-02/15/04-05.000"
+
+// Name is where the file of a camera that starts at this time is, below the folder of all recordings.
+func Name(cameraID string, start time.Time) string {
+	return filepath.Join(cameraID, filepath.FromSlash(start.UTC().Format(names))+".mp4")
+}
+
+// ReadName is the other way. ok says if it is the name of a recording.
+func ReadName(name string) (cameraID string, start time.Time, ok bool) {
+	cameraID, at, _ := strings.Cut(filepath.ToSlash(name), "/")
+	at, ok = strings.CutSuffix(at, ".mp4")
+	start, err := time.Parse(names, at)
+	return cameraID, start, ok && err == nil && cameraID != ""
 }
 
 func scale(ticks int64, rate int) time.Duration {
