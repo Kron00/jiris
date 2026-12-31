@@ -51,31 +51,33 @@ struct EventView: View {
         ) {
             EmptyView()
         } transport: { full, expand in
-            HStack(spacing: 4) {
-                if recorded {
-                    PlayerButton(
-                        playing ? L.pause : L.play,
-                        finished ? "arrow.counterclockwise" : playing ? "pause.fill" : "play.fill", "event.play"
-                    ) {
-                        if playing {
-                            stream.pause()
-                            playing = false
-                        } else {
-                            play(from: finished ? range.from : position)
-                        }
-                    }.frame(width: 44)
-                    scrub
-                } else {
-                    Spacer()
+            if recorded || full {
+                HStack(spacing: 4) {
+                    if recorded {
+                        PlayerButton(
+                            playing ? L.pause : L.play,
+                            finished ? "arrow.counterclockwise" : playing ? "pause.fill" : "play.fill", "event.play"
+                        ) {
+                            if playing {
+                                stream.pause()
+                                playing = false
+                            } else {
+                                play(from: finished ? range.from : position)
+                            }
+                        }.frame(width: 44)
+                        scrub
+                    } else {
+                        Spacer()
+                    }
+                    expand.frame(width: 44)
                 }
-                expand.frame(width: 44)
+                .padding(.horizontal, 6).padding(.vertical, 5)
             }
-            .padding(.horizontal, 6).padding(.vertical, 5)
         } details: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(L.label(event.label)).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    Text([name, Self.timestamp(event.startedAt)].joined(separator: " · "))
+                    Text(Self.timestamp(event.startedAt))
                         .font(.subheadline).foregroundStyle(.secondary)
                     note
                     actions
