@@ -30,9 +30,8 @@ For agents. Update it when you finish a part.
 
 ## Next
 
-1. Install on a real PC, with a real Tailscale key and a Coral. Then the first release
-   (`docs/releases.md`).
-2. The iOS app on TestFlight.
+1. Install on a real PC, with a real Tailscale key.
+2. The real cameras of the owner, next to Blue Iris, and then tune what they need.
 3. A Coral and a graphics chip in a real PC. So far only tests with the CPU.
 4. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
    only when somebody needs them.

@@ -31,7 +31,8 @@ The same commit gives the same `app.tar.zst`. To check a release, check out its 
 
 A PC goes back by itself when the new recorder is not healthy. To take back a release that is healthy
 but wrong, publish a higher number. Until that is out, `gh release edit vVERSION --prerelease` keeps
-PCs that do not have it yet on the release before.
+PCs that do not have it yet on the release before. Releases of this repo are immutable: nobody can change
+the files of one, and a number that was used cannot be used again.
 
 ## What a release can change on a PC
 

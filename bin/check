@@ -14,8 +14,8 @@ trap 'rm -rf "$logs"' EXIT
 # A process for each file, because many of these tests wait.
 check_python() { printf '%s\n' tests/test_*.py | sed 's|tests/||' | xargs -P 6 -n 1 python3 -m unittest discover tests -p; }
 check_vet() { go vet ./...; }
-# After the Python tests. The test camera (internal/testcam) picks a free port and opens it a moment
-# later, and the many small servers of those tests can take it in between.
+# After the Python tests. The MQTT test picks a free port and opens it a moment later, and the many
+# small servers of those tests can take it in between.
 check_go() {
   while [[ -e $logs/python.runs ]]; do sleep 0.2; done
   go test -race ./...

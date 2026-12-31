@@ -77,7 +77,14 @@ func (a *Server) setup(ctx context.Context, text []byte) error {
 		value               any
 	}
 	var things []thing
-	add := func(kind, id, operation string, v any, change json.RawMessage, check func() error) error {
+	add := func(kind, id, operation string, v any, change json.RawMessage, check func() error) (err error) {
+		defer func() {
+			if err != nil && kind != store.Settings { // say which one of the list
+				var named struct{ Name string }
+				json.Unmarshal(change, &named)
+				err = fmt.Errorf("%q: %w", named.Name, err)
+			}
+		}()
 		if err := model.Patch(v, change); err != nil {
 			return fmt.Errorf("%s: %w", kind, err)
 		}

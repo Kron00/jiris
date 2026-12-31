@@ -23,7 +23,8 @@ echo "started $disk $(date +%T)" >"$status"
 trap 'echo "failed: line $LINENO, exit $?" >"$status"' ERR
 # The file comes first: a closed terminal cannot show the message.
 fail() { echo "failed: $*" >"$status"; echo "$*" >&2; exit 1; }
-trap 'fail "stopped before writing finished. Do not use this USB drive; run stick/flash.sh again."' INT TERM HUP
+stopped="stopped before anything was written. The USB drive is unchanged."
+trap 'fail "$stopped"' INT TERM HUP
 [[ -s $iso ]] || fail "no ISO found at $iso. Run stick/build.sh first."
 # Disk names move when a drive is plugged in again, so compare what the disk is.
 expected=${2:-}
@@ -43,6 +44,7 @@ confirm() { # <model and size>
 fits() { # <bytes on the disk>
   [[ -z $1 ]] || (($1 >= size)) || fail "$disk is too small for the JIris installer. Nothing was written. Use a USB drive of 8 GB or more."
 }
+halfway="stopped while writing. This USB drive is not usable until you run stick/flash.sh again."
 broken="writing or verifying failed. See the error above, then try another USB port or another USB drive."
 
 # Turns dd progress into a percentage here and in the status file. Other lines,
@@ -93,6 +95,7 @@ if [[ $(uname -s) == Darwin ]]; then
   sudo -v
   diskutil unmountDisk "/dev/$disk"
   [[ $(identity) == "$before" ]] || fail "$disk changed before writing started. Nothing was written. Check the drive and run stick/flash.sh again."
+  stopped=$halfway
   # One sudo for write and check: a slow stick outlasts sudo's 5-minute cache.
   # cmp shows no progress, so a second dd feeds it.
   sudo bash -c 'set -eo pipefail
@@ -139,6 +142,7 @@ else
     [[ ( $type == disk || $type == part ) && -z $mount ]] || fail "$dev is still mounted or in use. Nothing was written. Close anything using it and try again."
   done <<<"$check"
   [[ $(identity) == "$before" ]] || fail "$dev changed before writing started. Nothing was written. Check the drive and run stick/flash.sh again."
+  stopped=$halfway
   # Hold the disk exclusively while writing. This also catches mounts in
   # other namespaces and keeps verification in the same sudo session.
   sudo python3 -I - "$iso" "$dev" "$size" <<'PYTHON' 2>&1 | progress "$size" || fail "$broken"

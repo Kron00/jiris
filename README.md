@@ -6,12 +6,12 @@ JIris is an operating system for a network camera recorder (NVR), built on Ubunt
 
 Version 0.1 is early software. So far it has been tested in virtual machines and with CPU object detection. Real PC installs and hardware accelerators have not yet been tested on physical hardware.
 
-There is no web interface and no Android app. The recorder serves an API (`api/openapi.yaml`), an iOS app (`ios/`), the `jiris` CLI, and an MCP server at `/mcp`. Nothing leaves the recorder unless you turn it on.
+There is no web interface and no Android app. The recorder serves an API (`api/openapi.yaml`) used by the iOS app (`ios/`), the `jiris` CLI, and the MCP server at `/mcp`. It checks GitHub for new releases and the Ubuntu, Tailscale, and Cloudflare package servers for updates. It needs no cloud account and sends no telemetry; video, pictures, and events leave the recorder only when you turn on remote access, notifications, or an archive.
 
 ## What it does today
 
 - **Unattended installer (`stick/`):** Based on t3os 0.0.9. Sets up LVM storage with separate XFS volumes for settings and recordings, networking, Tailscale, firewall rules, and watchdogs. Can load initial cameras, modes, and alert rules from a JSON file on the stick.
-- **Continuous recording (`jirisd`):** Records RTSP cameras (H.264, H.265, AAC, Opus, G.711) into one-minute fragmented MP4 files with one-second fragments. A power cut loses at most one fragment, and phones play files without transcoding.
+- **Continuous recording (`jirisd`):** Records RTSP cameras (H.264, H.265, AAC, Opus, G.711) into one-minute fragmented MP4 files with one-second fragments. A power cut loses about the last three seconds, and phones play files without transcoding.
 - **Live video and playback:** Live viewing over WebRTC and HLS, timeline playback, snapshots, clip exports, and timelapses.
 - **Discovery:** Finds cameras on the local network with ONVIF and tests an address before adding it.
 - **Motion and object detection (`jiris-detect`):** Runs motion detection, tracking, zones, and object detection (people, cars, dogs, cats, and other COCO labels) in a separate process so a driver crash cannot interrupt recording. Supports automatic failover between accelerators and falls back to the CPU.
@@ -29,7 +29,7 @@ There is no web interface and no Android app. The recorder serves an API (`api/o
   - **Google Coral (USB):** Supported via `libedgetpu` and `libusb-1.0-0` (`mobiledet-320` or `efficientdet-lite1-384`). Not yet tested on real hardware.
   - **Google Coral (PCIe):** Requires out-of-tree `gasket` and `apex` kernel modules, which are not bundled. Not yet tested on real hardware.
   - **Intel GPU / NPU:** OpenVINO is bundled; Intel graphics also uses `intel-opencl-icd`. Intel NPU requires Intel's user driver, which Ubuntu 26.04 does not include. Not yet tested on real hardware.
-  - **NVIDIA GPU:** GTX 16, RTX 20, or newer with Ubuntu 26.04's NVIDIA driver (595), plus an optional ~1.3 GB runtime download run as root (`/opt/jiris/current/detector/bin/jiris-detect fetch-nvidia`). Not yet tested on real hardware.
+  - **NVIDIA GPU:** GTX 16, RTX 20, or newer. JIris 0.1 does not install the NVIDIA driver; install Ubuntu 26.04's NVIDIA driver (595) yourself, then run the ~1.3 GB runtime download as root (`/opt/jiris/current/detector/bin/jiris-detect fetch-nvidia`). Not yet tested on real hardware.
 
 ## Making a USB stick and installing
 
@@ -83,7 +83,7 @@ The iOS app is not in the App Store. The owner shares it through TestFlight or b
 
 ## Updates
 
-Releases are built reproducibly with `bin/bundle`, signed offline on the owner's computer with `bin/publish` (never in GitHub Actions), and published to GitHub Releases.
+Releases are built reproducibly with `bin/bundle`, signed on the owner's computer with `bin/publish` (never in GitHub Actions), and published to GitHub Releases. Only the spare key is meant to be kept offline.
 
 Each recorder checks GitHub Releases every hour (`jiris-update`), verifies the signature against `/etc/jiris/release-signers`, and installs newer releases without touching recordings or local edits to system files. After switching versions and restarting `jirisd`, the updater runs a health check and rolls back automatically if it fails. If power is lost during an update, `jiris-update recover` finishes or undoes it at the next boot.
 
@@ -91,16 +91,16 @@ Each recorder checks GitHub Releases every hour (`jiris-update`), verifies the s
 
 - Physical PC verification with a real Tailscale key and a Google Coral.
 - Hardware testing for Google Coral (USB and PCIe), Intel GPU/NPU, and NVIDIA GPU object detection.
-- TestFlight distribution of the iOS app.
+- Public download of the iOS app (TestFlight is private, with no public link).
 - PTZ control, two-way audio, and license plate recognition.
 
 ## License
 
-[TODO: add JIris license name and LICENSE file — not present in the repository yet.]
+JIris's own code does not have a license yet: it is public to read, and no rights to use, change, or share it are given until the owner chooses one. Parts from other projects keep their own licenses, listed below.
 
 Third-party notices are in `LICENSES/`:
 
 - Installer code derived from t3os is under the MIT License (`LICENSES/t3os-MIT.txt`).
-- Bundled object-detection packages and models use Apache-2.0 and BSD-3-Clause licenses (`LICENSES/detector.md`, `LICENSES/Apache-2.0.txt`). Optional NVIDIA runtime components are downloaded directly by the box when enabled and are not redistributed by JIris.
+- Bundled object-detection packages and models use Apache-2.0 and BSD-3-Clause licenses, and the bundled `numpy` package includes GCC runtime libraries under GPL-3.0 with the GCC Runtime Library Exception (`LICENSES/detector.md`, `LICENSES/Apache-2.0.txt`). Optional NVIDIA runtime components are downloaded directly by the box when enabled and are not redistributed by JIris. Licenses for the recorder's Go libraries are in `LICENSES/go.txt`.
 
 Created in [T3 Code](https://t3.codes).
