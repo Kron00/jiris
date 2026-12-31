@@ -28,10 +28,15 @@ For agents. Update it when you finish a part.
 - For agents: an MCP server at `/mcp` and the command `jiris`, both made from the contract
   (`internal/agent`).
 
+- Tried with real cameras (4K, H.265, 12 pictures a second) over a slow line: no picture lost in four
+  minutes, and live video started within three seconds.
+- Release 0.1.0 is out, and the owner's app is on TestFlight. A timer on the owner's computer keeps it
+  there (`ios/README.md`).
+
 ## Next
 
 1. Install on a real PC, with a real Tailscale key.
-2. The real cameras of the owner, next to Blue Iris, and then tune what they need.
+2. Days with the real cameras of the owner, next to Blue Iris, and then tune zones and limits.
 3. A Coral and a graphics chip in a real PC. So far only tests with the CPU.
 4. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
    only when somebody needs them.
