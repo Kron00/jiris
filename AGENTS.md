@@ -59,6 +59,7 @@ change this repo.
   agents all use the same API. A setting that only a screen can change is a bug.
 - **Simple and fast.** The app has a live wall, one camera, playback, events, exports and settings. Do not
   add a screen or an option that nobody asked for. Measure how long a picture takes to appear.
+- **The app is dark only.** The owner decided it on 2026-12-31. No light colors, and no setting for it.
 - **Recording comes first.** Detection, the app and updates may fail or restart. Recording must
   go on. Never put work in the recording path that can block it.
 - **Updates are automatic and can be undone.** A box takes signed releases from this repo's GitHub
