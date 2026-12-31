@@ -7,7 +7,7 @@
 #   screen.sh failed                        red: the error-commands of autoinstall.yaml
 #   screen.sh detail                        prints what step 2 does right now
 #
-# A code never changes its meaning. People send a photo of it to their agent.
+# A code never changes its meaning. People send a photo of it to who helps them.
 # TERMINAL, STATE, LOG, MOUNTS and CASPER are for tests.
 set -u
 here=$(dirname "$0")
@@ -26,7 +26,7 @@ at=$(cat "$run/step" 2>/dev/null || echo 1)
 bar() { printf '%s\n' "$1$(printf '%-76s' "")$off" "$1$(printf '  %-74s' "$2")$off" "$1$(printf '%-76s' "")$off" ''; }
 text() { printf '%s\n' "$1" | fold -s -w 72 | sed 's/^/  /'; }
 show() { # clears the screen and draws stdin on it
-  { printf '%s\n' "${esc}[H${esc}[2J${esc}[?25l" "  ${pink}${bold}jiris$off  ${gray}$release$off" ''; cat; } >"$tty" 2>/dev/null
+  { printf '%s\n' "${esc}[H${esc}[2J${esc}[?25l" "  ${pink}${bold}JIris$off  ${gray}$release$off" ''; cat; } >"$tty" 2>/dev/null
   # Without a screen there is nothing to switch, for example with a serial console only.
   [ "$tty" != /dev/tty8 ] || chvt 8 2>/dev/null || true
 }
@@ -38,10 +38,10 @@ callout() { # <bar color> <code> <title> <text> [<what to do>]...
     bar "$color" "$title"
     text "$what"
     if [ "$at" -lt 2 ]; then
-      printf '\n  %s\n' "${green}Nothing was erased. The disks are as they were.$off"
+      printf '\n  %s\n' "${green}Nothing was erased. Your disks were not changed.$off"
     else
       echo
-      text "The install had started to erase ${disk:-the disk}. Treat its old data as gone. Other disks were not touched."
+      text "The installer had already started erasing ${disk:-the disk}. Treat its old data as gone. Other disks were not touched."
     fi
     if [ $# -gt 0 ]; then
       printf '\n  %s\n' "${bold}What to do$off"
@@ -52,9 +52,9 @@ callout() { # <bar color> <code> <title> <text> [<what to do>]...
         printf '%s\n' "$line" | fold -s -w 68 | sed "1s/^/  $mark/; 2,\$s/^/     /"
       done
     fi
-    [ "$color" = "$red_bar" ] || printf '\n  %s\n' "Not clear? Take a photo of this screen and give it to your agent."
+    [ "$color" = "$red_bar" ] || printf '\n  %s\n' "Need help? Take a photo of this screen with the code below."
     printf '\n  %s\n' \
-      "${gray}Code $code. The log is on Alt+F1, and Alt+F8 comes back here.$off"
+      "${gray}Code $code. Press Alt+F1 for the log, Alt+F8 to return here.$off"
   } | show
 }
 # Ubuntu's installer says nothing during its long copy, so look at what it does. It unpacks
@@ -81,8 +81,8 @@ step)
   echo "$2" >"$run/step"
   i=0
   {
-    [ "$2" = 4 ] && bar "$pink_bar" "INSTALLED. IT RESTARTS NOW" || bar "$pink_bar" "INSTALLING"
-    for name in "Check the disks" "Install Ubuntu${disk:+ on $disk}" "Add jiris" "Restart"; do
+    [ "$2" = 4 ] && bar "$pink_bar" "INSTALL COMPLETE. RESTARTING NOW" || bar "$pink_bar" "INSTALLING JIRIS"
+    for name in "Check disks" "Install Ubuntu${disk:+ on $disk}" "Install JIris" "Restart"; do
       i=$((i + 1))
       # A line of more than 80 columns moves the line for `detail`.
       [ ${#name} -le 70 ] || name="$(printf '%.67s' "$name")..."
@@ -97,12 +97,11 @@ step)
     done
     echo
     if [ "$2" = 4 ]; then
-      # copy: placeholder
-      text "Remove the USB drive when this screen goes black, not before. Then the PC sets itself up. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
+      text "Wait until this screen goes black, then remove the USB drive. The PC will restart and finish setting itself up in 5 to 15 minutes, or longer on a slow network. Progress appears on this screen."
     else
-      text "This takes about 5 minutes. Leave the USB drive in, and do not turn the PC off."
+      text "This takes about 5 minutes. Leave the USB drive plugged in and do not turn the PC off."
     fi
-    printf '\n  %s\n' "${gray}The log is on Alt+F1, and Alt+F8 comes back here.$off"
+    printf '\n  %s\n' "${gray}Press Alt+F1 for the log, Alt+F8 to return here.$off"
   } | show
   # A clock that moves says that the installer is not stuck. It ends with the restart or a stop.
   [ "$2" = 1 ] && [ "$tty" = /dev/tty8 ] || exit 0
@@ -138,15 +137,15 @@ failed)
     grep -iE 'error|fail|cannot|can.t|unable|not |no such|no space|denied|missing|invalid' | tail -n 1 |
     sed -E 's/^ *(Stderr: *)?//' | tr -d '\033' | cut -c1-300)
   case $at in
-  1) code=CHECK-FAILED part="while it checked the disks" ;;
-  2) code=UBUNTU-FAILED part="while it installed Ubuntu" ;;
-  *) code=JIRIS-FAILED part="while it added jiris" ;;
+  1) code=CHECK-FAILED part="while checking the disks" ;;
+  2) code=UBUNTU-FAILED part="while installing Ubuntu" ;;
+  *) code=JIRIS-FAILED part="while installing JIris" ;;
   esac
-  callout "$red_bar" "$code" "THE INSTALL FAILED" "The installer broke $part. The last error was:
+  callout "$red_bar" "$code" "INSTALL FAILED" "The installer stopped $part. The last error was:
 
-${reason:-No error text. The log has the details.}" \
-    "Press Ctrl+Alt+Del to restart, and try once more." \
-    "Does it stop here again? Give a photo of this screen to your agent, or open an issue: github.com/Kron00/jiris/issues"
+${reason:-No error message was found. Press Alt+F1 to read the log.}" \
+    "Press Ctrl+Alt+Del to restart and try again." \
+    "If it stops here again: take a photo of this screen and open an issue at github.com/Kron00/jiris/issues."
   ;;
 *)
   echo "usage: screen.sh step N | stop CODE TITLE TEXT [DO]... | failed" >&2

@@ -26,8 +26,8 @@ while set -- "$media"/slaves/* && [ -e "$1" ]; do media=$(readlink -f "$1"); don
 media=$(basename "$media")
 # Without this drive, the list below could offer the drive that the installer runs from.
 [ -e "/sys/block/$media" ] || stop BOOT-DRIVE-UNKNOWN "THE INSTALLER CANNOT FIND ITS OWN USB DRIVE" \
-  "It cannot tell which drive it runs from, so it cannot be sure that it leaves that drive alone." \
-  "Write the installer to a whole USB drive with stick/flash.sh, and start the PC from that one."
+  "The installer cannot tell which drive it booted from, so it stopped to avoid overwriting the wrong disk." \
+  "Write the installer to a whole USB drive with stick/flash.sh, then boot the PC from that drive."
 
 # Internal disks: not the installer, no USB drives and no SD cards. Under 100 MB,
 # it is a floppy drive, an empty card reader or a boot area of eMMC. The best one
@@ -40,20 +40,20 @@ disks=$(lsblk -dbnro NAME,TYPE,SIZE,ROTA,TRAN | while read -r disk type size rot
   echo "$rank $size $disk"
 done | sort -k1,1n -k2,2nr)
 [ -n "$disks" ] || stop NO-DISK "NO INTERNAL DISK FOUND" \
-  "The installer sees no disk in this PC that it can use. USB drives and SD cards do not count." \
-  "Open the firmware setup of the PC, and set the storage mode to AHCI, not RAID or RST." \
-  "Restart and try again."
+  "No usable internal disk was found in this PC. USB drives and SD cards cannot be used." \
+  "Open the PC firmware settings and set storage mode to AHCI (not RAID or RST)." \
+  "Restart the PC and try again."
 size=$(echo "$disks" | head -n 1 | cut -d' ' -f2)
 target=$(echo "$disks" | head -n 1 | cut -d' ' -f3)
-[ "$size" -ge 30000000000 ] || stop DISK-TOO-SMALL "THE DISK IS TOO SMALL" \
-  "$(describe "$target") is too small. jiris needs a disk of 30 GB or more." "Use a PC with a larger disk."
+[ "$size" -ge 30000000000 ] || stop DISK-TOO-SMALL "DISK IS TOO SMALL" \
+  "$(describe "$target") is too small. JIris requires an internal disk of at least 30 GB." "Install a larger internal disk or use another PC."
 # ERASE cannot ask which disk to take, so it works only when there is one.
 names=$(echo "$disks" | cut -d' ' -f3)
 several() { # <code> <title>
-  stop "$1" "$2" "ERASE works only when the PC has one internal disk. This one has:
+  stop "$1" "$2" "ERASE only runs when the PC has a single internal disk, so no other disk can be overwritten by mistake. Found:
 $(for disk in $names; do describe "$disk"; done)" \
-    "Turn the PC off, and disconnect each disk that you want to keep. Or turn it off in the firmware setup." \
-    "Start the installer again. Press the down arrow within 5 seconds, and pick ERASE."
+    "Turn the PC off and disconnect every internal disk you want to keep (or disable it in firmware settings)." \
+    "Start the installer again. Press the down arrow within 5 seconds and pick ERASE ALL DATA."
 }
 
 if ! grep -Eq '(^| )jiris\.erase( |$)' /proc/cmdline; then
@@ -63,13 +63,13 @@ if ! grep -Eq '(^| )jiris\.erase( |$)' /proc/cmdline; then
     children=$(lsblk -nro NAME "/dev/$disk")
     signatures=$(wipefs --no-act --noheadings --output TYPE "/dev/$disk") || signatures=unreadable
     [ "$children" != "$disk" ] || [ -n "$signatures" ] || continue
-    [ "$names" = "$target" ] || several DISKS-NOT-EMPTY "THIS PC HAS SEVERAL DISKS, AND ONE HAS DATA ON IT"
-    stop DISK-NOT-EMPTY "THIS PC ALREADY HAS DATA ON ITS DISK" "$(describe "$disk") is not empty." \
-      "If jiris just finished installing: remove the USB drive, and press Ctrl+Alt+Del." \
-      "If you want to delete everything on this disk and install jiris: press Ctrl+Alt+Del. At the menu, press the down arrow within 5 seconds, and pick ERASE."
+    [ "$names" = "$target" ] || several DISKS-NOT-EMPTY "MULTIPLE INTERNAL DISKS FOUND, AND ONE HAS DATA"
+    stop DISK-NOT-EMPTY "EXISTING DATA FOUND ON INTERNAL DISK" "$(describe "$disk") is not empty. The automatic install will not overwrite existing data." \
+      "If JIris just finished installing: remove the USB drive and press Ctrl+Alt+Del to start JIris." \
+      "If you want to erase everything on $(describe "$disk") and install JIris: press Ctrl+Alt+Del, press the down arrow within 5 seconds at the boot menu, and pick ERASE ALL DATA."
   done
 elif [ "$names" != "$target" ]; then
-  several SEVERAL-DISKS "THIS PC HAS MORE THAN ONE INTERNAL DISK"
+  several SEVERAL-DISKS "MORE THAN ONE INTERNAL DISK FOUND"
 fi
 
 # Without room in the firmware for a boot entry, GRUB stops the install, and by then the disk is
@@ -82,8 +82,8 @@ room=$(stat -f -c '%b %a' "$vars" 2>/dev/null) || room="0 0"
 if mountpoint -q "$vars" && [ "${room% *}" -gt 0 ] && [ "${room#* }" -lt 4096 ]; then
   nvram=false
   echo "jiris: the firmware has only ${room#* } bytes for a boot entry. GRUB goes only into EFI/BOOT."
-  mount -o remount,ro "$vars" || stop NO-BOOT-ENTRY "THE PC CANNOT STORE A BOOT ENTRY" \
-    "Its firmware has no room for one." "Open the firmware setup of the PC, load the default settings, and try again."
+  mount -o remount,ro "$vars" || stop NO-BOOT-ENTRY "FIRMWARE HAS NO SPACE FOR A BOOT ENTRY" \
+    "The PC firmware has no free space to save a new boot entry." "Open the PC firmware settings, reset to defaults, and try again."
 fi
 
 echo "jiris: installing on $(describe "$target"). Other disks stay as they are."

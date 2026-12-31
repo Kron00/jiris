@@ -60,7 +60,7 @@ mount_storage() {
 make_user() {
   id jiris &>/dev/null || useradd --system --home-dir /srv/jiris --no-create-home --shell /usr/sbin/nologin jiris
   if (($(id -u jiris) >= 1000)) || [[ $(getent passwd jiris) != *:/usr/sbin/nologin ]]; then
-    echo "the login user has the name jiris, and the recorder needs it" # copy: placeholder
+    echo "the login user cannot be named jiris because the recorder uses that name. Rebuild the stick with another JIRIS_USER."
     return 1
   fi
 }

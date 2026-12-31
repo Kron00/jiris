@@ -33,7 +33,7 @@ if ((${#errors[@]})); then
   {
     echo "ERROR: kernel $kernel has a problem on this machine."
     printf '  %s\n' "${errors[@]}"
-    echo "  To use another kernel: restart, press Esc, and pick it under Advanced options." # copy: placeholder
+    echo "  To use the older kernel: restart, press Esc, pick it in Advanced options."
   } >"$out"
   chmod 644 "$out"
   # agetty reads backslashes as escapes.

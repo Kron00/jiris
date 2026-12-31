@@ -20,24 +20,29 @@ steps=7 # in jiris-firstboot
 case $status in
   "waiting for internet: no network card"*)
     color=$yellow_bar title="NO NETWORK CARD FOUND"
-    text="Plug in a USB Ethernet adapter with a cable. Setup goes on by itself." ;;
+    text="Plug in a USB Ethernet adapter with a network cable.
+  Setup continues automatically." ;;
   "waiting for internet"*)
-    color=$yellow_bar title="NO INTERNET YET"
-    text="Plug in a network cable. If you use Wi-Fi: is the PC near the router, and was the
-  password right? Setup goes on by itself as soon as it is online." ;;
+    color=$yellow_bar title="NO INTERNET CONNECTION"
+    text="Plug in a network cable. If using Wi-Fi, check that the PC is in range
+  and that the Wi-Fi password on the stick was right. Setup continues
+  automatically once online." ;;
   *" failed, retrying in "*)
-    color=$yellow_bar title="A STEP FAILED. IT TRIES AGAIN BY ITSELF"
-    text="You do not have to do anything yet. Is this still here in 15 minutes? Then give
-  your agent a photo of this screen." ;;
+    color=$yellow_bar title="SETUP STEP FAILED, RETRYING AUTOMATICALLY"
+    text="No action needed yet. If this screen is still here after 15 minutes,
+  take a photo of it and check the logs over SSH or open an issue at
+  github.com/Kron00/jiris/issues." ;;
   incomplete*|ready:*"(Tailscale not joined:"*)
     color=$yellow_bar title="READY, BUT SOMETHING IS MISSING"
-    text="The PC works. Give your agent a photo of this screen, and it installs the rest." ;;
+    text="The PC is running, but part of setup did not finish. Check the status
+  line below, then sign in over SSH to inspect the log and finish setup." ;;
   ready*)
     color=$green_bar title="READY"
-    text="You can take away the screen and the keyboard. Open JIris on your phone or computer." ;;
+    text="You can unplug the monitor and keyboard.
+  Open JIris on your iPhone to watch your cameras and change settings." ;;
   *)
     color=$pink_bar title="SETTING UP: STEP $(($# < steps ? $# + 1 : steps)) OF $steps"
-    text="This usually takes 5 to 15 minutes, longer on a slow network.
+    text="This usually takes 5 to 15 minutes, or longer on a slow network.
   Do not turn the PC off." ;;
 esac
 release=$(/usr/local/lib/jiris/release || echo "unknown version")

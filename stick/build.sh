@@ -66,7 +66,7 @@ field_of() { sed -n "s/^$1=//p" "$root/VERSION" 2>/dev/null || true; }
 version=$(field_of version) release_stage=$(field_of stage)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $release_stage =~ ^[a-z]*$ ]] || fail "no version in $root/VERSION"
 prefix=$(git -C "$root" rev-parse --show-prefix 2>/dev/null) && [[ -z $prefix ]] && commit=$(git -C "$root" rev-parse HEAD) ||
-  fail "cannot tell which commit $root is. Use a clone of https://github.com/Kron00/jiris" # copy: placeholder
+  fail "cannot find the Git commit for $root. Clone https://github.com/Kron00/jiris and run build.sh from that folder."
 changes=$(git -C "$root" status --porcelain -- VERSION api bin cmd detector go.mod go.sum internal stick)
 modified=$([[ -z $changes ]] && echo false || echo true)
 name=jiris-$version${release_stage:+-$release_stage}-${commit:0:7}
@@ -184,7 +184,7 @@ hash_pattern='^\$6\$(rounds=[0-9]+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$'
 user=${JIRIS_USER:-$(id -un)}
 (LC_ALL=C; [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]) || fail "JIRIS_USER '$user' is not a valid Linux user name: use a-z, 0-9, _ and -"
 # The recorder runs as jiris, and the login user can use sudo.
-[[ $user != jiris ]] || fail "the recorder uses the name jiris. Set JIRIS_USER to another name" # copy: placeholder
+[[ $user != jiris ]] || fail "the user name jiris is reserved for the recorder. Set JIRIS_USER to another name."
 # The installer stops on these names (its reserved-usernames file).
 case $user in root | admin | backup | games | news | mail | man | list | staff | users | operator | sync | sys | bin | daemon | \
   audio | video | voice | input | proxy | ftp | ssh | sudo | adm | kvm | maas | render | scanner | fuse | bind | nobody)
@@ -193,7 +193,7 @@ esac
 # The recorder refuses other names, and then it would start with none of the settings.
 name_length=$(printf %s "${JIRIS_NAME:-x}" | python3 -c 'import sys; print(len(sys.stdin.read().strip()))')
 if ((name_length < 1 || name_length > 60)) || (LC_ALL=C; [[ ${JIRIS_NAME:-} == *[[:cntrl:]]* ]]); then
-  fail "JIRIS_NAME must have 1 to 60 characters, and no tab or line break" # copy: placeholder
+  fail "JIRIS_NAME must be 1 to 60 characters with no tabs or line breaks. Set another JIRIS_NAME."
 fi
 prefix=${JIRIS_HOSTNAME_PREFIX:-jiris}
 for n in "$prefix" "${JIRIS_HOSTNAME:-ok}"; do
@@ -207,12 +207,12 @@ import json, os, sys
 try:
     with open(sys.argv[1], encoding="utf-8") as file:
         if os.fstat(file.fileno()).st_mode & 0o077:
-            sys.exit(f"build: others can read {sys.argv[1]}. Run: chmod 600 {sys.argv[1]}") # copy: placeholder
+            sys.exit(f"build: {sys.argv[1]} is readable by other users. Run: chmod 600 {sys.argv[1]}")
         setup = json.load(file)
 except (OSError, ValueError) as reason:
     sys.exit(f"build: JIRIS_SETUP: {reason}")
 if not isinstance(setup, dict) or not isinstance(setup.get("remote", {}), dict):
-    sys.exit("build: JIRIS_SETUP must be a JSON object, as the API takes it") # copy: placeholder
+    sys.exit("build: JIRIS_SETUP must be a JSON object matching the API format. Fix the file and run build.sh again.")
 print(setup.get("timezone", ""))
 PY
   )
@@ -240,14 +240,14 @@ if [[ -n ${WIFI_SSID:-} && -n ${WIFI_PASS:-} && ! $WIFI_PASS =~ ^[0-9A-Fa-f]{64}
 fi
 [[ -z ${TS_AUTHKEY_FILE:-} ]] || TS_AUTHKEY=$(tr -d '[:space:]' <"$TS_AUTHKEY_FILE")
 # The rules of the recorder for these two (internal/model/settings.go).
-[[ -z ${JIRIS_TUNNEL_TOKEN:-} ]] || fail "put the token into a file, and set JIRIS_TUNNEL_TOKEN_FILE to its name" # copy: placeholder
+[[ -z ${JIRIS_TUNNEL_TOKEN:-} ]] || fail "JIRIS_TUNNEL_TOKEN is not accepted directly. Save the token to a file and set JIRIS_TUNNEL_TOKEN_FILE to its path."
 tunnel_token=
 [[ -z ${JIRIS_TUNNEL_TOKEN_FILE:-} ]] || tunnel_token=$(tr -d '[:space:]' <"$JIRIS_TUNNEL_TOKEN_FILE")
 if [[ -n ${JIRIS_ADDRESS:-}${JIRIS_TUNNEL_TOKEN_FILE:-} ]]; then
   (LC_ALL=C; [[ ${JIRIS_ADDRESS:-} =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]) ||
-    fail "JIRIS_ADDRESS must be a name such as jiris.example.com, without https://" # copy: placeholder
+    fail "JIRIS_ADDRESS must be a domain name such as jiris.example.com, without https://."
   (LC_ALL=C; [[ ${#tunnel_token} -le 1000 && $tunnel_token =~ ^[A-Za-z0-9+/=_-]{40,}$ ]]) ||
-    fail "JIRIS_ADDRESS needs JIRIS_TUNNEL_TOKEN_FILE: a file with the token of a Cloudflare tunnel, and nothing else" # copy: placeholder
+    fail "JIRIS_ADDRESS requires JIRIS_TUNNEL_TOKEN_FILE, pointing to a file that contains only the Cloudflare Tunnel token."
 fi
 
 fetch_iso
@@ -268,7 +268,7 @@ if [[ -z $app ]]; then
 fi
 [[ -s $app ]] || fail "there is no recorder at $app. Make it with bin/bundle"
 # First boot refuses a file that is not a bundle, and that is too late.
-[[ $(zstd -dcq "$app" | tar -xO -f - manifest.json) == *'"version"'* ]] || fail "$app is not from bin/bundle" # copy: placeholder
+[[ $(zstd -dcq "$app" | tar -xO -f - manifest.json) == *'"version"'* ]] || fail "$app is not a valid JIris bundle. Build one with bin/bundle or unset JIRIS_APP."
 cp "$app" "$stage/jiris/root/usr/local/share/jiris/app.tar.zst"
 # These are public system files. cp obeys the umask, and a private mode here
 # hides user units and tools from the login user on the installed box.
@@ -281,7 +281,7 @@ echo "$build_id" >"$stage/jiris/build-id"
 printf '{"time":"%s","kind":"install","version":"%s","stage":"%s","commit":"%s","modified":%s,"build":"%s","by":"installer"}\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$version" "$release_stage" "$commit" "$modified" "$build_id" >"$stage/jiris/history.jsonl"
 release=$(python3 "$here/root/usr/local/lib/jiris/release" "$stage/jiris/history.jsonl")
-echo "build: jiris $release"
+echo "build: JIris $release"
 [[ -z $changes ]] || sed 's/^/build: changed: /' <<<"$changes"
 
 # Who may log in over SSH.
@@ -343,7 +343,7 @@ print(json.dumps(settings, ensure_ascii=False))' "${JIRIS_SETUP:-}" \
 )
 # The recorder itself checks the file, now and not on the PC.
 [[ -z ${JIRIS_SETUP:-} ]] || (cd "$root" && go run ./stick/checksetup "$stage/jiris/initial-settings.json") ||
-  fail "JIRIS_SETUP is not right" # copy: placeholder
+  fail "JIRIS_SETUP was rejected. Fix the error above and run build.sh again."
 
 if [[ -n ${WIFI_SSID:-} ]]; then
   # Apple devices type ’ for ', and routers keep it, so list both spellings.
@@ -465,21 +465,20 @@ printf '%s\n' "$link" >"$pairing"
 # What leaves this computer.
 row() { case $2 in "$HOME"/*) set -- "$1" "~${2#"$HOME"}" ;; esac; printf '  %-16s %s\n' "$1" "$2"; }
 echo
-echo "Copied from this computer to the USB drive, and from there to the PC:"
-row WHAT FROM
+echo "Included in this installer image (copied to the PC during setup):"
+row ITEM SOURCE
 row "Login name" "$user"
 row "SSH public keys" "${SSH_KEYS_FILE:-https://github.com/${GITHUB_USER:-}.keys}"
-echo "  SSH keys that can log in: $(grep -c . "$stage/jiris/authorized_keys")"
+echo "  Authorized SSH keys: $(grep -c . "$stage/jiris/authorized_keys")"
 row "SSH host key" "$keys/ssh_host_ed25519_key"
 if [[ -n ${WIFI_SSID:-} ]]; then row "Wi-Fi password" "${WIFI_PASS_FILE:-WIFI_PASS}"; fi
 if [[ -n ${TS_AUTHKEY:-} ]]; then row "Tailscale key" "${TS_AUTHKEY_FILE:-TS_AUTHKEY}"; fi
 if [[ -n ${JIRIS_PASSWORD_HASH:-} ]]; then row "Password hash" JIRIS_PASSWORD_HASH; fi
-if [[ -n ${JIRIS_SETUP:-} ]]; then row "Cameras" "$JIRIS_SETUP"; fi # copy: placeholder
-if [[ -n $tunnel_token ]]; then row "Tunnel token" "$JIRIS_TUNNEL_TOKEN_FILE"; fi # copy: placeholder
+if [[ -n ${JIRIS_SETUP:-} ]]; then row "Setup file" "$JIRIS_SETUP"; fi
+if [[ -n $tunnel_token ]]; then row "Tunnel token" "$JIRIS_TUNNEL_TOKEN_FILE"; fi
 echo
-# copy: placeholder
-echo "Pairing link. The first phone that opens it becomes the owner. It works once:"
+echo "Pairing link (keep private; works once within 1 year, first phone becomes the owner):"
 echo "  $link"
-row "Saved in" "$pairing" # copy: placeholder
+row "Saved to" "$pairing"
 echo
-echo "built $out: jiris $release (build $build_id)"
+echo "Built $out: JIris $release (build $build_id)"

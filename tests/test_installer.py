@@ -107,7 +107,7 @@ class DiskGuardTests(unittest.TestCase):
 
     def test_a_stop_says_what_to_do(self):
         message = self.install(NVME, full="nvme0n1")
-        self.assertIn("DISK-NOT-EMPTY: /dev/nvme0n1 (1T Disk) is not empty. Nothing was erased.", message)
+        self.assertIn("DISK-NOT-EMPTY: /dev/nvme0n1 (1T Disk) is not empty. The automatic install will not overwrite existing data. Nothing was erased.", message)
         self.assertIn("remove the USB drive", message)
         self.assertIn("pick ERASE", message)
 
@@ -116,7 +116,7 @@ class DiskGuardTests(unittest.TestCase):
             message = self.install(NVME, HARD_DISK, USB_SSD, full="sdc", flag=flag)
             self.assertIn({"jiris.auto": "DISKS-NOT-EMPTY: ", "jiris.erase": "SEVERAL-DISKS: "}[flag], message)
             self.assertIn("/dev/nvme0n1 (1T Disk)\n/dev/sdc (1T Disk)", message)
-            self.assertIn("disconnect each disk that you want to keep", message)
+            self.assertIn("disconnect every internal disk you want to keep", message)
             self.assertNotIn("sdd", message)  # a USB drive is not in the way
         self.assertEqual(self.install(NVME, USB_SSD, full="nvme0n1", flag="jiris.erase"), "nvme0n1")
 

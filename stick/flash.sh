@@ -17,33 +17,33 @@ here=$(cd "$(dirname "$0")" && pwd)
 isos=("$here"/.cache/jiris-*.iso) # build.sh keeps only the newest
 iso=${ISO:-${isos[0]}}
 status=$here/.cache/flash.status
-disk=${1:?usage: flash.sh diskN (macOS) or sdX (Linux)}
+disk=${1:?usage: stick/flash.sh diskN (macOS) or sdX (Linux)}
 mkdir -p "$here/.cache"
 echo "started $disk $(date +%T)" >"$status"
 trap 'echo "failed: line $LINENO, exit $?" >"$status"' ERR
 # The file comes first: a closed terminal cannot show the message.
 fail() { echo "failed: $*" >"$status"; echo "$*" >&2; exit 1; }
-trap 'fail "stopped before it finished"' INT TERM HUP
-[[ -s $iso ]] || fail "no ISO at $iso; run stick/build.sh first"
+trap 'fail "stopped before writing finished. Do not use this USB drive; run stick/flash.sh again."' INT TERM HUP
+[[ -s $iso ]] || fail "no ISO found at $iso. Run stick/build.sh first."
 # Disk names move when a drive is plugged in again, so compare what the disk is.
 expected=${2:-}
 confirm() { # <model and size>
   local words answer
   read -r -a words <<<"$1"
-  echo "Everything on $disk will be erased: ${words[*]}"
+  echo "WARNING: ALL DATA ON $disk (${words[*]}) WILL BE PERMANENTLY ERASED."
   if [[ -n $expected ]]; then
-    [[ ${words[*]} == "$expected" ]] || fail "$disk is '${words[*]}', not '$expected'"
+    [[ ${words[*]} == "$expected" ]] || fail "$disk is '${words[*]}', not '$expected'. Nothing was written. Check the drive name and try again."
   elif [[ -t 0 ]]; then
-    read -r -p "Type erase to continue: " answer || answer= # a closed terminal is not a yes
-    [[ $answer == erase ]] || fail "stopped, nothing was written"
+    read -r -p "Type erase to erase $disk and write the JIris installer: " answer || answer= # a closed terminal is not a yes
+    [[ $answer == erase ]] || fail "cancelled. Nothing was written to $disk."
   else
-    fail "not confirmed. Ask the user, then run: flash.sh $disk '${words[*]}'"
+    fail "no interactive terminal to confirm erasing $disk (${words[*]}). Confirm the drive, then run: stick/flash.sh $disk '${words[*]}'"
   fi
 }
 fits() { # <bytes on the disk>
-  [[ -z $1 ]] || (($1 >= size)) || fail "$disk is too small for the installer. Use a drive of 8 GB or more. Nothing was written"
+  [[ -z $1 ]] || (($1 >= size)) || fail "$disk is too small for the JIris installer. Nothing was written. Use a USB drive of 8 GB or more."
 }
-broken="write or check stopped. See the error above, and try another USB port or another drive"
+broken="writing or verifying failed. See the error above, then try another USB port or another USB drive."
 
 # Turns dd progress into a percentage here and in the status file. Other lines,
 # such as cmp errors, pass through to the terminal.
@@ -81,10 +81,10 @@ identity() {
 }
 
 if [[ $(uname -s) == Darwin ]]; then
-  [[ $disk =~ ^disk[0-9]+$ ]] || fail "give a whole disk like disk14"
+  [[ $disk =~ ^disk[0-9]+$ ]] || fail "$disk is not a whole disk name. Run 'diskutil list external' and pass a name like disk14."
   info=$(diskutil info "$disk")
-  grep -Eq 'Device Location: +External' <<<"$info" || fail "$disk is not external"
-  grep -Eq 'Protocol: +USB' <<<"$info" || fail "$disk is not USB"
+  grep -Eq 'Device Location: +External' <<<"$info" || fail "$disk is not an external drive. Nothing was written. Pick an external USB drive from 'diskutil list external'."
+  grep -Eq 'Protocol: +USB' <<<"$info" || fail "$disk is not a USB drive. Nothing was written. Pick a USB drive from 'diskutil list external'."
   before=$(identity)
   diskutil list "$disk"
   size=$(stat -f %z "$iso")
@@ -92,7 +92,7 @@ if [[ $(uname -s) == Darwin ]]; then
   confirm "$(sed -nE 's/^ *(Device \/ Media Name|Disk Size): *([^(]*).*/\2/p' <<<"$info" | tr '\n' ' ')"
   sudo -v
   diskutil unmountDisk "/dev/$disk"
-  [[ $(identity) == "$before" ]] || fail "$disk changed before writing started; nothing was written"
+  [[ $(identity) == "$before" ]] || fail "$disk changed before writing started. Nothing was written. Check the drive and run stick/flash.sh again."
   # One sudo for write and check: a slow stick outlasts sudo's 5-minute cache.
   # cmp shows no progress, so a second dd feeds it.
   sudo bash -c 'set -eo pipefail
@@ -103,11 +103,11 @@ if [[ $(uname -s) == Darwin ]]; then
     dd if="$1" bs=4m status=progress | cmp -n "$3" - "/dev/$2"' bash "$iso" "$disk" "$size" 2>&1 | progress "$size" || fail "$broken"
   diskutil eject "/dev/$disk" || true # the drive is already written and checked
 else
-  (LC_ALL=C; [[ $disk =~ ^[a-z]+$ ]]) && [[ -b /dev/$disk ]] || fail "give a whole disk like sdb"
+  (LC_ALL=C; [[ $disk =~ ^[a-z]+$ ]]) && [[ -b /dev/$disk ]] || fail "$disk is not a whole disk device. Run 'lsblk' and pass a name like sdb."
   dev=/dev/$disk
   before=$(identity)
   read -r tran kind _ <<<"$before"
-  [[ $tran == usb && $kind == disk ]] || fail "$dev is not a USB disk"
+  [[ $tran == usb && $kind == disk ]] || fail "$dev is not a USB drive. Nothing was written. Pick a USB drive from 'lsblk'."
   lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS "$dev"
   size=$(stat -c %s "$iso")
   fits "$(lsblk -bdno SIZE "$dev")"
@@ -119,26 +119,26 @@ else
   # multiple mounts, and holders such as active LVM or encrypted volumes.
   mounts=()
   tree=$(lsblk -lnpo NAME,TYPE,MOUNTPOINTS "$dev")
-  [[ -n $tree ]] || fail "cannot inspect $dev"
+  [[ -n $tree ]] || fail "cannot read partitions on $dev. Nothing was written. Unplug and reconnect the drive, then try again."
   while read -r part type mount; do
-    [[ $type == disk || $type == part ]] || fail "$dev is in use ($part)"
+    [[ $type == disk || $type == part ]] || fail "$dev is in use ($part). Nothing was written. Close anything using it and try again."
     case "$mount" in
       "") ;;
       /media/*|/run/media/*|/mnt/*|/mnt) mounts+=("$part") ;;
-      /*) fail "refusing to erase $dev with $part mounted at $mount" ;;
-      *) fail "$part is in use ($mount)" ;;
+      /*) fail "refusing to erase $dev because $part is mounted at $mount. Nothing was written. Check that you chose the right drive." ;;
+      *) fail "$part is in use ($mount). Nothing was written. Unmount or disable it before trying again." ;;
     esac
   done <<<"$tree"
   for part in "${mounts[@]}"; do
-    sudo umount "$part" || fail "cannot unmount $part"
+    sudo umount "$part" || fail "cannot unmount $part. Nothing was written. Close any files or apps using it and try again."
   done
   # Check again after sudo and unmounts, including whole-disk filesystems.
   check=$(lsblk -lnpo NAME,TYPE,MOUNTPOINTS "$dev")
-  [[ -n $check ]] || fail "cannot verify $dev"
+  [[ -n $check ]] || fail "cannot verify $dev is unmounted. Nothing was written. Try again."
   while read -r part type mount; do
-    [[ ( $type == disk || $type == part ) && -z $mount ]] || fail "$dev is still in use"
+    [[ ( $type == disk || $type == part ) && -z $mount ]] || fail "$dev is still mounted or in use. Nothing was written. Close anything using it and try again."
   done <<<"$check"
-  [[ $(identity) == "$before" ]] || fail "$dev changed before writing started; nothing was written"
+  [[ $(identity) == "$before" ]] || fail "$dev changed before writing started. Nothing was written. Check the drive and run stick/flash.sh again."
   # Hold the disk exclusively while writing. This also catches mounts in
   # other namespaces and keeps verification in the same sudo session.
   sudo python3 -I - "$iso" "$dev" "$size" <<'PYTHON' 2>&1 | progress "$size" || fail "$broken"

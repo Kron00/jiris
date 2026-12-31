@@ -43,7 +43,7 @@ func check(file string) error {
 		return err
 	}
 	if _, err := os.Stat(file + ".wrong"); err == nil {
-		return fmt.Errorf("the recorder would not take the settings. See the reason above") // copy: placeholder
+		return fmt.Errorf("the recorder rejected these settings. Fix the error above and try again.")
 	}
 	return nil
 }

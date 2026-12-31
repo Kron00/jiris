@@ -180,16 +180,16 @@ sysctl -q vm.dirty_expire_centisecs=100 vm.dirty_writeback_centisecs=100
 current=repair_packages
 repair_packages
 
-step storage "setting up the disk for recordings"
+step storage "setting up storage for recordings"
 step name "setting the hostname"
 current=online
 online
-step record "recording the version"
+step record "recording the installed version"
 try_step tailscale_join "installing Tailscale"
 # A power cut between two parts of systemd breaks the system for good.
-step packages "installing packages (do not turn the PC off)"
-try_step cloudflared "installing cloudflared" # copy: placeholder
-try_step app "installing the recorder"
+step packages "installing system packages (do not turn the PC off)"
+try_step cloudflared "installing cloudflared for remote access"
+try_step app "installing the JIris recorder"
 # Try the failed steps again for 10 minutes. Then finish without them. Not a number of
 # tries: a firewall that drops packets makes each try minutes long.
 [[ -e $state/retry ]] || touch "$state/retry"

@@ -132,7 +132,7 @@ class StageTests(BuildTest):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("does not have the layers", result.stderr)
         (self.tmp / "not a bundle").write_text("x")
-        self.assertIn("is not from bin/bundle", self.run_build(JIRIS_APP=str(self.tmp / "not a bundle")).stderr)
+        self.assertIn("is not a valid JIris bundle", self.run_build(JIRIS_APP=str(self.tmp / "not a bundle")).stderr)
 
     def test_wifi_password_uses_yaml_compatible_unicode(self):
         password = self.tmp / "password"

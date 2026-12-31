@@ -38,7 +38,7 @@ class StampTests(BuildTest):
         self.assertIn(f"{name} ({self.commit[:7]})", out)
         self.assertEqual(line["build"], self.stage("jiris/build-id").read_text().strip())
         menu = re.findall('^menuentry "(.*)"', self.stage("grub.cfg").read_text(), re.M)
-        self.assertEqual(menu[0], f"Install jiris on an empty disk ({name}, {self.commit[:7]})")
+        self.assertEqual(menu[0], f"Install JIris on an empty disk ({name}, {self.commit[:7]})")
         self.assertTrue(all(len(entry) < 78 for entry in menu), menu)
 
     def test_uncommitted_changes_keep_the_commit_and_say_so(self):
@@ -58,7 +58,7 @@ class StampTests(BuildTest):
                     subprocess.run(["git", "init", "-q", self.tmp], check=True)
                 result = self.run_build(BASE_ISO="unused")
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("cannot tell which commit", result.stderr)
+                self.assertIn("cannot find the Git commit", result.stderr)
 
 class TextTests(unittest.TestCase):
     def test_the_last_whole_line_counts(self):
