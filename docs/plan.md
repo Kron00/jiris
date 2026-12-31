@@ -43,6 +43,9 @@ For agents. Update it when you finish a part.
   11 ms, and 15 % of one core. A recording starts after 1 ms.
 - The picture of an event carries the box of the object in the same file, so both always fit
   (`internal/watch/box.go`). Phones draw it.
+- After a security audit: ffmpeg runs in a jail, the tunnel reaches only the recorder, a PC whose kernel
+  hangs restarts, and the owner can let the PC restart for a new kernel (`updates.restart`, off until the
+  owner says yes).
 
 ## Next
 
@@ -87,3 +90,13 @@ For agents. Update it when you finish a part.
   day of one camera is under 1 GB. Making them when somebody scrubs would take seconds each time.
 - **The first goal is the setup that the owner has in Blue Iris,** and then to tune it. The file
   `initial-settings.json` of the stick can bring all cameras, modes and alerts (`internal/api/first.go`).
+- **ffmpeg runs in a jail** (`internal/jail`). It decodes what cameras send, and Ubuntu is slow with fixes.
+  Landlock and seccomp need no rights and no other program, and one start takes 0.1 ms longer. ffmpeg gets
+  its video over a pipe, no network, and only the files of the one export. H.265 does not go through VAAPI
+  until Ubuntu has the fix for CVE-2026-125202.
+- **The tunnel has its own DNS servers and no access to `lo`.** Its routes come from Cloudflare, so somebody
+  who gets into that account can choose them. The DNS of Ubuntu is at 127.0.0.53, and SSH and the API
+  answer there too, because they listen on all addresses. What stays open is the internet, and with it the
+  public address of the router.
+- **The software watchdog is the last one that is tried,** and never in a VM. PID 1 has two minutes. In a
+  test with a slow, busy disk it did not answer for 16 s.
