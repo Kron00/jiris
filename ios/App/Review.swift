@@ -38,6 +38,14 @@ import UIKit
         }
     }
 
+    /// Missing data (a day in flight or the seconds since the last tail update) is not a gap.
+    func recording(at time: Date) -> Bool? {
+        guard let spans = rows[calendar.startOfDay(for: time)]?.recorded else { return nil }
+        if spans.contains(where: { $0.from <= time && time <= $0.to }) { return true }
+        if time >= last && calendar.isDateInToday(time) { return nil }
+        return false
+    }
+
     private func rebuild() {
         let days = rows.keys.filter { abs($0.timeIntervalSince(middle)) < 26 * 3600 }.sorted()
         let active = days.compactMap { rows[$0] }
@@ -125,7 +133,9 @@ import UIKit
     var selection: Span?
     var date = Date.now
     var active = false
-    var window: Double = 3600
+    // The rail draws transient pinch scales itself. Publish once at rest for VoiceOver.
+    @ObservationIgnored var window: Double = 3600
+    private(set) var accessibilityWindow: Double = 3600
     var lastAction = Date.now
     var reduceMotion = false
     @ObservationIgnored var position = Date.now
@@ -210,6 +220,7 @@ import UIKit
         stale = false
         gap = false
         lastTick = CACurrentMediaTime()
+        accessibilityWindow = window
         accessibilityTime = target
         live = play && now.timeIntervalSince(target) < 0.65
         position = live ? now : min(now, target)
@@ -289,12 +300,13 @@ import UIKit
 
     func refresh() {
         let seconds = Int(position.timeIntervalSince1970)
+        if moving && (seconds != second || rail?.version != days.version) {
+            let missing = days.recording(at: position) == false
+            if gap != missing { gap = missing }
+        }
         if seconds != second {
             second = seconds
             clock?.text = formatter.string(from: position)
-            let missing =
-                moving && !days.recorded.isEmpty && !days.recorded.contains { $0.from <= position && position <= $0.to }
-            if gap != missing { gap = missing }
             if !moving || UIAccessibility.isVoiceOverRunning { accessibilityTime = position }
             if !calendar.isDate(date, inSameDayAs: position) { date = position }
         }
@@ -326,8 +338,9 @@ import UIKit
             video.still(api, camera: camera, at: position)
         }
         let time = video.time
-        if awaiting, let time,
-            time != oldTime || (video.state != .connecting && abs(time.timeIntervalSince(position)) < 0.75)
+        if awaiting, let time, video.hasPicture,
+            video.state == (playing && !moving ? .playing : .idle),
+            time != oldTime || abs(time.timeIntervalSince(position)) < 0.75
         {
             awaiting = false
             cover?.reveal(animated: !reduceMotion)
@@ -561,7 +574,9 @@ struct Review: View {
             }
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.size.width > proxy.size.height * 1.2
-            } action: { wide = $0 }
+            } action: {
+                wide = $0
+            }
             .background(landscape ? Color.black : Iris.canvas)
             .irisTitle(L.review)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { actions } }
@@ -619,7 +634,10 @@ struct Review: View {
                     live: deck.live && !deck.video.stalled && !deck.stale && deck.video.state == .playing)
             }
         }.overlay {
-            if deck.gap || !deck.moving && (deck.stale || deck.video.state == .offline || deck.video.state == .ended) {
+            if deck.gap
+                || !deck.moving
+                    && (deck.stale || deck.video.stalled || deck.video.state == .offline || deck.video.state == .ended)
+            {
                 Label(deck.live ? L.notLive : L.noRecording, systemImage: "video.slash")
                     .font(.callout.weight(.semibold)).padding(12).background(.black.opacity(0.8), in: .capsule)
                     .padding(.horizontal)
@@ -696,6 +714,13 @@ struct Review: View {
         }.labelStyle(.iconOnly).foregroundStyle(.primary).disabled(ids.isEmpty)
     }
 
+    private var recordingStatus: String? {
+        if deck.live {
+            return deck.video.state == .playing && !deck.stale && !deck.video.stalled ? L.live : L.notLive
+        }
+        return deck.days.recording(at: deck.accessibilityTime).map { $0 ? L.recorded : L.noRecording }
+    }
+
     private var rail: some View {
         Scrub(deck: deck)
             .accessibilityElement(children: .ignore)
@@ -704,11 +729,10 @@ struct Review: View {
             .accessibilityValue(
                 [
                     deck.accessibilityTime.formatted(date: .abbreviated, time: .standard),
-                    L.window, Duration.seconds(deck.window).formatted(.units(allowed: [.hours, .minutes])),
-                    deck.days.recorded.contains(where: {
-                        $0.from <= deck.accessibilityTime && deck.accessibilityTime <= $0.to
-                    }) ? L.recorded : L.noRecording,
-                ].joined(separator: ", ")
+                    L.window,
+                    Duration.seconds(deck.accessibilityWindow).formatted(.units(allowed: [.hours, .minutes])),
+                    recordingStatus,
+                ].compactMap { $0 }.joined(separator: ", ")
             )
             .accessibilityAdjustableAction { direction in
                 deck.seek(deck.position.addingTimeInterval(direction == .increment ? 10 : -10), play: false)
@@ -883,6 +907,7 @@ struct ExportView: View {
                         }
                     }
                     Button(L.files, systemImage: "folder") { showPicker = true }
+                        .accessibilityIdentifier("review.files")
                         .sheet(isPresented: $showPicker) { FilesPicker(file: file) }
                 } else {
                     LabeledContent(L.start, value: start.formatted(date: .abbreviated, time: .standard))

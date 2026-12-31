@@ -41,7 +41,6 @@ struct Scrub: UIViewRepresentable {
     func updateUIView(_ view: ScrubRail, context: Context) {
         if deck.active { view.start() } else { view.suspend() }
         _ = deck.selection
-        _ = deck.window
         view.setNeedsLayout()
     }
     static func dismantleUIView(_ view: ScrubRail, coordinator: ()) { view.suspend() }
@@ -81,6 +80,8 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     private let orange = UIColor(Iris.accent)
     private let minor = UIColor.white.withAlphaComponent(0.27)
     private let steel = UIColor(red: 0.39, green: 0.49, blue: 0.56, alpha: 1)
+    private let railColor = UIColor(white: 0.12, alpha: 1)
+    private let activityColor = UIColor.white.withAlphaComponent(0.65)
     private let shade = UIColor.black.withAlphaComponent(0.58)
 
     init(_ deck: ReviewDeck) {
@@ -274,7 +275,6 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         let step = size.major
         let seconds = size.seconds
         let zone = Double(TimeZone.current.secondsFromGMT(for: date))
-        let dark = UIColor(white: 0.12, alpha: 1)
         let start = size.date(0, at: date)
         let last = size.date(end, at: date)
         for image in deck.miniatures.allObjects {
@@ -293,7 +293,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
                 let picture = near.flatMap {
                     abs($0.time.timeIntervalSince(target)) < max(interval, 4) ? $0.image : nil
                 }
-                film.put(x, 0, tileWidth - 2, tileHeight, dark, picture, radius: 5)
+                film.put(x, 0, tileWidth - 2, tileHeight, railColor, picture, radius: 5)
                 t += interval
             }
             film.root.masksToBounds = true
@@ -318,7 +318,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
                 ticks.put(x - label.size.width / 2, bar - 37, label.size.width, 16, .clear, label.cgImage)
             }
         }
-        ticks.put(0, bar, end, 6, dark, radius: 3)
+        ticks.put(0, bar, end, 6, railColor, radius: 3)
         func ranges(_ spans: [Span], color: UIColor, y: Double, height: Double) {
             var right = -1.0
             for span in spans where span.to > start && span.from <= last {
@@ -330,7 +330,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             }
         }
         ranges(deck.days.recorded, color: steel, y: bar, height: 6)
-        ranges(deck.days.motion, color: .white.withAlphaComponent(0.65), y: bar, height: 2)
+        ranges(deck.days.motion, color: activityColor, y: bar, height: 2)
         ticks.end()
 
         hits.removeAll(keepingCapacity: true)

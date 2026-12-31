@@ -67,7 +67,7 @@ final class JIrisUITests: XCTestCase {
     }
 
     @MainActor
-    func testScrubPinchEventCameraAndExport() {
+    func testScrubPinchEventCameraAndExport() throws {
         let app = login("viewer")
         selectTab(2, in: app)
         let strip = app.otherElements["review.strip"]
@@ -94,11 +94,14 @@ final class JIrisUITests: XCTestCase {
         point(0.5, 0.9).tap()
         XCTAssertTrue(pause.waitForExistence(timeout: 3))
         pause.tap()
-        let frozen = strip.value as? String
+        let frozen = try XCTUnwrap(strip.value as? String)
         let other = app.buttons["review.camera.1"]
         other.tap()
         XCTAssertTrue(other.wait(for: \.isSelected, toEqual: true, timeout: 3))
-        XCTAssertEqual(strip.value as? String, frozen)
+        // The timeline for the newly selected camera arrives independently of the picture.
+        let sameTime = NSPredicate(format: "value == %@", frozen)
+        let synced = XCTNSPredicateExpectation(predicate: sameTime, object: strip)
+        XCTAssertEqual(XCTWaiter().wait(for: [synced], timeout: 5), .completed)
 
         app.buttons["review.select"].tap()
         let start = app.descendants(matching: .any)["review.from"]
@@ -111,6 +114,9 @@ final class JIrisUITests: XCTestCase {
         point(0.62, 0.4).press(forDuration: 0.2, thenDragTo: point(0.54, 0.4))
         XCTAssertNotEqual(end.label, last)
         app.buttons["review.export"].tap()
-        XCTAssertTrue(app.buttons["review.makeFile"].waitForExistence(timeout: 4))
+        let makeFile = app.buttons["review.makeFile"]
+        XCTAssertTrue(makeFile.waitForExistence(timeout: 4))
+        makeFile.tap()
+        XCTAssertTrue(app.buttons["review.files"].waitForExistence(timeout: 8))
     }
 }
