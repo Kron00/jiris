@@ -39,6 +39,41 @@ extension Array where Element == Timeline.Mark {
         return indices.contains(i) ? self[i] : nil
     }
 
+    // Keep groups fixed as the viewport moves. Use an explicitly selected event as
+    // the anchor so skipping to an event never leaves its photo behind another one.
+    func grouped(spacing: TimeInterval, anchor: Timeline.Mark?) -> (marks: [Timeline.Mark], counts: [Int]) {
+        guard !isEmpty else { return ([], []) }
+        var pivot = count - 1
+        if let anchor {
+            var i = lowerBound(anchor.from)
+            while i < count && self[i].from == anchor.from {
+                if self[i].id == anchor.id { pivot = i; break }
+                i += 1
+            }
+        }
+        var marks = [Timeline.Mark]()
+        var counts = [Int]()
+        let gap = Swift.max(0.001, spacing)
+        var first = lowerBound(self[pivot].from.addingTimeInterval(-gap))
+        var i = first
+        while i > 0 {
+            let previous = i - 1
+            i = lowerBound(self[previous].from.addingTimeInterval(-gap))
+            marks.append(self[previous])
+            counts.append(previous + 1 - i)
+        }
+        marks.reverse()
+        counts.reverse()
+        i = pivot
+        while i < count {
+            marks.append(self[i])
+            i = Swift.max(i + 1, lowerBound(self[i].from.addingTimeInterval(gap)))
+            counts.append(i - first)
+            first = i
+        }
+        return (marks, counts)
+    }
+
     func lowerBound(_ date: Date) -> Int {
         var low = 0
         var high = count
@@ -82,8 +117,15 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     private var adjusting: Int?
     private var scaleAtStart = 0.0
     private var filmAnchor = 0.0
-    private var visibleMarks = [Timeline.Mark]()
+    private(set) var visibleMarks = [Timeline.Mark]()
+    private var groupSizes = [Int]()
     private var badgeStep = 0.0
+    private var anchor: Timeline.Mark?
+    func highlight(_ mark: Timeline.Mark) {
+        anchor = mark
+        badgeStep = 0
+        paint()
+    }
     private var lastHaptic = 0.0
     #if JIRIS_METRICS && targetEnvironment(simulator)
         private var trace = DragTrace()
@@ -374,17 +416,11 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         hits.removeAll(keepingCapacity: true)
         // Pick representatives independently of viewport position. Starting a new
         // group at the left edge makes every badge change during a dense-day pan.
-        if version != deck.days.version || abs(badgeStep - seconds) > seconds * 0.10 {
+        let separation = (eventSide + 11) * seconds
+        if version != deck.days.version || abs(badgeStep - separation) > separation * 0.05 {
             version = deck.days.version
-            badgeStep = seconds
-            visibleMarks.removeAll(keepingCapacity: true)
-            let all = deck.days.marks
-            var index = 0
-            while index < all.count {
-                let mark = all[index]
-                visibleMarks.append(mark)
-                index = max(index + 1, all.lowerBound(mark.from.addingTimeInterval((eventSide + 11) * seconds)))
-            }
+            badgeStep = separation
+            (visibleMarks, groupSizes) = deck.days.marks.grouped(spacing: separation, anchor: anchor)
         }
         let marks = visibleMarks
         var i = marks.lowerBound(start.addingTimeInterval(-eventSide * seconds))
@@ -404,6 +440,12 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             }
             badges.put(x - side / 2, y, side, side, railColor, photo, radius: Iris.radius)
             badges.put(x - side / 2, y + side - 21, 21, 21, .black, icon.cgImage, radius: 10.5)
+            if groupSizes[i] > 1 {
+                let number = label(groupSizes[i].formatted(), width: 40)
+                let width = min(side - 21, max(21, Double(String(groupSizes[i]).count * 8 + 8)))
+                badges.put(x + side / 2 - width, y + side - 21, width, 21, .black, radius: 10.5)
+                badges.put(x + side / 2 - width / 2 - 20, y + side - 18, 40, 16, .clear, number.cgImage)
+            }
             hits.append((x, mark))
             i += 1
         }
@@ -548,7 +590,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         var i = start
         while i < marks.count, marks[i].from <= time.addingTimeInterval(window * 0.6), eventTasks.count < 4 {
             let mark = marks[i]
-            i = max(i + 1, marks.lowerBound(mark.from.addingTimeInterval(window / 24)))
+            i += 1
             let id = mark.id
             guard id.isIdentifier, event(id) == nil, eventTasks[id] == nil,
                 retry[id, default: .distantPast] <= .now else { continue }

@@ -653,6 +653,22 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(events.lowerBound(.distantFuture) == 2000)
 }
 
+@Test func timelineGroupsPreserveEveryEventAndKeepTheChosenPhotoVisible() {
+    let events = [0, 1, 2, 60, 61, 61, 109, 120, 180, 182].enumerated().map { i, second in
+        Timeline.Mark(id: String(i), label: "car", from: Date(timeIntervalSince1970: Double(second)), to: nil)
+    }
+    for event in events {
+        let groups = events.grouped(spacing: 50, anchor: event)
+        #expect(groups.counts.reduce(0, +) == events.count)
+        #expect(groups.marks.contains { $0.id == event.id })
+        #expect(groups.marks.count == groups.counts.count)
+        #expect(zip(groups.marks, groups.marks.dropFirst()).allSatisfy {
+            $1.from.timeIntervalSince($0.from) >= 50
+        })
+    }
+    #expect(events.grouped(spacing: 86400, anchor: nil).counts == [events.count])
+}
+
 @Test func pairingGatesAllTrafficIncludingPinnedProbes() throws {
     let known = try #require(URL(string: "https://box.example.com"))
     let pin = String(repeating: "a", count: 64)

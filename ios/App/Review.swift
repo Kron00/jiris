@@ -128,6 +128,7 @@ import UIKit
     func jumpEvent(_ mark: Timeline.Mark) {
         seek(mark.from.addingTimeInterval(-3), play: selection == nil)
         selectedEvent = mark
+        rail?.highlight(mark)
     }
 
     // A new wish replaces all outstanding blocks for that camera. Keep the wide pass
@@ -423,7 +424,7 @@ import UIKit
         if changed || rail?.version != days.version { refresh() }
         if !moving && now - lastLoad > 0.13 {
             days.center(position, api: api, camera: camera)
-            previews.loadEvents(api, marks: days.marks, at: position, window: window)
+            if let rail { previews.loadEvents(api, marks: rail.visibleMarks, at: position, window: window) }
             load()
         }
     }
