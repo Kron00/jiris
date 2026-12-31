@@ -160,6 +160,32 @@ func TestPush(t *testing.T) {
 	case <-time.After(time.Second):
 	}
 
+	// Only an admin hears that the disk is broken, unless the rule names somebody else.
+	h.rule(t, `{"name":"Health","labels":["disk","camera_offline"],"cooldown_seconds":0,"actions":[{"kind":"push"}]}`)
+	h.Problem("disk", "")
+	h.Problem("camera_offline", "door")
+	titles := map[string]bool{}
+	for range 2 {
+		n := <-got
+		titles[n.body.Aps.Alert.Title] = true
+		if n.path != "/3/device/"+strings.Repeat("a", 64) {
+			t.Fatalf("%+v", n)
+		}
+	}
+	if !titles["push.disk.title"] || !titles["push.camera_offline.title"] {
+		t.Fatal(titles)
+	}
+	h.rule(t, `{"name":"Kid","labels":["archive"],"cooldown_seconds":0,"actions":[{"kind":"push","user_ids":["b"]}]}`)
+	h.Problem("archive", "")
+	if n := <-got; n.path != "/3/device/"+strings.Repeat("b", 64) || n.body.Aps.Alert.Title != "push.archive.title" {
+		t.Fatalf("%+v", n)
+	}
+	select {
+	case n := <-got:
+		t.Fatalf("somebody else heard of it too: %+v", n)
+	case <-time.After(300 * time.Millisecond):
+	}
+
 	// A label that the app has no words for.
 	h.rule(t, `{"name":"Else","labels":["unicorn"],"cooldown_seconds":0,"actions":[{"kind":"push"}]}`)
 	odd := person(h)

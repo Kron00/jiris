@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -275,7 +276,7 @@ func TestFirstStart(t *testing.T) {
 	if err := b.server.First(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
-	if b.want(200, owner, "GET", "/alert-rules", nil, &rules); len(rules) != 1 || rules[0].Name != PeopleRule {
+	if b.want(200, owner, "GET", "/alert-rules", nil, &rules); len(rules) != 2 || rules[0].Name != PeopleRule || rules[1].Name != HealthRule || !slices.Contains(rules[1].Labels, "camera_offline") {
 		t.Fatal(rules)
 	}
 	if b.want(200, owner, "GET", "/settings", nil, &settings); settings.Name != "test" {

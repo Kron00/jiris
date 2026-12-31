@@ -9,12 +9,16 @@ import (
 	"os"
 	"regexp"
 
+	"github.com/Kron00/jiris/internal/alert"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/store"
 )
 
-// PeopleRule is the name of the alert that a new box has. The words are Gemini Neon's, see AGENTS.md.
-const PeopleRule = "People"
+// The names of the two alerts that a new box has. The words are Gemini Neon's, see AGENTS.md.
+const (
+	PeopleRule = "People"
+	HealthRule = "System health"
+)
 
 var installer = store.Actor{Name: "installer"}
 
@@ -46,10 +50,14 @@ func (a *Server) First(ctx context.Context, path string) error {
 		return err
 	}
 	if len(rules) == 0 {
-		rule := model.NewAlertRule(store.NewID())
-		rule.Name, rule.Labels, rule.Actions = PeopleRule, []string{"person"}, []model.Action{{Kind: "push"}}
-		if err := a.Store.Create(ctx, installer, "createAlertRule", store.AlertRules, rule.ID, rule); err != nil {
-			return err
+		people, health := model.NewAlertRule(store.NewID()), model.NewAlertRule(store.NewID())
+		people.Name, people.Labels, people.Actions = PeopleRule, []string{"person"}, []model.Action{{Kind: "push"}}
+		// Each problem is reported once, so two at the same time must both get out.
+		health.Name, health.Labels, health.Actions, health.CooldownSeconds = HealthRule, alert.Problems, []model.Action{{Kind: "push"}}, 0
+		for _, rule := range []model.AlertRule{people, health} {
+			if err := a.Store.Create(ctx, installer, "createAlertRule", store.AlertRules, rule.ID, rule); err != nil {
+				return err
+			}
 		}
 	}
 	return a.Store.SetState(ctx, "first", true)
