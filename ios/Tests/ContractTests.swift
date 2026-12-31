@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import SwiftUI
 import Testing
+import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
@@ -802,4 +803,53 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 536, height: 402)) == 1)
     #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 226, height: 402)) == 1)
     #expect(ViewerZoom.fill(viewport: CGSize(width: 900, height: 400), fit: CGSize(width: 600, height: 400)) == 1.5)
+}
+
+@Test func launchBootstrapVisibleItemsRespectSizeAndOrderAndParallelPreload() throws {
+    let suite = "LaunchBootstrap-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let cameras = (0..<8).map { idx in
+        Camera(
+            id: "\(idx)", name: "Cam \(idx)",
+            status: Camera.Status(state: "online", recording: true, problem: nil, width: 1280, height: 720),
+            can: Camera.Ability(audio: false), enabled: true, audio: false,
+            main: nil, sub: nil, onvifUrl: nil, username: nil, record: nil, motion: nil, detect: nil, zones: nil)
+    }
+
+    // Default (unset) is Large: 4 tiles at 960 px.
+    let large = LaunchBootstrap.initialVisibleItems(cameras: cameras, defaults: defaults)
+    #expect(large.items.map(\.id) == ["0", "1", "2", "3"])
+    #expect(large.items.allSatisfy { $0.width == 960 })
+
+    // Custom order + Featured: hero 960 px, next 4 at 560 px.
+    defaults.set(WallSize.featured.rawValue, forKey: "wall.size")
+    defaults.set(try JSONEncoder().encode(["5", "2"]), forKey: "wall.order")
+    let featured = LaunchBootstrap.initialVisibleItems(cameras: cameras, defaults: defaults)
+    #expect(featured.items.map(\.id) == ["5", "2", "0", "1", "3"])
+    #expect(featured.items.map(\.width) == [960, 560, 560, 560, 560])
+
+    // Grid: 6 tiles at 560 px.
+    defaults.set(WallSize.grid.rawValue, forKey: "wall.size")
+    let grid = LaunchBootstrap.initialVisibleItems(cameras: cameras, defaults: defaults)
+    #expect(grid.items.count == 6)
+    #expect(grid.items.allSatisfy { $0.width == 560 })
+
+    // Parallel preload decodes multiple protected JPEGs into memory.
+    let token = "launch-test-\(UUID().uuidString)"
+    let dir = Frames.directory(token)
+    defer {
+        Frames.clearMemory(token)
+        try? FileManager.default.removeItem(at: dir)
+    }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let jpeg = try #require(UIImage(cgImage: makeTestImage(width: 64, height: 36, shade: 140)).jpegData(compressionQuality: 0.8))
+    for id in ["0", "1", "2"] {
+        try jpeg.write(to: dir.appending(path: id))
+    }
+    Frames.preloadParallel(token, items: [("0", 64), ("1", 64), ("2", 64)])
+    #expect(Frames.preloaded(token, id: "0") != nil)
+    #expect(Frames.preloaded(token, id: "1") != nil)
+    #expect(Frames.preloaded(token, id: "2") != nil)
 }

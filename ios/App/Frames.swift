@@ -12,6 +12,11 @@ final class LaunchStill: Sendable {
     let task: Task<UIImage?, Never>
     var ready: UIImage? { value.image.withLock { $0 } }
 
+    init(preloaded image: UIImage) {
+        value.image.withLock { $0 = image }
+        task = Task { image }
+    }
+
     init(api: API) {
         task = Task.detached(priority: .userInitiated) { [value] in
             #if JIRIS_METRICS && targetEnvironment(simulator)
@@ -69,6 +74,47 @@ enum Frames {
                 #endif
             }
         }
+    }
+
+    /// Decodes the initial visible stills in parallel on background threads.
+    /// Must only be called off the main thread (during LaunchBootstrap).
+    static func preloadParallel(_ token: String, items: [(id: String, width: Int)]) {
+        let valid = items.filter { $0.id.isIdentifier }
+        guard !valid.isEmpty else { return }
+        let folder = directory(token)
+        #if JIRIS_METRICS && targetEnvironment(simulator)
+            Diagnostics.mark("decode start")
+            defer { Diagnostics.mark("decode end") }
+        #endif
+        if valid.count == 1 {
+            let item = valid[0]
+            if let data = try? Data(contentsOf: folder.appending(path: item.id)),
+                let image = decode(data, width: item.width)
+            {
+                rememberMemory(token, id: item.id, image: image)
+            }
+            return
+        }
+        DispatchQueue.concurrentPerform(iterations: valid.count) { index in
+            let item = valid[index]
+            if let data = try? Data(contentsOf: folder.appending(path: item.id)),
+                let image = decode(data, width: item.width)
+            {
+                rememberMemory(token, id: item.id, image: image)
+            }
+        }
+    }
+
+    /// Decodes `.first` synchronously on a background thread when `.cameras.json` is absent.
+    static func preloadFirstSync(_ token: String, width: Int = 960) -> UIImage? {
+        let folder = directory(token)
+        guard let id = try? String(contentsOf: folder.appending(path: ".first"), encoding: .utf8),
+            id.isIdentifier,
+            let data = try? Data(contentsOf: folder.appending(path: id)),
+            let image = decode(data, width: width)
+        else { return nil }
+        rememberMemory(token, id: id, image: image)
+        return image
     }
 
     static func loadCamerasSync(_ token: String) -> [Camera] {

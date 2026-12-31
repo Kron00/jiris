@@ -9,8 +9,9 @@ import os
         #if JIRIS_METRICS && targetEnvironment(simulator)
             Diagnostics.mark("entry")
         #endif
-        // Start the session-scoped cache read before SwiftUI constructs its scene.
-        _ = Store.shared
+        // Start Keychain read, cached camera-list load, still decoding, and
+        // live HTTP prewarm off the main thread before UIKit initializes.
+        LaunchBootstrap.shared.start()
         JIrisApp.main()
     }
 }
@@ -29,10 +30,13 @@ struct JIrisApp: App {
     @State private var store = Store.shared
     var body: some Scene {
         WindowGroup {
+            let ready = !store.bootstrapping && store.wallPresented
             let connection = Connection(
-                session: store.session, active: phase == .active, network: store.networkRevision)
+                session: ready ? store.session : nil, active: phase == .active, network: store.networkRevision)
             Group {
-                if store.session == nil {
+                if store.bootstrapping {
+                    Iris.black.ignoresSafeArea()
+                } else if store.session == nil {
                     SignInView()
                 } else if store.session?.needsPassword == true {
                     PasswordView(first: true)
@@ -46,11 +50,14 @@ struct JIrisApp: App {
             }
             .environment(store)
             .tint(Iris.accent)
-            .onAppear {
+            .onChange(of: store.bootstrapping, initial: true) { _, loading in
+                guard !loading else { return }
+                if !store.wallPresented { FirstFrame.afterCommit { store.markWallPresented() } }
                 if store.showingLaunchStill { AfterDisplay { store.showingLaunchStill = false }.start() }
             }
             .onChange(of: phase) { _, next in
                 if next == .background {
+                    EarlyStreamHub.shared.cancelAll()
                     store.streams.suspendAll(except: store.pipStreamKey)
                 } else if next == .active {
                     store.streams.reconnectAll()
@@ -65,11 +72,11 @@ struct JIrisApp: App {
                 if !Task.isCancelled { await store.refreshPush() }
             }
             .task(id: Subscription(connection: connection, server: store.api.server)) {
-                if connection.active { await store.listen() }
+                if connection.active && connection.session != nil { await store.listen() }
             }
             .task(id: store.user == nil ? nil : store.pendingEvent) { await store.openEvent() }
-            .task(id: phase == .active ? store.networkRevision : nil) {
-                if phase == .active { await store.retryLogouts() }
+            .task(id: phase == .active && ready ? store.networkRevision : nil) {
+                if phase == .active && ready { await store.retryLogouts() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIScene.didEnterBackgroundNotification)) {
                 if let scene = $0.object as? UIWindowScene { PrivacyCover.show(in: scene) }
@@ -91,6 +98,24 @@ struct JIrisApp: App {
         let network: Int
     }
 }
+// Runs right after the initial CoreAnimation commit (one display-link tick)
+// so live video handoff and background sync never contend with Frame 1.
+@MainActor final class FirstFrame: NSObject {
+    private var action: (() -> Void)?
+    private init(_ action: @escaping () -> Void) { self.action = action }
+    static func afterCommit(_ action: @escaping () -> Void) {
+        let waiter = FirstFrame(action)
+        let link = CADisplayLink(target: waiter, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+    }
+    @objc private func tick(_ link: CADisplayLink) {
+        link.invalidate()
+        let run = action
+        action = nil
+        run?()
+    }
+}
+
 // Keep a fast local response from replacing the still with the full grid
 // during the initial scene transaction. Requests can run concurrently.
 @MainActor final class AfterDisplay: NSObject {
@@ -184,16 +209,25 @@ struct Feedback: ViewModifier {
 }
 struct Home: View {
     @Environment(Store.self) var store
+    // Never instantiate or lay out inactive tabs during launch.
+    @State private var mountedTabs: Set<Int> = [0]
     var body: some View {
         @Bindable var store = store
         TabView(selection: $store.tab) {
             Tab(L.live, systemImage: "rectangle.grid.2x2.fill", value: 0) { Wall() }
-            Tab(L.events, systemImage: "bell.fill", value: 1) { EventsView() }
-            Tab(L.review, systemImage: Iris.timelineIcon, value: 2) {
-                Review()
+            Tab(L.events, systemImage: "bell.fill", value: 1) {
+                if mountedTabs.contains(1) { EventsView() } else { Iris.canvas.ignoresSafeArea() }
             }
-            if store.admin { Tab(L.recorder, systemImage: "gearshape.fill", value: 3) { Admin() } }
+            Tab(L.review, systemImage: Iris.timelineIcon, value: 2) {
+                if mountedTabs.contains(2) { Review() } else { Iris.canvas.ignoresSafeArea() }
+            }
+            if store.admin {
+                Tab(L.recorder, systemImage: "gearshape.fill", value: 3) {
+                    if mountedTabs.contains(3) { Admin() } else { Iris.canvas.ignoresSafeArea() }
+                }
+            }
         }
+        .onChange(of: store.tab, initial: true) { _, next in mountedTabs.insert(next) }
         .safeAreaInset(edge: .top, spacing: 0) {
             if store.offline {
                 Label(L.offline, systemImage: "wifi.slash").font(.callout.bold()).frame(maxWidth: .infinity)
