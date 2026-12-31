@@ -1,0 +1,7 @@
+[Unit]
+Description=Apply the settings that need root
+RequiresMountsFor=/srv/jiris/data
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/jiris-apply

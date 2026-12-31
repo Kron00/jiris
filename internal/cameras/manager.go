@@ -1,0 +1,469 @@
+// Package cameras keeps every camera connected and recording.
+package cameras
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Kron00/jiris/internal/media"
+	"github.com/Kron00/jiris/internal/model"
+	"github.com/Kron00/jiris/internal/record"
+	"github.com/Kron00/jiris/internal/store"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h265"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/mp4/codecs"
+)
+
+// queueLength is how many frames can wait for a slow disk: about 20 seconds of one camera.
+const queueLength = 1000
+
+// Manager runs all cameras.
+type Manager struct {
+	Store  *store.Store
+	Folder string // of all recordings
+	// Segment is about how long one file is. Default: record.DefaultSegment.
+	Segment time.Duration
+	// Changed gets each new status. It must not block.
+	Changed func(id string, s model.Status)
+
+	mutex   sync.Mutex
+	running map[string]*camera
+	disk    error // why recordings cannot be written, or nil
+	ctx     context.Context
+
+	hlsMutex sync.Mutex
+	hls      map[string]*hlsStream
+	once     sync.Once
+	slots    chan struct{} // how many pictures are made at once
+}
+
+type camera struct {
+	settings model.Camera
+	ctx      context.Context
+	cancel   context.CancelFunc
+	done     chan struct{}
+	main     *hub
+	sub      *hub
+	mutex    sync.Mutex
+	status   model.Status
+	subRuns  bool
+	subUsed  time.Time
+}
+
+// Start repairs what a power cut left, then connects all cameras. They run until ctx ends.
+func (m *Manager) Start(ctx context.Context) error {
+	m.ctx, m.running = ctx, map[string]*camera{}
+	if err := m.repair(ctx); err != nil {
+		return err
+	}
+	list, err := store.List[model.Camera](ctx, m.Store, store.Cameras)
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		m.Apply(c)
+	}
+	return nil
+}
+
+// Wait returns when all cameras ended their files. Call it after ctx ended.
+func (m *Manager) Wait() {
+	m.mutex.Lock()
+	list := make([]*camera, 0, len(m.running))
+	for _, c := range m.running {
+		list = append(list, c)
+	}
+	m.mutex.Unlock()
+	for _, c := range list {
+		<-c.done
+	}
+}
+
+// Apply starts a camera, or restarts it when its connection or its recording changed.
+func (m *Manager) Apply(settings model.Camera) {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	old := m.running[settings.ID]
+	if old != nil {
+		if sameConnection(old.settings, settings) {
+			return // settings of a running camera never change, so that nobody needs a lock to read them
+		}
+		old.cancel()
+		<-old.done
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	c := &camera{settings: settings, ctx: ctx, cancel: cancel, done: make(chan struct{}), main: newHub(), sub: newHub()}
+	c.status = model.Status{State: "connecting", Since: time.Now().UTC()}
+	m.running[settings.ID] = c
+	if !settings.Enabled {
+		c.status.State = "disabled"
+		close(c.done)
+		return
+	}
+	go m.run(ctx, c, settings)
+}
+
+func sameConnection(a, b model.Camera) bool {
+	return a.Enabled == b.Enabled && a.Username == b.Username && a.Password == b.Password && a.Main == b.Main &&
+		a.Audio == b.Audio && (a.Record.Mode == "off") == (b.Record.Mode == "off") &&
+		(a.Sub == nil) == (b.Sub == nil) && (a.Sub == nil || *a.Sub == *b.Sub)
+}
+
+// Remove stops a camera.
+func (m *Manager) Remove(id string) {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	if c := m.running[id]; c != nil {
+		c.cancel()
+		<-c.done
+		delete(m.running, id)
+	}
+}
+
+// Status says how a camera works now.
+func (m *Manager) Status(id string) model.Status {
+	m.mutex.Lock()
+	c := m.running[id]
+	m.mutex.Unlock()
+	if c == nil {
+		return model.Status{State: "disabled"}
+	}
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return c.status
+}
+
+func (m *Manager) set(c *camera, change func(*model.Status)) {
+	c.mutex.Lock()
+	before := c.status
+	change(&c.status)
+	if c.status.State != before.State {
+		c.status.Since = time.Now().UTC()
+	}
+	now := c.status
+	c.mutex.Unlock()
+	if m.Changed != nil && (now.State != before.State || now.Recording != before.Recording) {
+		m.Changed(c.settings.ID, now)
+	}
+}
+
+func (m *Manager) run(ctx context.Context, c *camera, settings model.Camera) {
+	defer close(c.done)
+	log := slog.With("camera", settings.ID)
+	wait := time.Second
+	for {
+		started := time.Now()
+		src := media.Source{URL: settings.Main.URL, Username: settings.Username, Password: settings.Password, UDP: settings.Main.Transport == "udp"}
+		sink := &sink{m: m, c: c, record: settings.Record.Mode != "off", audio: settings.Audio, frames: make(chan any, queueLength), log: log}
+		var writer sync.WaitGroup
+		writer.Go(sink.write)
+		err := src.Run(ctx, sink)
+		c.main.stop()
+		close(sink.frames)
+		writer.Wait()
+		if ctx.Err() != nil {
+			return
+		}
+		problem := media.ProblemNoRoute
+		var reason *media.SourceError
+		if errors.As(err, &reason) {
+			problem = reason.Code
+		}
+		if time.Since(started) > time.Minute {
+			wait = time.Second // it worked for a while, so this is a new problem
+		}
+		log.Warn("the camera stopped", "problem", problem, "error", err, "next_try", wait)
+		m.set(c, func(s *model.Status) { s.State, s.Recording, s.Problem = "offline", false, &problem })
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		limit := 30 * time.Second
+		if problem == media.ProblemLogin {
+			limit = 5 * time.Minute // many cameras lock out who tries a wrong password too often
+		}
+		wait = min(wait*2, limit)
+	}
+}
+
+// sink takes frames from the network loop and writes them in a goroutine of its own, so that a
+// slow disk cannot disturb the connection.
+type sink struct {
+	m             *Manager
+	c             *camera
+	record, audio bool
+	frames        chan any
+	log           *slog.Logger
+	dropping      bool
+	// for the status
+	since         time.Time
+	pictures, all int
+}
+
+func (s *sink) Start(tracks []*media.Track) {
+	if !s.audio {
+		tracks = onlyVideo(tracks)
+	}
+	s.frames <- tracks
+	s.c.main.Start(tracks)
+}
+
+func onlyVideo(tracks []*media.Track) []*media.Track {
+	video := tracks[:0:0]
+	for _, t := range tracks {
+		if t.Video {
+			video = append(video, t)
+		}
+	}
+	return video
+}
+
+func (s *sink) Frame(f *media.Frame) {
+	if f.Track.Video {
+		s.measure(f)
+	} else if !s.audio {
+		return
+	}
+	s.c.main.Frame(f)
+	if !s.record {
+		return
+	}
+	if s.dropping && !(f.Track.Video && f.Key) {
+		return
+	}
+	select {
+	case s.frames <- f:
+		s.dropping = false
+	default:
+		if !s.dropping {
+			s.log.Error("the disk is too slow, pictures are lost")
+		}
+		s.dropping = true
+	}
+}
+
+func (s *sink) measure(f *media.Frame) {
+	if s.since.IsZero() {
+		s.since = f.Time
+		codec, width, height := describe(f.Track.Codec)
+		s.m.set(s.c, func(st *model.Status) {
+			st.State, st.Problem, st.Codec, st.Width, st.Height = "online", nil, codec, width, height
+		})
+	}
+	s.pictures++
+	for _, unit := range f.Units {
+		s.all += len(unit)
+	}
+	if long := f.Time.Sub(s.since).Seconds(); long >= 5 {
+		fps, kbps := float64(s.pictures)/long, int(float64(s.all)*8/1000/long)
+		s.m.set(s.c, func(st *model.Status) { st.FPS, st.Kbps = float64(int(fps*10+0.5))/10, kbps })
+		s.since, s.pictures, s.all = f.Time, 0, 0
+	}
+}
+
+func describe(codec codecs.Codec) (name string, width, height int) {
+	switch c := codec.(type) {
+	case *codecs.H264:
+		var sps h264.SPS
+		if sps.Unmarshal(c.SPS) == nil {
+			width, height = sps.Width(), sps.Height()
+		}
+		return "h264", width, height
+	case *codecs.H265:
+		var sps h265.SPS
+		if sps.Unmarshal(c.SPS) == nil {
+			width, height = sps.Width(), sps.Height()
+		}
+		return "h265", width, height
+	}
+	return "", 0, 0
+}
+
+func (s *sink) write() {
+	id := s.c.settings.ID
+	w := &record.Writer{Folder: s.m.Folder, CameraID: id, Segment: s.m.Segment, Done: func(seg record.Segment) {
+		// Not the context of the camera: the last file counts too.
+		if err := s.m.Store.AddSegment(context.Background(), id, seg); err != nil {
+			s.log.Error("a recording is not in the index", "error", err)
+		}
+	}}
+	broken := false
+	for item := range s.frames {
+		var err error
+		switch v := item.(type) {
+		case []*media.Track:
+			err = w.Start(v)
+		case *media.Frame:
+			if broken && !v.Key {
+				continue
+			}
+			err = w.Write(v)
+			if err == nil {
+				broken = false
+				s.recording(true)
+			}
+		}
+		if err != nil {
+			if !broken {
+				s.log.Error("cannot record", "error", err)
+			}
+			broken = true
+			w.Close()
+			s.m.setDisk(err)
+			s.recording(false)
+		} else if !broken {
+			s.m.setDisk(nil)
+		}
+	}
+	if err := w.Close(); err != nil {
+		s.log.Error("cannot end the recording", "error", err)
+	}
+}
+
+func (s *sink) recording(yes bool) {
+	s.c.mutex.Lock()
+	same := s.c.status.Recording == yes
+	s.c.mutex.Unlock()
+	if !same {
+		s.m.set(s.c, func(st *model.Status) { st.Recording = yes })
+	}
+}
+
+func (m *Manager) setDisk(err error) {
+	m.mutex.Lock()
+	m.disk = err
+	m.mutex.Unlock()
+}
+
+// Healthy says why recording cannot work on this PC, or nil. A camera that is offline is not a
+// reason: the updater would undo a good update because somebody unplugged a camera.
+func (m *Manager) Healthy() error {
+	m.mutex.Lock()
+	disk := m.disk
+	m.mutex.Unlock()
+	if disk != nil {
+		return disk
+	}
+	file, err := os.CreateTemp(m.Folder, ".health-")
+	if err != nil {
+		return err
+	}
+	return errors.Join(file.Close(), os.Remove(file.Name()))
+}
+
+// repair finds files that are not in the index, such as those that a power cut left open.
+func (m *Manager) repair(ctx context.Context) error {
+	return filepath.WalkDir(m.Folder, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".mp4") {
+			return err
+		}
+		name, err := filepath.Rel(m.Folder, path)
+		if err != nil {
+			return err
+		}
+		parts := strings.Split(name, string(filepath.Separator)) // camera, day, hour, minute
+		if len(parts) != 4 {
+			return nil
+		}
+		start, err := time.Parse("2006-01-02 15 04-05.000.mp4", parts[1]+" "+parts[2]+" "+parts[3])
+		if err != nil {
+			return nil
+		}
+		if known, err := m.Store.HasSegment(ctx, name); known || err != nil {
+			return err
+		}
+		seg, err := record.Repair(m.Folder, name, start)
+		if err != nil {
+			slog.Warn("removed a recording that has no whole picture", "path", name, "error", err)
+			return os.Remove(path)
+		}
+		slog.Info("repaired a recording", "path", name)
+		return m.Store.AddSegment(ctx, parts[0], seg)
+	})
+}
+
+// Clean deletes the oldest recordings: those older than their camera keeps, and then as many as
+// the disk needs. used says how full the disk is, in percent.
+func (m *Manager) Clean(ctx context.Context, keepFreePercent int, defaultKeepDays *int, used func() (float64, error)) error {
+	list, err := store.List[model.Camera](ctx, m.Store, store.Cameras)
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		days := c.Record.KeepDays
+		if days == nil {
+			days = defaultKeepDays
+		}
+		for days != nil {
+			old, err := m.Store.Oldest(ctx, c.ID, time.Now().AddDate(0, 0, -*days), 500)
+			if err != nil {
+				return err
+			}
+			if err := m.delete(ctx, old); err != nil || len(old) < 500 {
+				if err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
+	for {
+		percent, err := used()
+		if err != nil || percent <= float64(100-keepFreePercent) {
+			return err
+		}
+		old, err := m.Store.Oldest(ctx, "", time.Time{}, 50)
+		if err != nil || len(old) == 0 {
+			return err
+		}
+		slog.Info("the disk is full, deleting the oldest recordings", "files", len(old), "used_percent", percent)
+		if err := m.delete(ctx, old); err != nil {
+			return err
+		}
+	}
+}
+
+func (m *Manager) delete(ctx context.Context, list []store.OldSegment) error {
+	for _, old := range list {
+		path := filepath.Join(m.Folder, old.Path)
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		os.Remove(filepath.Dir(path)) // the hour, and then the day, when they are empty
+		os.Remove(filepath.Dir(filepath.Dir(path)))
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	return m.Store.ForgetSegments(ctx, list)
+}
+
+// Used says how full the disk of the recordings is, in percent.
+func (m *Manager) Used() (float64, error) {
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(m.Folder, &fs); err != nil {
+		return 0, err
+	}
+	return 100 - float64(fs.Bavail)*100/float64(fs.Blocks), nil
+}
+
+// DeleteRecordings deletes all recordings of a camera.
+func (m *Manager) DeleteRecordings(ctx context.Context, id string) error {
+	for {
+		list, err := m.Store.Oldest(ctx, id, time.Time{}, 500)
+		if err != nil || len(list) == 0 {
+			return err
+		}
+		if err := m.delete(ctx, list); err != nil {
+			return err
+		}
+	}
+}

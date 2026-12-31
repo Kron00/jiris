@@ -1,0 +1,208 @@
+package api
+
+import (
+	"bytes"
+	"image/jpeg"
+	"io"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Kron00/jiris/internal/testcam"
+	"github.com/pion/webrtc/v4"
+)
+
+func (b *box) addCamera(owner string, cam *testcam.Camera, more object) string {
+	b.Helper()
+	in := object{"name": "Live", "username": testcam.Username, "password": testcam.Password, "main": object{"url": cam.URL}, "sub": object{"url": cam.URL}}
+	for key, value := range more {
+		in[key] = value
+	}
+	var made struct{ ID string }
+	b.want(201, owner, "POST", "/cameras", in, &made)
+	return made.ID
+}
+
+func (b *box) picture(token, path string) (width, height int) {
+	b.Helper()
+	text := b.want(200, token, "GET", path, nil, nil)
+	picture, err := jpeg.DecodeConfig(strings.NewReader(text))
+	if err != nil {
+		b.Fatal(err)
+	}
+	return picture.Width, picture.Height
+}
+
+// play watches a stream with ffmpeg for some seconds and counts the pictures.
+func (b *box) play(address string, seconds int) (frames int, text string) {
+	b.Helper()
+	out, err := exec.Command("timeout", strconv.Itoa(seconds+12), "ffmpeg", "-v", "error", "-stats", "-extension_picky", "0", "-allowed_extensions", "ALL",
+		"-i", address, "-t", strconv.Itoa(seconds), "-map", "0:v", "-map", "0:a?", "-f", "null", "-").CombinedOutput()
+	if err != nil {
+		b.Fatalf("ffmpeg: %v\n%s", err, out)
+	}
+	found := regexp.MustCompile(`frame=\s*(\d+)`).FindAllStringSubmatch(string(out), -1)
+	if len(found) > 0 {
+		frames, _ = strconv.Atoi(found[len(found)-1][1])
+	}
+	return frames, string(out)
+}
+
+func testLive(t *testing.T, encoder string, audio bool, mime string) {
+	b, cam := newBox(t), testcam.Start(t, encoder, audio)
+	owner := b.owner()
+	id := b.addCamera(owner, cam, nil)
+
+	if w, h := b.picture(owner, "/cameras/"+id+"/snapshot"); w != 640 || h != 360 {
+		t.Fatal(w, h)
+	}
+	if w, h := b.picture(owner, "/cameras/"+id+"/snapshot?width=320"); w != 320 || h != 180 {
+		t.Fatal(w, h)
+	}
+
+	// An address with a media token, as AVPlayer needs it.
+	var media struct{ Token string }
+	b.want(200, owner, "POST", "/media-token", nil, &media)
+	query := "access_token=" + url.QueryEscape(media.Token)
+	for _, stream := range []string{"main", "sub"} {
+		frames, text := b.play(b.url+"/api/v1/cameras/"+id+"/live/index.m3u8?stream="+stream+"&"+query, 3)
+		if frames < 25 {
+			t.Fatalf("%s: %d frames\n%s", stream, frames, text)
+		}
+	}
+	// It is for watching only.
+	b.want(401, "", "GET", "/cameras?"+query, nil, nil)
+	b.want(401, "", "GET", "/cameras/"+id+"/snapshot?"+query, nil, nil)
+	b.want(401, media.Token, "GET", "/cameras", nil, nil)
+	b.want(401, "", "GET", "/cameras/"+id+"/live/index.m3u8?access_token="+url.QueryEscape(media.Token+"x"), nil, nil)
+
+	// The recording plays with it too, and a picture of the past works.
+	between := "from=" + url.QueryEscape(time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)) + "&to=" + url.QueryEscape(time.Now().UTC().Add(time.Minute).Format(time.RFC3339))
+	if frames, text := b.play(b.url+"/api/v1/cameras/"+id+"/recording/index.m3u8?"+between+"&"+query, 3); frames < 25 {
+		t.Fatalf("%d frames\n%s", frames, text)
+	}
+	at := time.Now().UTC().Add(-5 * time.Second).Format(time.RFC3339Nano)
+	if w, _ := b.picture(owner, "/cameras/"+id+"/snapshot?at="+url.QueryEscape(at)); w != 640 {
+		t.Fatal(w)
+	}
+
+	b.call(owner, id, mime)
+
+	// Signing out ends the media token.
+	var agent newToken
+	b.want(201, owner, "POST", "/tokens", object{"name": "x", "role": "viewer"}, &agent)
+	b.want(200, agent.Token, "POST", "/media-token", nil, &media)
+	live := "/cameras/" + id + "/live/index.m3u8?access_token=" + url.QueryEscape(media.Token)
+	b.want(200, "", "GET", live, nil, nil)
+	b.want(204, agent.Token, "POST", "/logout", nil, nil)
+	b.want(401, "", "GET", live, nil, nil)
+}
+
+// call watches over WebRTC like the app does.
+func (b *box) call(token, id, mime string) {
+	b.Helper()
+	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer pc.Close()
+	if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
+		b.Fatal(err)
+	}
+	packets, got := make(chan string, 1000), 0
+	pc.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		for {
+			if _, _, err := track.ReadRTP(); err != nil {
+				return
+			}
+			select {
+			case packets <- track.Codec().MimeType:
+			default:
+			}
+		}
+	})
+	offer, _ := pc.CreateOffer(nil)
+	gathered := webrtc.GatheringCompletePromise(pc)
+	pc.SetLocalDescription(offer)
+	<-gathered
+	r, _ := http.NewRequest("POST", b.url+"/api/v1/cameras/"+id+"/live/whep", bytes.NewReader([]byte(pc.LocalDescription().SDP)))
+	r.Header.Set("Authorization", "Bearer "+token)
+	w, err := http.DefaultClient.Do(r)
+	if err != nil {
+		b.Fatal(err)
+	}
+	answer, _ := io.ReadAll(w.Body)
+	w.Body.Close()
+	if w.StatusCode != 201 {
+		b.Fatal(w.Status, string(answer))
+	}
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: string(answer)}); err != nil {
+		b.Fatal(err)
+	}
+	for deadline := time.After(10 * time.Second); got < 30; {
+		select {
+		case codec := <-packets:
+			if codec != mime {
+				b.Fatal("wrong format", codec)
+			}
+			got++
+		case <-deadline:
+			b.Fatalf("only %d packets over WebRTC", got)
+		}
+	}
+	b.want(204, token, "DELETE", strings.TrimPrefix(w.Header.Get("Location"), "/api/v1"), nil, nil)
+	b.want(404, token, "DELETE", strings.TrimPrefix(w.Header.Get("Location"), "/api/v1"), nil, nil)
+}
+
+func TestLiveH264(t *testing.T) { testLive(t, "libx264", true, webrtc.MimeTypeH264) }
+func TestLiveH265(t *testing.T) { testLive(t, "libx265", false, webrtc.MimeTypeH265) }
+
+func TestACameraThatIsOffSaysSo(t *testing.T) {
+	b := newBox(t)
+	owner := b.owner()
+	var made struct{ ID string }
+	b.want(201, owner, "POST", "/cameras", object{"name": "Off", "enabled": false, "main": object{"url": "rtsp://192.0.2.7/one"}}, &made)
+	for _, path := range []string{"/snapshot", "/live/index.m3u8"} {
+		if text := b.want(503, owner, "GET", "/cameras/"+made.ID+path, nil, nil); !strings.Contains(text, "camera_offline") {
+			t.Fatal(text)
+		}
+	}
+}
+
+func TestSettingsKeepSecretsAndCanBeUndone(t *testing.T) {
+	b := newBox(t)
+	owner := b.owner()
+	token := "eyJ" + strings.Repeat("a", 60)
+	b.want(422, owner, "PATCH", "/settings", object{"remote": object{"enabled": true}}, nil)
+	b.want(422, owner, "PATCH", "/settings", object{"timezone": "Mars/Base"}, nil)
+	text := b.want(200, owner, "PATCH", "/settings", object{"timezone": "America/Chicago", "email": object{"host": "mail.example.com", "from": "a@example.com", "password": "mailsecret"},
+		"remote": object{"enabled": true, "address": "jiris.example.com", "tunnel_token": token}}, nil)
+	// A later change does not lose what it does not name.
+	text += b.want(200, owner, "PATCH", "/settings", object{"name": "Home", "email": object{"port": 25}}, nil)
+	text += b.want(200, owner, "GET", "/settings", nil, nil)
+	text += b.want(200, owner, "GET", "/changes", nil, nil)
+	if strings.Contains(text, token) || strings.Contains(text, "mailsecret") {
+		t.Fatal("a secret came out", text)
+	}
+	last := b.applied[len(b.applied)-1]
+	if last.Remote.TunnelToken != token || last.Email.Password != "mailsecret" || last.Email.Port != 25 || last.Name != "Home" || last.Timezone != "America/Chicago" {
+		t.Fatalf("%+v %+v", last, last.Email)
+	}
+	var code struct{ Link string }
+	b.want(201, owner, "POST", "/pairing-codes", object{}, &code)
+	if !strings.Contains(code.Link, "host=jiris.example.com") {
+		t.Fatal(code.Link)
+	}
+	var history struct{ Changes []struct{ ID string } }
+	b.want(200, owner, "GET", "/changes", nil, &history)
+	b.want(204, owner, "POST", "/changes/"+history.Changes[0].ID+"/undo", nil, nil)
+	b.want(204, owner, "POST", "/changes/"+history.Changes[1].ID+"/undo", nil, nil)
+	if last := b.applied[len(b.applied)-1]; last.Remote.Enabled || last.Name != "test" {
+		t.Fatalf("undo did not turn off the tunnel: %+v", last)
+	}
+}

@@ -11,6 +11,10 @@ User=jiris
 SupplementaryGroups=render video plugdev
 ExecStart=/opt/jiris/current/bin/jirisd
 Environment=JIRIS_DATA=/srv/jiris/data JIRIS_RECORDINGS=/srv/jiris/recordings
+# cloudflared (jiris-tunnel.service) brings the phones that are not at home to this socket.
+Environment=JIRIS_TUNNEL_SOCKET=/run/jiris/tunnel.sock
+RuntimeDirectory=jiris
+RuntimeDirectoryMode=0750
 Restart=always
 RestartSec=2
 # Let running recordings end their file.

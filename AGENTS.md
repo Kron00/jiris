@@ -25,6 +25,14 @@ change this repo.
   what Neon wrote. If a fact in it is wrong, send it back. If Neon is not available, say so, and mark
   the text as a placeholder in the PR. Code comments, commit messages, logs and docs for agents are not
   part of this.
+- **Anything that needs a credential or a signed-in browser goes to an agent on the owner's
+  credentials computer,** which has their password manager and browser sessions. Which computer that is
+  and how to reach it is in `~/.config/jiris/agents.md` on the development machine, not here, because
+  this repo is public. Use `delegate_task` with that environment, `providerInstanceId: "claudeAgent"`
+  and `options: {effort: "medium"}`. Say exactly which item or page it may use and what it must not
+  touch. Secrets travel as files (`tailscale file cp`), never in a message, a log or this repo.
+- **If you are blocked, first let an agent on the right machine look for a way.** Ask the owner only
+  when that fails. Everything under "Never", and new access from outside, still needs their yes.
 - Everything else (installer, recorder, detection, API, updates) can be done by any agent.
 
 ## Never

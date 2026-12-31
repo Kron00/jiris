@@ -1,0 +1,173 @@
+// Command jirisd is the recorder: it reads the cameras, records them and answers the apps.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Kron00/jiris/internal/access"
+	"github.com/Kron00/jiris/internal/api"
+	"github.com/Kron00/jiris/internal/cameras"
+	"github.com/Kron00/jiris/internal/model"
+	"github.com/Kron00/jiris/internal/store"
+)
+
+// version comes from bin/bundle.
+var version = "0.0.0"
+
+func env(name, other string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return other
+}
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("jirisd stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	data := env("JIRIS_DATA", "/srv/jiris/data")
+	db, err := store.Open(filepath.Join(data, "jiris.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	events, who := api.NewStream(), access.New(db)
+	// The stick puts the first pairing code here.
+	if code, err := os.ReadFile(env("JIRIS_PAIRING_CODE_FILE", filepath.Join(data, "pairing-code"))); err == nil {
+		if err := who.First(ctx, strings.TrimSpace(string(code))); err != nil {
+			return err
+		}
+	}
+	manager := &cameras.Manager{Store: db, Folder: env("JIRIS_RECORDINGS", "/srv/jiris/recordings"), Changed: func(id string, s model.Status) {
+		events.Send("camera.status", id, map[string]any{"id": id, "status": s})
+	}}
+	if err := manager.Start(ctx); err != nil {
+		return err
+	}
+	name, _ := os.Hostname()
+	server := &api.Server{Version: version, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events,
+		Apply: func(s model.Settings) error { return handOver(data, s) }}
+	settings, err := server.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	if err := server.ApplySettings(settings); err != nil {
+		slog.Error("cannot hand over the settings", "error", err)
+	}
+	address := env("JIRIS_LISTEN", ":8480")
+	server.WebRTC = &cameras.WebRTC{Manager: manager,
+		Stun: func() []string { // nobody outside hears of this box before its owner wants that
+			if s, err := server.Settings(ctx); err == nil && s.Remote.Enabled && s.Remote.Stun != "" {
+				return []string{s.Remote.Stun}
+			}
+			return nil
+		},
+		Allowed: func(token, cameraID string) bool {
+			s, err := who.ByID(ctx, token)
+			return err == nil && s.Sees(cameraID)
+		}}
+	if err := server.WebRTC.Open(); err != nil {
+		slog.Error("no WebRTC, the apps use HLS", "error", err)
+	}
+	web := &http.Server{Handler: server.Handler(), ConnContext: api.FromTunnel,
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
+	go func() {
+		clean := time.NewTicker(time.Minute)
+		defer clean.Stop()
+		for {
+			s, err := server.Settings(ctx)
+			if err == nil {
+				err = manager.Clean(ctx, s.Storage.KeepFreePercent, s.Storage.DefaultKeepDays, manager.Used)
+			}
+			if err != nil && ctx.Err() == nil {
+				slog.Error("cannot delete old recordings", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-clean.C:
+			}
+		}
+	}()
+	failed := make(chan error, 2)
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		stop()
+		manager.Wait()
+		return err
+	}
+	go func() { failed <- web.Serve(listener) }()
+	if path := os.Getenv("JIRIS_TUNNEL_SOCKET"); path != "" {
+		os.Remove(path)
+		tunnel, err := net.Listen("unix", path)
+		if err == nil {
+			err = os.Chmod(path, 0o660) // for the group that cloudflared is in
+		}
+		if err != nil {
+			slog.Error("no entrance for the tunnel", "error", err)
+		} else {
+			go func() { failed <- web.Serve(tunnel) }()
+		}
+	}
+	slog.Info("jirisd runs", "version", version, "address", listener.Addr().String())
+	select {
+	case err := <-failed:
+		if !errors.Is(err, http.ErrServerClosed) {
+			stop()
+			manager.Wait()
+			return err
+		}
+	case <-ctx.Done():
+	}
+	// Recordings end first. Then the apps may finish what they load.
+	manager.Wait()
+	end, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	web.Shutdown(end)
+	return nil
+}
+
+// handOver writes what the updater and jiris-apply, which run as root, need from the settings.
+func handOver(data string, s model.Settings) error {
+	type tunnel struct {
+		Enabled bool   `json:"enabled"`
+		Token   string `json:"token"`
+	}
+	return errors.Join(
+		writeJSON(filepath.Join(data, "update-policy.json"), s.Updates),
+		writeJSON(filepath.Join(data, "system.json"), map[string]any{"timezone": s.Timezone, "tunnel": tunnel{s.Remote.Enabled, s.Remote.TunnelToken}}))
+}
+
+// writeJSON replaces a file at once, and only when it changes, because systemd watches it.
+func writeJSON(path string, v any) error {
+	text, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, text) {
+		return nil
+	}
+	if err := os.WriteFile(path+".new", text, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}

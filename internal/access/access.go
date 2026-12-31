@@ -1,0 +1,406 @@
+// Package access signs people, phones and agents in.
+package access
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/netip"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Kron00/jiris/internal/model"
+	"github.com/Kron00/jiris/internal/store"
+	"golang.org/x/crypto/argon2"
+)
+
+var (
+	ErrWrong   = errors.New("wrong name, password or code")
+	ErrTooMany = errors.New("too many wrong tries")
+)
+
+// Access checks passwords, codes and tokens.
+type Access struct {
+	store *store.Store
+	mutex sync.Mutex
+	wrong map[string]*tries
+	// Addresses that somebody signed in from, and the wrong tries of all others in this minute.
+	known        map[string]time.Time
+	strange      int
+	strangeSince time.Time
+	// One password check needs 64 MB, so strangers must not start many at once.
+	checks chan struct{}
+	now    func() time.Time
+}
+
+type tries struct {
+	count int
+	until time.Time
+}
+
+func New(s *store.Store) *Access {
+	return &Access{store: s, wrong: map[string]*tries{}, known: map[string]time.Time{}, checks: make(chan struct{}, 2), now: time.Now}
+}
+
+// Session is who makes a request.
+type Session struct {
+	TokenID string
+	User    model.User
+	Role    string // of the token, never more than the role of the user
+	Agent   bool
+	Name    string
+}
+
+// Can says if the session has at least this role.
+func (s *Session) Can(role string) bool { return model.Roles[s.Role] >= model.Roles[role] }
+
+// Sees says if the session may see this camera.
+func (s *Session) Sees(cameraID string) bool {
+	if s.User.CameraIDs == nil {
+		return true
+	}
+	for _, id := range s.User.CameraIDs {
+		if id == cameraID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) Actor() store.Actor { return store.Actor{Name: s.Name, Agent: s.Agent} }
+
+// HashPassword makes the form of a password that the store keeps.
+func HashPassword(password string) string {
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	return "argon2id$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(derive(password, salt))
+}
+
+func derive(password string, salt []byte) []byte {
+	return argon2.IDKey([]byte(password), salt, 3, 64*1024, 2, 32)
+}
+
+func passwordFits(hash, password string) bool {
+	parts := strings.Split(hash, "$")
+	if len(parts) != 3 || parts[0] != "argon2id" {
+		return false
+	}
+	salt, err1 := base64.RawStdEncoding.DecodeString(parts[1])
+	want, err2 := base64.RawStdEncoding.DecodeString(parts[2])
+	return err1 == nil && err2 == nil && subtle.ConstantTimeCompare(derive(password, salt), want) == 1
+}
+
+// A user that does not exist takes as long as a wrong password.
+var nobody = HashPassword(rand.Text())
+
+// keys are what wrong tries count for. A name counts only together with the address: otherwise a
+// stranger who knows a name could keep that person out with wrong passwords. Many addresses at
+// once are slowed by the total of all wrong tries, which never stops an address that got in before.
+func (a *Access) keys(address, username string) []string {
+	keys := []string{"address " + wide(address)}
+	if username != "" {
+		keys = append(keys, "user "+strings.ToLower(username)+" from "+wide(address))
+	}
+	return keys
+}
+
+// wide is the network of an IPv6 address, because one customer has very many addresses.
+func wide(address string) string {
+	way, text, ok := strings.Cut(address, " ")
+	if !ok {
+		way, text = "", address
+	}
+	if ip, err := netip.ParseAddr(text); err == nil && ip.Is6() && !ip.Is4In6() {
+		if network, err := ip.Prefix(56); err == nil {
+			text = network.String()
+		}
+	}
+	return way + " " + text
+}
+
+const (
+	strangeTries = 30 // wrong tries from all new addresses together
+	strangeTime  = time.Minute
+	knownTime    = 90 * 24 * time.Hour
+)
+
+// crowded says if a new address has to wait because many others try passwords right now.
+func (a *Access) crowded(address string) bool {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if at, ok := a.known[wide(address)]; ok && a.now().Sub(at) < knownTime {
+		return false
+	}
+	if a.now().Sub(a.strangeSince) > strangeTime {
+		a.strangeSince, a.strange = a.now(), 0
+	}
+	return a.strange >= strangeTries
+}
+
+// wait says if somebody has to wait. Five tries are free, then the wait doubles up to 15 minutes.
+func (a *Access) wait(keys []string) error {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	for _, key := range keys {
+		if t := a.wrong[key]; t != nil && a.now().Before(t.until) {
+			return ErrTooMany
+		}
+	}
+	return nil
+}
+
+func (a *Access) failed(keys []string) {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if len(a.wrong) > 10_000 {
+		for key, t := range a.wrong {
+			if a.now().Sub(t.until) > time.Hour {
+				delete(a.wrong, key)
+			}
+		}
+	}
+	a.strange++
+	for _, key := range keys {
+		t := a.wrong[key]
+		if t == nil || a.now().Sub(t.until) > time.Hour && !t.until.IsZero() {
+			t = &tries{}
+			a.wrong[key] = t
+		}
+		if t.count++; t.count >= 5 {
+			t.until = a.now().Add(min(time.Second<<min(t.count-3, 10), 15*time.Minute))
+		}
+	}
+}
+
+func (a *Access) worked(keys []string) {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	for _, key := range keys {
+		delete(a.wrong, key)
+	}
+}
+
+// Login checks a name and a password and makes a token for the phone.
+func (a *Access) Login(ctx context.Context, address, username, password, device string) (string, *Session, error) {
+	keys := a.keys(address, username)
+	if err := a.wait(keys); err != nil {
+		return "", nil, err
+	}
+	if a.crowded(address) {
+		return "", nil, ErrTooMany
+	}
+	users, err := store.List[model.User](ctx, a.store, store.Users)
+	if err != nil {
+		return "", nil, err
+	}
+	var user model.User
+	hash := nobody
+	for _, u := range users {
+		if strings.EqualFold(u.Username, username) && u.PasswordHash != "" {
+			user, hash = u, u.PasswordHash
+		}
+	}
+	select {
+	case a.checks <- struct{}{}:
+	case <-ctx.Done():
+		return "", nil, ctx.Err()
+	}
+	fits := passwordFits(hash, password)
+	<-a.checks
+	if !fits || user.ID == "" {
+		a.failed(keys)
+		return "", nil, ErrWrong
+	}
+	a.worked(keys)
+	a.remember(address)
+	return a.NewToken(ctx, user, device, user.Role, false)
+}
+
+func (a *Access) remember(address string) {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if len(a.known) > 1000 {
+		clear(a.known)
+	}
+	a.known[wide(address)] = a.now()
+}
+
+// Hash is the form of a token or a code that the store keeps.
+func hash(secret string) []byte {
+	sum := sha256.Sum256([]byte(secret))
+	return sum[:]
+}
+
+// NewToken makes a token. The secret exists only in the answer.
+func (a *Access) NewToken(ctx context.Context, user model.User, name, role string, agent bool) (string, *Session, error) {
+	if model.Roles[role] == 0 || model.Roles[role] > model.Roles[user.Role] {
+		return "", nil, model.ErrForbidden
+	}
+	id, secret := store.NewID(), "jiris_"+rand.Text()+rand.Text()
+	err := a.store.AddToken(ctx, store.Token{ID: id, UserID: user.ID, Name: name, Role: role, Agent: agent, CreatedAt: a.now()}, hash(secret))
+	return secret, &Session{TokenID: id, User: user, Role: role, Agent: agent, Name: sessionName(user, name, agent)}, err
+}
+
+func sessionName(user model.User, token string, agent bool) string {
+	if agent {
+		return token
+	}
+	return user.Username
+}
+
+// Check finds the session of a token.
+func (a *Access) Check(ctx context.Context, secret string) (*Session, error) {
+	token, err := a.store.TokenByHash(ctx, hash(secret), a.now())
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrWrong
+	}
+	if err != nil {
+		return nil, err
+	}
+	return a.session(ctx, token)
+}
+
+func (a *Access) session(ctx context.Context, token store.Token) (*Session, error) {
+	var user model.User
+	if err := a.store.Get(ctx, store.Users, token.UserID, &user); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, ErrWrong
+		}
+		return nil, err
+	}
+	role := token.Role
+	if model.Roles[user.Role] < model.Roles[role] {
+		role = user.Role
+	}
+	return &Session{TokenID: token.ID, User: user, Role: role, Agent: token.Agent, Name: sessionName(user, token.Name, token.Agent)}, nil
+}
+
+// ByID finds the session of a token that was checked before, for something that goes on for a long time.
+func (a *Access) ByID(ctx context.Context, id string) (*Session, error) {
+	token, err := a.store.TokenByID(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, ErrWrong
+	}
+	if err != nil {
+		return nil, err
+	}
+	return a.session(ctx, token)
+}
+
+const mediaLife = 12 * time.Hour
+
+// MediaToken makes a token for addresses of video. Addresses end up in logs, so it can only watch,
+// and it ends soon, or when the token behind it is deleted.
+func (a *Access) MediaToken(ctx context.Context, s *Session) (string, time.Time, error) {
+	until := a.now().Add(mediaLife)
+	text := s.TokenID + "." + strconv.FormatInt(until.Unix(), 36)
+	seal, err := a.seal(ctx, text)
+	return text + "." + seal, until, err
+}
+
+func (a *Access) seal(ctx context.Context, text string) (string, error) {
+	key, err := a.store.Secret(ctx, "media")
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(text))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), err
+}
+
+// CheckMedia finds the session of a media token. It never has more than the role viewer.
+func (a *Access) CheckMedia(ctx context.Context, secret string) (*Session, error) {
+	cut := strings.LastIndexByte(secret, '.')
+	if cut < 0 {
+		return nil, ErrWrong
+	}
+	text, given := secret[:cut], secret[cut+1:]
+	want, err := a.seal(ctx, text)
+	if err != nil {
+		return nil, err
+	}
+	if !hmac.Equal([]byte(want), []byte(given)) {
+		return nil, ErrWrong
+	}
+	id, end, _ := strings.Cut(text, ".")
+	until, err := strconv.ParseInt(end, 36, 64)
+	if err != nil || a.now().Unix() > until {
+		return nil, ErrWrong
+	}
+	s, err := a.ByID(ctx, id)
+	if err == nil {
+		s.Role = "viewer"
+	}
+	return s, err
+}
+
+// NewCode makes a pairing code for a user.
+func (a *Access) NewCode(ctx context.Context, userID string, valid time.Duration) (string, time.Time, error) {
+	text := rand.Text()
+	code := fmt.Sprintf("%s-%s-%s-%s", text[:4], text[4:8], text[8:12], text[12:16])
+	until := a.now().Add(valid)
+	return code, until, a.store.AddCode(ctx, hash(code), userID, until)
+}
+
+// UseCode trades a code for a token. A code works once.
+func (a *Access) UseCode(ctx context.Context, address, code, device string) (string, *Session, error) {
+	// Codes have 80 random bits. Nobody can guess one, so the total of all others does not count.
+	keys := a.keys(address, "")
+	if err := a.wait(keys); err != nil {
+		return "", nil, err
+	}
+	userID, err := a.store.TakeCode(ctx, hash(strings.ToUpper(strings.TrimSpace(code))), a.now())
+	if errors.Is(err, store.ErrNotFound) {
+		a.failed(keys)
+		return "", nil, ErrWrong
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	var user model.User
+	if err := a.store.Get(ctx, store.Users, userID, &user); err != nil {
+		return "", nil, ErrWrong
+	}
+	a.worked(keys)
+	a.remember(address)
+	return a.NewToken(ctx, user, device, user.Role, false)
+}
+
+// First makes the owner and accepts the code of the stick, on a PC that has no user yet.
+func (a *Access) First(ctx context.Context, code string) error {
+	users, err := store.List[model.User](ctx, a.store, store.Users)
+	if err != nil || len(users) > 0 || code == "" {
+		return err
+	}
+	owner := model.User{ID: store.NewID(), Username: "owner", Role: "admin"}
+	if err := a.store.Create(ctx, store.Actor{Name: "installer"}, "createUser", store.Users, owner.ID, owner); err != nil {
+		return err
+	}
+	// The PC can wait in a box for a long time before somebody turns it on.
+	return a.store.AddCode(ctx, hash(strings.ToUpper(strings.TrimSpace(code))), owner.ID, a.now().AddDate(1, 0, 0))
+}
+
+// Confirm checks the password of somebody who is signed in, with the same limits as a login.
+func (a *Access) Confirm(ctx context.Context, address string, user model.User, password string) error {
+	keys := a.keys(address, user.Username)
+	if err := a.wait(keys); err != nil {
+		return err
+	}
+	select {
+	case a.checks <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	fits := passwordFits(user.PasswordHash, password)
+	<-a.checks
+	if !fits {
+		a.failed(keys)
+		return ErrWrong
+	}
+	a.worked(keys)
+	return nil
+}
