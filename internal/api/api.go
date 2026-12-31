@@ -197,11 +197,47 @@ func (a *Server) wrap(role string, h handler) http.Handler {
 				return
 			}
 		}
+		w = &unshared{ResponseWriter: w}
 		if err := h(w, r, session); err != nil {
 			writeError(w, r, err)
 		}
 	})
 }
+
+// unshared makes sure that nobody on the way keeps a copy: Cloudflare would store video that its answer
+// calls public, and the library for HLS does that. Only the phone itself may keep something.
+type unshared struct {
+	http.ResponseWriter
+	begun bool
+}
+
+func (u *unshared) WriteHeader(status int) {
+	if !u.begun {
+		u.begun = true
+		if !strings.HasPrefix(u.Header().Get("Cache-Control"), "private") {
+			u.Header().Set("Cache-Control", "no-store")
+		}
+	}
+	u.ResponseWriter.WriteHeader(status)
+}
+
+func (u *unshared) Write(p []byte) (int, error) {
+	if !u.begun {
+		u.WriteHeader(http.StatusOK)
+	}
+	return u.ResponseWriter.Write(p)
+}
+
+// ReadFrom lets the kernel send files.
+func (u *unshared) ReadFrom(r io.Reader) (int64, error) {
+	if !u.begun {
+		u.WriteHeader(http.StatusOK)
+	}
+	return io.Copy(u.ResponseWriter, r)
+}
+
+// Unwrap is for http.ResponseController.
+func (u *unshared) Unwrap() http.ResponseWriter { return u.ResponseWriter }
 
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var p *problem

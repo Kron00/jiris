@@ -2,7 +2,7 @@
 package testcam
 
 import (
-	"fmt"
+	"errors"
 	"net"
 	"os/exec"
 	"strings"
@@ -49,35 +49,46 @@ func StartWith(t testing.TB, video, audio, picture string) *Camera {
 	}
 	address := listener.Addr().String()
 	listener.Close()
+	c, err := Open(address, video, audio, "-re", "-f", "lavfi", "-i", picture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	return c
+}
+
+// Open runs a camera at an address such as 127.0.0.1:5540. input is what ffmpeg shows, such as -i and a file.
+func Open(address, video, audio string, input ...string) (*Camera, error) {
 	c := &Camera{URL: "rtsp://" + address + "/live"}
 	c.server = &gortsplib.Server{Handler: c, RTSPAddress: address}
 	if err := c.server.Start(); err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
-	args := []string{"-hide_banner", "-loglevel", "error", "-re", "-f", "lavfi", "-i", picture}
+	args := append([]string{"-hide_banner", "-loglevel", "error"}, input...)
 	if audio != "" {
 		rate := "16000"
 		if strings.HasPrefix(audio, "pcm_") { // G.711, as real cameras send it
 			rate = "8000"
 		}
-		args = append(args, "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate="+rate, "-c:a", audio)
+		args = append(args, "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate="+rate, "-map", "0:v", "-map", "1:a", "-c:a", audio)
 	}
 	args = append(args, "-c:v", video, "-preset", "ultrafast", "-g", "10", "-threads", "1", "-pix_fmt", "yuv420p")
 	args = append(args, "-f", "rtsp", "-rtsp_transport", "tcp", "rtsp://"+address+"/publish")
 	c.ffmpeg = exec.Command("ffmpeg", args...)
 	if err := c.ffmpeg.Start(); err != nil {
-		t.Fatal(err)
+		c.server.Close()
+		return nil, err
 	}
-	t.Cleanup(c.Stop)
 	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		c.mutex.Lock()
 		ready := c.stream != nil
 		c.mutex.Unlock()
 		if ready {
-			return c
+			return c, nil
 		}
 		if time.Now().After(deadline) {
-			t.Fatal(fmt.Errorf("the test camera did not start"))
+			c.Stop()
+			return nil, errors.New("the test camera did not start")
 		}
 	}
 }

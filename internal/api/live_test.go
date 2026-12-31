@@ -81,6 +81,7 @@ func testLive(t *testing.T, encoder, audio string, mimes ...string) {
 		b.url+"/api/v1/cameras/"+id+"/live/index.m3u8?"+query).CombinedOutput(); err != nil || !strings.Contains(string(out), "aac") {
 		t.Errorf("no sound over HLS: %v %s", err, out)
 	}
+	b.staysPrivate("/cameras/" + id + "/live/index.m3u8?" + query)
 	// It is for watching only.
 	b.want(401, "", "GET", "/cameras?"+query, nil, nil)
 	b.want(401, "", "GET", "/cameras/"+id+"/snapshot?"+query, nil, nil)
@@ -152,6 +153,31 @@ func (b *box) exports(token, id, encoder string) {
 	b.want(404, token, "GET", "/exports/"+normal.ID+"/file", nil, nil)
 	if _, err := os.Stat(b.server.Exports.Path(normal.ID)); err == nil {
 		b.Error("the file is still there")
+	}
+}
+
+// staysPrivate follows a playlist down to the video. No answer on the way may be kept by Cloudflare.
+func (b *box) staysPrivate(path string) {
+	b.Helper()
+	r, err := http.Get(b.url + "/api/v1" + path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer r.Body.Close()
+	text, _ := io.ReadAll(r.Body)
+	if cache := r.Header.Get("Cache-Control"); r.StatusCode != 200 || cache != "no-store" {
+		b.Fatal(path, r.Status, cache)
+	}
+	if !strings.Contains(path, ".m3u8") {
+		return
+	}
+	folder := path[:strings.LastIndex(strings.SplitN(path, "?", 2)[0], "/")+1]
+	for line := range strings.Lines(string(text)) {
+		if init := regexp.MustCompile(`EXT-X-MAP:URI="([^"]+)"`).FindStringSubmatch(line); init != nil {
+			b.staysPrivate(folder + init[1])
+		} else if !strings.HasPrefix(line, "#") && strings.TrimSpace(line) != "" {
+			b.staysPrivate(folder + strings.TrimSpace(line))
+		}
 	}
 }
 
