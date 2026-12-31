@@ -11,6 +11,22 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
+| `jiris.connectTitle` | Sign-in and account | Connect to this recorder? | 30 | — |
+| `jiris.connectMessage` | Sign-in and account | This link goes to %@. Continue only if you expected it from the person who runs the cameras. A stranger could send a link like this to steal your password. | 200 | %@ host |
+| `jiris.connect` | Sign-in and account | Connect | 30 | — |
+| `jiris.passwordFor` | Sign-in and account | This password is for %@ | 30 | %@ host |
+| `jiris.tokenPassword` | Users and tokens | Your JIris password | 30 | — |
+| `jiris.tokenPasswordNote` | Users and tokens | An agent token can control the recorder and never expires, so JIris asks for your password. It works only at home or over Tailscale. | 200 | — |
+| `jiris.tokenDetail` | Users and tokens | %1$@, since %2$@ | 30 | %1$@ username and %2$@ date |
+| `jiris.phoneKind` | Users and tokens | Phone | 30 | — |
+| `jiris.agentKind` | Users and tokens | Agent | 30 | — |
+| `jiris.signOutUser` | Users and tokens | Sign out everywhere | 30 | — |
+| `jiris.signOutUserTitle` | Users and tokens | Sign %@ out everywhere? | 30 | %@ username |
+| `jiris.signOutUserMessage` | Users and tokens | Use this if a phone is lost. All their phones and agent tokens stop working, open invitations are canceled, and their password is removed. Send a new invitation so they can sign in again. | 200 | — |
+| `jiris.signOutLater` | Sign-in and account | You are signed out on this phone. JIris will tell the recorder as soon as it is reachable. | 100 | — |
+| `jiris.useInvitation` | Sign-in and account | An admin can send you an invitation to sign in without a password. | 100 | — |
+| `jiris.basicLogin` | Camera connection | Allow Basic login | 30 | — |
+| `jiris.basicLoginNote` | Camera connection | Sends the password in readable text. Turn on only for an old camera that cannot sign in another way, and only when no strangers use the network. | 200 | — |
 | `box.accessibility` | Event and notification picture | VoiceOver description of a highlighted object in an event picture | 120 | One %1$@ object label and one %2$@ camera name |
 | `box.bear` | Event and notification picture | Name of the highlighted bear | 16 | — |
 | `box.bicycle` | Event and notification picture | Name of the highlighted bicycle | 16 | — |
@@ -285,7 +301,7 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.updateTo` | Recorder settings | Last hour of automatic update window (0–23) | 30 | — |
 | `jiris.updateUser` | Change history operation | Update user | 30 | — |
 | `jiris.updates` | Recorder menu, Health, updates and history | Updates | 30 | — |
-| `jiris.useInvitation` | Sign-in and account | Use invitation | 30 | — |
+| `jiris.invitationAction` | Sign-in and account | Use invitation | 30 | — |
 | `jiris.used` | Health, updates and history | Used (GB) | 30 | — |
 | `jiris.user` | Users and tokens | User | 30 | — |
 | `jiris.username` | Users and tokens, Camera setup, Sign-in and account | Username | 30 | — |

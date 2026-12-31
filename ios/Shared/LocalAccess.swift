@@ -18,7 +18,7 @@ struct LocalAccess: Codable, Equatable {
                     && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
             }), let server = API.address("https://" + name)
         else { return nil }
-        return Session(server: server, token: paired.token, needsPassword: paired.needsPassword, local: self)
+        return Session(server: server, token: paired.token, needsPassword: paired.needsPassword, local: self, tokenID: paired.tokenID)
     }
 
     static func valid(_ value: String) -> Bool {

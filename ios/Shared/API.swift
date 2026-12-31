@@ -15,9 +15,10 @@ struct Session: Codable, Equatable {
     var needsPassword: Bool
     var fingerprint: String?
     var local: LocalAccess?
+    var tokenID: String?
 }
 struct PairLink: Equatable {
-    let server: URL
+    var server: URL
     let code: String
     let fingerprint: String?
     init?(_ url: URL) {
@@ -64,6 +65,9 @@ extension Route where Result == Empty {
     static func post(_ path: String) -> Self { .init(path, method: "POST") }
 }
 extension URL {
+    var recorderName: String {
+        (host ?? "") + (port.map { ":\($0)" } ?? "")
+    }
     func sameOrigin(_ other: URL) -> Bool {
         scheme == other.scheme && host == other.host && port == other.port && user == nil && password == nil
     }
@@ -159,5 +163,18 @@ extension API {
             url.path.isEmpty || url.path == "/"
         else { return nil }
         return url
+    }
+}
+
+struct Pairing {
+    var pending: PairLink?
+
+    mutating func receive(_ link: PairLink, configured: URL?, send: (PairLink) -> Void) {
+        guard pending == nil else { return }
+        guard link.fingerprint == nil, let configured, link.server.sameOrigin(configured) else {
+            pending = link
+            return
+        }
+        send(link)
     }
 }

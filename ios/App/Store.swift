@@ -116,21 +116,28 @@ import UserNotifications
                 Diagnostics.mark("login returned")
             #endif
             let value = Session(
-                server: server, token: grant.token, needsPassword: code != nil, fingerprint: fingerprint)
+                server: server, token: grant.token, needsPassword: code != nil, fingerprint: fingerprint,
+                tokenID: grant.id)
             if !isolatedTest { try Vault.save(value) }
             session = value
         }
     }
+    var pairing = Pairing()
     func pair(_ url: URL) async {
-        guard let invitation = PairLink(url) else {
+        guard session == nil, !busy, pairing.pending == nil else { return }
+        guard var invitation = PairLink(url) else {
             notice = L.invalidLink
             return
         }
-        var server = invitation.server
         #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
-            if server.host == "localhost", configured?.host == "localhost", let configured { server = configured }
+            if invitation.server.host == "localhost", invitation.server.port == nil,
+                invitation.fingerprint == nil, configured?.host == "localhost", let configured
+            { invitation.server = configured }
         #endif
-        await signIn(server: server, code: invitation.code, fingerprint: invitation.fingerprint)
+        pairing.receive(invitation, configured: configured, send: connect)
+    }
+    func connect(_ invitation: PairLink) {
+        Task { await signIn(server: invitation.server, code: invitation.code, fingerprint: invitation.fingerprint) }
     }
     func password(_ value: Password) async throws {
         guard var saved = session else { return }
@@ -140,6 +147,12 @@ import UserNotifications
         session = saved
     }
     func clear() {
+        UIApplication.shared.unregisterForRemoteNotifications()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        push = nil
+        notificationsEnabled = false
+        if !isolatedTest { UserDefaults.standard.set(false, forKey: "notifications") }
+        pairing.pending = nil
         initialStill = nil
         if let token = session?.token { Task { await Frames.clear(token) } }
         if !isolatedTest { Vault.clear() }
@@ -154,10 +167,34 @@ import UserNotifications
         pendingEvent = nil
         offline = false
     }
+    private var revoking: [PendingLogout] = []
     func logout() async {
-        let client = api
+        guard let session else { return }
+        let item = PendingLogout(session)
+        let current = api
+        // Persist before clearing the active session, even if iOS suspends
+        // the app during the first network request.
+        if !isolatedTest {
+            do { try Vault.savePending(Vault.pending() + [item]) }
+            catch { notice = L.storage }
+        }
         clear()
-        _ = try? await client.send(.post("logout"))
+        if !(await revoke(item, via: current)), notice != L.storage { notice = L.signOutLater }
+    }
+    func retryLogouts() async {
+        guard !isolatedTest else { return }
+        for item in Vault.pending() where !revoking.contains(item) {
+            _ = await revoke(item)
+        }
+    }
+    private func revoke(_ item: PendingLogout, via current: API? = nil) async -> Bool {
+        revoking.append(item)
+        defer { revoking.removeAll { $0 == item } }
+        // A verified home route may be reachable while the public address
+        // is down. Retries after a restart use the saved recorder address.
+        guard await item.finish(via: current) else { return false }
+        if !isolatedTest { try? Vault.savePending(Vault.pending().filter { $0 != item }) }
+        return true
     }
     func reload() async throws {
         let client = api

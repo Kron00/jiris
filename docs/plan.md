@@ -35,6 +35,8 @@ For agents. Update it when you finish a part.
   minutes, and live video started within three seconds.
 - Release 0.1.0 is out, and the owner's app is on TestFlight. A timer on the owner's computer keeps it
   there (`ios/README.md`).
+- The iOS app asks before pairing with an unfamiliar recorder or a pinned local address. It queues
+  offline sign-outs in Keychain. Admins can revoke a user's access and see which tokens belong to agents.
 
 - It runs on the owner's PC with real 4K cameras and a USB Coral (12 ms a picture) since 2026-12-31, in
   place of Blue Iris. An update there cost less than a second of recording.

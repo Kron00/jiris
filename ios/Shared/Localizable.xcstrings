@@ -3085,18 +3085,6 @@
         }
       }
     },
-    "jiris.useInvitation": {
-      "comment": "Sign-in and account. Use invitation. Maximum 30 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use invitation"
-          }
-        }
-      }
-    },
     "jiris.used": {
       "comment": "Health, updates and history. Used (GB). Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -3873,6 +3861,210 @@
           "stringUnit": {
             "state": "translated",
             "value": "Check its connection or sign-in. Recordings stay on the recorder."
+          }
+        }
+      }
+    },
+    "jiris.invitationAction": {
+      "comment": "Sign-in and account. Use invitation. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use invitation"
+          }
+        }
+      }
+    },
+    "jiris.connectTitle": {
+      "comment": "Sign-in and account. connectTitle. Maximum 30 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect to this recorder?"
+          }
+        }
+      }
+    },
+    "jiris.connectMessage": {
+      "comment": "Sign-in and account. connectMessage. Maximum 200 characters. %@ host.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This link goes to %@. Continue only if you expected it from the person who runs the cameras. A stranger could send a link like this to steal your password."
+          }
+        }
+      }
+    },
+    "jiris.connect": {
+      "comment": "Sign-in and account. connect. Maximum 30 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect"
+          }
+        }
+      }
+    },
+    "jiris.passwordFor": {
+      "comment": "Sign-in and account. passwordFor. Maximum 30 characters. %@ host.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This password is for %@"
+          }
+        }
+      }
+    },
+    "jiris.tokenPassword": {
+      "comment": "Users and tokens. tokenPassword. Maximum 30 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your JIris password"
+          }
+        }
+      }
+    },
+    "jiris.tokenPasswordNote": {
+      "comment": "Users and tokens. tokenPasswordNote. Maximum 200 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An agent token can control the recorder and never expires, so JIris asks for your password. It works only at home or over Tailscale."
+          }
+        }
+      }
+    },
+    "jiris.tokenDetail": {
+      "comment": "Users and tokens. tokenDetail. Maximum 30 characters. %1$@ username and %2$@ date.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, since %2$@"
+          }
+        }
+      }
+    },
+    "jiris.phoneKind": {
+      "comment": "Users and tokens. phoneKind. Maximum 30 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phone"
+          }
+        }
+      }
+    },
+    "jiris.agentKind": {
+      "comment": "Users and tokens. agentKind. Maximum 30 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent"
+          }
+        }
+      }
+    },
+    "jiris.signOutUser": {
+      "comment": "Users and tokens. signOutUser. Maximum 30 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out everywhere"
+          }
+        }
+      }
+    },
+    "jiris.signOutUserTitle": {
+      "comment": "Users and tokens. signOutUserTitle. Maximum 30 characters. %@ username.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign %@ out everywhere?"
+          }
+        }
+      }
+    },
+    "jiris.signOutUserMessage": {
+      "comment": "Users and tokens. signOutUserMessage. Maximum 200 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this if a phone is lost. All their phones and agent tokens stop working, open invitations are canceled, and their password is removed. Send a new invitation so they can sign in again."
+          }
+        }
+      }
+    },
+    "jiris.signOutLater": {
+      "comment": "Sign-in and account. signOutLater. Maximum 100 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are signed out on this phone. JIris will tell the recorder as soon as it is reachable."
+          }
+        }
+      }
+    },
+    "jiris.useInvitation": {
+      "comment": "Sign-in and account. useInvitation. Maximum 100 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An admin can send you an invitation to sign in without a password."
+          }
+        }
+      }
+    },
+    "jiris.basicLogin": {
+      "comment": "Camera connection. basicLogin. Maximum 30 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Basic login"
+          }
+        }
+      }
+    },
+    "jiris.basicLoginNote": {
+      "comment": "Camera connection. basicLoginNote. Maximum 200 characters. —.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sends the password in readable text. Turn on only for an old camera that cannot sign in another way, and only when no strangers use the network."
           }
         }
       }

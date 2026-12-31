@@ -14,6 +14,9 @@ struct User: Codable, Identifiable {
 struct Access: Decodable, Identifiable {
     let id, name: String
     let role: Role
+    let userId: String
+    let agent: Bool
+    let createdAt: Date
     let lastUsedAt: Date?
 }
 struct Grant: Decodable { let token, id: String }
@@ -43,6 +46,7 @@ struct Invite: Encodable {
     var invitation = true
 }
 struct Agent: Encodable {
+    let password: String
     let name: String
     let role: Role
 }
@@ -84,6 +88,7 @@ struct Camera: Decodable, Identifiable {
 struct Source: Codable {
     var url: String
     var transport: String?
+    var basicLogin: Bool?
 }
 struct Recording: Codable {
     var mode: String?
