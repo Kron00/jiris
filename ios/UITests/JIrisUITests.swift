@@ -65,4 +65,52 @@ final class JIrisUITests: XCTestCase {
         app.descendants(matching: .any)["admin.settings"].tap()
         XCTAssertTrue(app.textFields["settings.name"].waitForExistence(timeout: 5))
     }
+
+    @MainActor
+    func testScrubPinchEventCameraAndExport() {
+        let app = login("viewer")
+        selectTab(2, in: app)
+        let strip = app.otherElements["review.strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 10))
+        let initial = strip.value as? String
+        func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            strip.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        point(0.2, 0.44).press(forDuration: 0.1, thenDragTo: point(0.76, 0.44),
+            withVelocity: .slow, thenHoldForDuration: 0.25)
+        XCTAssertNotEqual(strip.value as? String, initial)
+        let before = strip.value as? String
+        strip.pinch(withScale: 1.8, velocity: 1)
+        XCTAssertNotEqual(strip.value as? String, before)
+
+        let now = app.buttons["review.now"]
+        now.tap()
+        let previous = app.buttons["review.previous"]
+        XCTAssertTrue(previous.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        previous.tap()
+        let pause = app.buttons["review.playing"]
+        pause.tap()
+        XCTAssertTrue(app.buttons["review.paused"].waitForExistence(timeout: 3))
+        point(0.5, 0.9).tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 3))
+        pause.tap()
+        let frozen = strip.value as? String
+        let other = app.buttons["review.camera.1"]
+        other.tap()
+        XCTAssertTrue(other.wait(for: \.isSelected, toEqual: true, timeout: 3))
+        XCTAssertEqual(strip.value as? String, frozen)
+
+        app.buttons["review.select"].tap()
+        let start = app.descendants(matching: .any)["review.from"]
+        XCTAssertTrue(start.waitForExistence(timeout: 3))
+        let first = start.label
+        point(0.38, 0.4).press(forDuration: 0.2, thenDragTo: point(0.19, 0.4))
+        XCTAssertNotEqual(start.label, first)
+        let end = app.descendants(matching: .any)["review.to"]
+        let last = end.label
+        point(0.62, 0.4).press(forDuration: 0.2, thenDragTo: point(0.54, 0.4))
+        XCTAssertNotEqual(end.label, last)
+        app.buttons["review.export"].tap()
+        XCTAssertTrue(app.buttons["review.makeFile"].waitForExistence(timeout: 4))
+    }
 }

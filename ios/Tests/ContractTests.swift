@@ -255,3 +255,54 @@ import UserNotifications
         #expect(plain.image.width == 320)
     }
 }
+
+@Test func stripKeepsThePlayheadFixedWhileZoomingAndPanningAcrossMidnight() {
+    let center = Date(timeIntervalSince1970: 86400)
+    for width in [320.0, 402, 1024] {
+        for window in [20.0, 300, 3600, 86400, 172800] {
+            let scale = ScrubScale(window: window, width: width)
+            #expect((300...86400).contains(scale.window))
+            #expect(scale.date(width / 2, at: center) == center)
+            #expect(scale.every >= 2 && Double(scale.every) >= 3 * scale.seconds)
+            #expect(scale.major / scale.seconds >= 68)
+            for x in [-12345.0, 0, width / 2, width] {
+                let t = scale.date(x, at: center)
+                #expect(abs(scale.x(t, at: center) - x) < 0.001)
+            }
+        }
+    }
+}
+
+@Test func trimHandlesNeverCrossOrEnterTheFuture() {
+    let scale = ScrubScale(window: 300, width: 400)
+    let now = Date(timeIntervalSince1970: 1000)
+    let span = Span(from: now.addingTimeInterval(-30), to: now.addingTimeInterval(-5))
+    #expect(scale.trim(span, start: true, to: now, now: now).duration == 1)
+    #expect(scale.trim(span, start: false, to: now.addingTimeInterval(-60), now: now).duration == 1)
+    #expect(scale.trim(span, start: false, to: now.addingTimeInterval(100), now: now).to == now)
+}
+
+@Test func tailRefreshRetainsOlderEventsAndUpdatesAnOpenEventOnce() {
+    let time = Date(timeIntervalSince1970: 400)
+    let start = time.addingTimeInterval(-100)
+    let end = time.addingTimeInterval(100)
+    let first = Timeline.Mark(id: "1", label: "person", from: start, to: time)
+    let open = Timeline.Mark(id: "2", label: "cat", from: time.addingTimeInterval(-5), to: nil)
+    let closed = Timeline.Mark(id: "2", label: "cat", from: open.from, to: end)
+    let old = Timeline(cameraId: "1", recorded: [Span(from: start, to: time)], motion: [], events: [first, open])
+    let new = Timeline(cameraId: "1", recorded: [Span(from: time, to: end)], motion: [], events: [closed])
+    let result = ReviewDays.merge(old, new, from: time)
+    #expect(result.events?.map(\.id) == ["1", "2"])
+    #expect(result.events?.last?.to == end)
+    #expect(result.recorded == [Span(from: start, to: end)])
+}
+
+@Test func denseEventSearchFindsTheExactStartAndBothBoundaries() {
+    let events = (0..<2000).map { index in
+        Timeline.Mark(id: String(index), label: "car", from: Date(timeIntervalSince1970: Double(index * 43)), to: nil)
+    }
+    #expect(events.lowerBound(.distantPast) == 0)
+    #expect(events.lowerBound(events[1011].from) == 1011)
+    #expect(events.lowerBound(events[1011].from.addingTimeInterval(0.1)) == 1012)
+    #expect(events.lowerBound(.distantFuture) == 2000)
+}

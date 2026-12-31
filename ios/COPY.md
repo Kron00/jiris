@@ -6,6 +6,7 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
+| `jiris.previousEvent` | Recordings transport, VoiceOver | Jump to the previous event | 30 | — |
 
 ## Translated
 
