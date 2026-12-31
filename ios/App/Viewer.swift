@@ -518,7 +518,7 @@ private final class PictureScroll: UIScrollView, UIScrollViewDelegate {
         canvas.center = CGPoint(
             x: max(contentSize.width, bounds.width) / 2,
             y: max(contentSize.height, bounds.height) / 2)
-        accessibilityValue = zoomScale.formatted(.percent.precision(.fractionLength(0)))
+        accessibilityValue = Double(zoomScale).formatted(.percent.precision(.fractionLength(0)))
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

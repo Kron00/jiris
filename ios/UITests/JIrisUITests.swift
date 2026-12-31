@@ -140,12 +140,8 @@ extension JIrisUITests {
         }
         let initial = try await requests()
         expand.tap()
-        let landscape = NSPredicate { object, _ in
-            guard let frame = (object as? XCUIApplication)?.frame else { return false }
-            return frame.width > frame.height
-        }
-        let rotated = XCTNSPredicateExpectation(predicate: landscape, object: app)
-        await fulfillment(of: [rotated], timeout: 5)
+        XCTAssertTrue(expand.wait(for: \.label, toEqual: "Exit full screen", timeout: 5))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
         XCTAssertTrue(close.waitForNonExistence(timeout: 6))
         picture.tap()
         XCTAssertTrue(close.waitForExistence(timeout: 3))
