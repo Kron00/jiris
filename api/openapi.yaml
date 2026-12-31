@@ -9,7 +9,7 @@ security: [{token: []}, {session: []}]
 tags:
   - {name: access, description: "Pairing, login, users and tokens. Roles: viewer sees cameras and events, operator also moves cameras and handles events, admin changes settings."}
   - {name: cameras}
-  - {name: video, description: Live video, recordings and exports}
+  - {name: video, description: "Live video, recordings and exports"}
   - {name: events}
   - {name: detection}
   - {name: alerts}
@@ -26,125 +26,125 @@ paths:
       security: []
       summary: Trade a pairing code for a token. The stick has the first code, and an admin can make more. A code works once.
       requestBody: {content: {application/json: {schema: {type: object, required: [code, device_name], properties: {code: {type: string}, device_name: {type: string}, push: {$ref: "#/components/schemas/PushTarget"}}}}}}
-      responses: {"200": {description: Paired, content: {application/json: {schema: {$ref: "#/components/schemas/NewToken"}}}}, "401": {$ref: "#/components/responses/Error"}, "429": {$ref: "#/components/responses/Error"}}
+      responses: {"200": {description: "Paired", content: {application/json: {schema: {$ref: "#/components/schemas/NewToken"}}}}, "401": {$ref: "#/components/responses/Error"}, "429": {$ref: "#/components/responses/Error"}}
   /pairing-codes:
-    post: {tags: [access], operationId: createPairingCode, summary: "Admin. Valid for 10 minutes. `link` is for a QR code.", requestBody: {content: {application/json: {schema: {type: object, properties: {role: {$ref: "#/components/schemas/Role"}}}}}}, responses: {"201": {description: Code, content: {application/json: {schema: {type: object, properties: {code: {type: string}, link: {type: string, examples: ["jiris://pair?host=box.example.com&code=ABCD-1234"]}, expires_at: {$ref: "#/components/schemas/Time"}}}}}}}}
+    post: {tags: [access], operationId: createPairingCode, summary: "Admin. Valid for 10 minutes. `link` is for a QR code.", requestBody: {content: {application/json: {schema: {type: object, properties: {role: {$ref: "#/components/schemas/Role"}}}}}}, responses: {"201": {description: "Code", content: {application/json: {schema: {type: object, properties: {code: {type: string}, link: {type: string, examples: ["jiris://pair?host=box.example.com&code=ABCD-1234"]}, expires_at: {$ref: "#/components/schemas/Time"}}}}}}}}
   /login:
-    post: {tags: [access], operationId: login, security: [], summary: Sets the session cookie of the web app, requestBody: {content: {application/json: {schema: {type: object, required: [username, password], properties: {username: {type: string}, password: {type: string, format: password}}}}}}, responses: {"200": {description: Signed in, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}, "401": {$ref: "#/components/responses/Error"}}}
+    post: {tags: [access], operationId: login, security: [], summary: "Sets the session cookie of the web app", requestBody: {content: {application/json: {schema: {type: object, required: [username, password], properties: {username: {type: string}, password: {type: string, format: password}}}}}}, responses: {"200": {description: "Signed in", content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}, "401": {$ref: "#/components/responses/Error"}}}
   /logout:
-    post: {tags: [access], operationId: logout, responses: {"204": {description: Signed out}}}
+    post: {tags: [access], operationId: logout, responses: {"204": {description: "Signed out"}}}
   /me:
-    get: {tags: [access], operationId: getMe, responses: {"200": {description: Who is signed in, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}}}
+    get: {tags: [access], operationId: getMe, responses: {"200": {description: "Who is signed in", content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}}}
   /users:
-    get: {tags: [access], operationId: listUsers, responses: {"200": {description: Users, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/User"}}}}}}}
-    post: {tags: [access], operationId: createUser, requestBody: {$ref: "#/components/requestBodies/User"}, responses: {"201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}}}
+    get: {tags: [access], operationId: listUsers, responses: {"200": {description: "Users", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/User"}}}}}}}
+    post: {tags: [access], operationId: createUser, requestBody: {$ref: "#/components/requestBodies/User"}, responses: {"201": {description: "Created", content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}}}
   /users/{id}:
     parameters: [{$ref: "#/components/parameters/id"}]
-    patch: {tags: [access], operationId: updateUser, requestBody: {$ref: "#/components/requestBodies/User"}, responses: {"200": {description: Saved, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}}}
-    delete: {tags: [access], operationId: deleteUser, responses: {"204": {description: Deleted}}}
+    patch: {tags: [access], operationId: updateUser, requestBody: {$ref: "#/components/requestBodies/User"}, responses: {"200": {description: "Saved", content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}}}
+    delete: {tags: [access], operationId: deleteUser, responses: {"204": {description: "Deleted"}}}
   /tokens:
-    get: {tags: [access], operationId: listTokens, summary: Phones and agents that can sign in, responses: {"200": {description: Tokens, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Token"}}}}}}}
-    post: {tags: [access], operationId: createToken, summary: For an agent or a script. The secret is shown once, requestBody: {content: {application/json: {schema: {type: object, required: [name, role], properties: {name: {type: string}, role: {$ref: "#/components/schemas/Role"}}}}}}, responses: {"201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/NewToken"}}}}}}
+    get: {tags: [access], operationId: listTokens, summary: "Phones and agents that can sign in", responses: {"200": {description: "Tokens", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Token"}}}}}}}
+    post: {tags: [access], operationId: createToken, summary: "For an agent or a script. The secret is shown once", requestBody: {content: {application/json: {schema: {type: object, required: [name, role], properties: {name: {type: string}, role: {$ref: "#/components/schemas/Role"}}}}}}, responses: {"201": {description: "Created", content: {application/json: {schema: {$ref: "#/components/schemas/NewToken"}}}}}}
   /tokens/{id}:
     parameters: [{$ref: "#/components/parameters/id"}]
-    delete: {tags: [access], operationId: deleteToken, responses: {"204": {description: Deleted}}}
+    delete: {tags: [access], operationId: deleteToken, responses: {"204": {description: "Deleted"}}}
 
   /cameras:
-    get: {tags: [cameras], operationId: listCameras, responses: {"200": {description: Cameras in the owner's order, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Camera"}}}}}}}
-    post: {tags: [cameras], operationId: createCamera, requestBody: {$ref: "#/components/requestBodies/Camera"}, responses: {"201": {description: Added, content: {application/json: {schema: {$ref: "#/components/schemas/Camera"}}}}, "422": {$ref: "#/components/responses/Error"}}}
+    get: {tags: [cameras], operationId: listCameras, responses: {"200": {description: "Cameras in the owner's order", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Camera"}}}}}}}
+    post: {tags: [cameras], operationId: createCamera, requestBody: {$ref: "#/components/requestBodies/Camera"}, responses: {"201": {description: "Added", content: {application/json: {schema: {$ref: "#/components/schemas/Camera"}}}}, "422": {$ref: "#/components/responses/Error"}}}
   /cameras/discover:
-    post: {tags: [cameras], operationId: discoverCameras, summary: Looks for ONVIF cameras on the network for a few seconds, responses: {"200": {description: Found, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/FoundCamera"}}}}}}}
+    post: {tags: [cameras], operationId: discoverCameras, summary: "Looks for ONVIF cameras on the network for a few seconds", responses: {"200": {description: "Found", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/FoundCamera"}}}}}}}
   /cameras/probe:
-    post: {tags: [cameras], operationId: probeCamera, summary: Tries an address and login before the camera is added, requestBody: {content: {application/json: {schema: {type: object, required: [address], properties: {address: {type: string, description: "Host, ONVIF URL or RTSP URL"}, username: {type: string}, password: {type: string, format: password}}}}}}, responses: {"200": {description: What it offers, content: {application/json: {schema: {$ref: "#/components/schemas/Probe"}}}}, "422": {$ref: "#/components/responses/Error"}}}
+    post: {tags: [cameras], operationId: probeCamera, summary: "Tries an address and login before the camera is added", requestBody: {content: {application/json: {schema: {type: object, required: [address], properties: {address: {type: string, description: "Host, ONVIF URL or RTSP URL"}, username: {type: string}, password: {type: string, format: password}}}}}}, responses: {"200": {description: "What it offers", content: {application/json: {schema: {$ref: "#/components/schemas/Probe"}}}}, "422": {$ref: "#/components/responses/Error"}}}
   /cameras/order:
-    put: {tags: [cameras], operationId: orderCameras, requestBody: {content: {application/json: {schema: {type: array, items: {type: string}}}}}, responses: {"204": {description: Saved}}}
+    put: {tags: [cameras], operationId: orderCameras, requestBody: {content: {application/json: {schema: {type: array, items: {type: string}}}}}, responses: {"204": {description: "Saved"}}}
   /cameras/{id}:
     parameters: [{$ref: "#/components/parameters/id"}]
-    get: {tags: [cameras], operationId: getCamera, responses: {"200": {description: Camera, content: {application/json: {schema: {$ref: "#/components/schemas/Camera"}}}}, "404": {$ref: "#/components/responses/Error"}}}
-    patch: {tags: [cameras], operationId: updateCamera, summary: Only the fields that change, requestBody: {$ref: "#/components/requestBodies/Camera"}, responses: {"200": {description: Saved, content: {application/json: {schema: {$ref: "#/components/schemas/Camera"}}}}, "422": {$ref: "#/components/responses/Error"}}}
-    delete: {tags: [cameras], operationId: deleteCamera, parameters: [{name: recordings, in: query, description: Also delete its recordings, schema: {type: boolean, default: false}}], responses: {"204": {description: Deleted}}}
+    get: {tags: [cameras], operationId: getCamera, responses: {"200": {description: "Camera", content: {application/json: {schema: {$ref: "#/components/schemas/Camera"}}}}, "404": {$ref: "#/components/responses/Error"}}}
+    patch: {tags: [cameras], operationId: updateCamera, summary: "Only the fields that change", requestBody: {$ref: "#/components/requestBodies/Camera"}, responses: {"200": {description: "Saved", content: {application/json: {schema: {$ref: "#/components/schemas/Camera"}}}}, "422": {$ref: "#/components/responses/Error"}}}
+    delete: {tags: [cameras], operationId: deleteCamera, parameters: [{name: recordings, in: query, description: "Also delete its recordings", schema: {type: boolean, default: false}}], responses: {"204": {description: "Deleted"}}}
   /cameras/{id}/snapshot:
     parameters: [{$ref: "#/components/parameters/id"}]
-    get: {tags: [video], operationId: getSnapshot, parameters: [{name: width, in: query, schema: {type: integer, minimum: 64, maximum: 3840}}, {name: at, in: query, description: "A moment in the recordings. Default: now", schema: {$ref: "#/components/schemas/Time"}}], responses: {"200": {description: Picture, content: {image/jpeg: {}}}, "404": {$ref: "#/components/responses/Error"}}}
+    get: {tags: [video], operationId: getSnapshot, parameters: [{name: width, in: query, schema: {type: integer, minimum: 64, maximum: 3840}}, {name: at, in: query, description: "A moment in the recordings. Default: now", schema: {$ref: "#/components/schemas/Time"}}], responses: {"200": {description: "Picture", content: {image/jpeg: {}}}, "404": {$ref: "#/components/responses/Error"}}}
   /cameras/{id}/live/whep:
     parameters: [{$ref: "#/components/parameters/id"}]
-    post: {tags: [video], operationId: startLive, summary: WebRTC (WHEP). Send an SDP offer. Under a second of delay, parameters: [{$ref: "#/components/parameters/stream"}], requestBody: {content: {application/sdp: {schema: {type: string}}}}, responses: {"201": {description: "SDP answer. DELETE the Location header to stop", content: {application/sdp: {schema: {type: string}}}}}}
+    post: {tags: [video], operationId: startLive, summary: "WebRTC (WHEP). Send an SDP offer. Under a second of delay", parameters: [{$ref: "#/components/parameters/stream"}], requestBody: {content: {application/sdp: {schema: {type: string}}}}, responses: {"201": {description: "SDP answer. DELETE the Location header to stop", content: {application/sdp: {schema: {type: string}}}}}}
   /cameras/{id}/live/index.m3u8:
     parameters: [{$ref: "#/components/parameters/id"}]
-    get: {tags: [video], operationId: getLiveHls, summary: "HLS, for when WebRTC cannot connect. About 4 seconds of delay", parameters: [{$ref: "#/components/parameters/stream"}], responses: {"200": {description: Playlist, content: {application/vnd.apple.mpegurl: {}}}}}
+    get: {tags: [video], operationId: getLiveHls, summary: "HLS, for when WebRTC cannot connect. About 4 seconds of delay", parameters: [{$ref: "#/components/parameters/stream"}], responses: {"200": {description: "Playlist", content: {application/vnd.apple.mpegurl: {}}}}}
   /cameras/{id}/ptz:
     parameters: [{$ref: "#/components/parameters/id"}]
-    post: {tags: [cameras], operationId: movePtz, summary: "Operator. A `move` stops by itself after `ms`", requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/PtzCommand"}}}}, responses: {"204": {description: Done}, "422": {$ref: "#/components/responses/Error"}}}
+    post: {tags: [cameras], operationId: movePtz, summary: "Operator. A `move` stops by itself after `ms`", requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/PtzCommand"}}}}, responses: {"204": {description: "Done"}, "422": {$ref: "#/components/responses/Error"}}}
 
   /timeline:
-    get: {tags: [video], operationId: getTimeline, summary: What is recorded in a range, parameters: [{$ref: "#/components/parameters/cameras"}, {$ref: "#/components/parameters/from"}, {$ref: "#/components/parameters/to"}], responses: {"200": {description: One entry for each camera, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Timeline"}}}}}}}
+    get: {tags: [video], operationId: getTimeline, summary: "What is recorded in a range", parameters: [{$ref: "#/components/parameters/cameras"}, {$ref: "#/components/parameters/from"}, {$ref: "#/components/parameters/to"}], responses: {"200": {description: "One entry for each camera", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Timeline"}}}}}}}
   /cameras/{id}/recording/index.m3u8:
     parameters: [{$ref: "#/components/parameters/id"}]
-    get: {tags: [video], operationId: playRecording, summary: HLS of the recordings in a range, parameters: [{$ref: "#/components/parameters/from"}, {$ref: "#/components/parameters/to"}], responses: {"200": {description: Playlist, content: {application/vnd.apple.mpegurl: {}}}}}
+    get: {tags: [video], operationId: playRecording, summary: "HLS of the recordings in a range", parameters: [{$ref: "#/components/parameters/from"}, {$ref: "#/components/parameters/to"}], responses: {"200": {description: "Playlist", content: {application/vnd.apple.mpegurl: {}}}}}
   /exports:
-    get: {tags: [video], operationId: listExports, responses: {"200": {description: Exports, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Export"}}}}}}}
-    post: {tags: [video], operationId: createExport, summary: Makes an MP4 file of a range. It stays until somebody deletes it, requestBody: {content: {application/json: {schema: {type: object, required: [camera_id, from, to], properties: {camera_id: {type: string}, from: {$ref: "#/components/schemas/Time"}, to: {$ref: "#/components/schemas/Time"}, timelapse: {type: integer, minimum: 1, maximum: 600, default: 1}, name: {type: string}}}}}}, responses: {"202": {description: Started, content: {application/json: {schema: {$ref: "#/components/schemas/Export"}}}}}}
+    get: {tags: [video], operationId: listExports, responses: {"200": {description: "Exports", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Export"}}}}}}}
+    post: {tags: [video], operationId: createExport, summary: "Makes an MP4 file of a range. It stays until somebody deletes it", requestBody: {content: {application/json: {schema: {type: object, required: [camera_id, from, to], properties: {camera_id: {type: string}, from: {$ref: "#/components/schemas/Time"}, to: {$ref: "#/components/schemas/Time"}, timelapse: {type: integer, minimum: 1, maximum: 600, default: 1}, name: {type: string}}}}}}, responses: {"202": {description: "Started", content: {application/json: {schema: {$ref: "#/components/schemas/Export"}}}}}}
   /exports/{id}:
     parameters: [{$ref: "#/components/parameters/id"}]
-    get: {tags: [video], operationId: getExport, responses: {"200": {description: Export, content: {application/json: {schema: {$ref: "#/components/schemas/Export"}}}}}}
-    delete: {tags: [video], operationId: deleteExport, responses: {"204": {description: Deleted}}}
+    get: {tags: [video], operationId: getExport, responses: {"200": {description: "Export", content: {application/json: {schema: {$ref: "#/components/schemas/Export"}}}}}}
+    delete: {tags: [video], operationId: deleteExport, responses: {"204": {description: "Deleted"}}}
   /exports/{id}/file:
     parameters: [{$ref: "#/components/parameters/id"}]
-    get: {tags: [video], operationId: downloadExport, responses: {"200": {description: Video, content: {video/mp4: {}}}}}
+    get: {tags: [video], operationId: downloadExport, responses: {"200": {description: "Video", content: {video/mp4: {}}}}}
 
   /events:
-    get: {tags: [events], operationId: listEvents, summary: Newest first, parameters: [{$ref: "#/components/parameters/cameras"}, {$ref: "#/components/parameters/from"}, {$ref: "#/components/parameters/to"}, {name: label, in: query, schema: {type: array, items: {$ref: "#/components/schemas/Label"}}}, {name: zone, in: query, schema: {type: string}}, {name: starred, in: query, schema: {type: boolean}}, {name: reviewed, in: query, schema: {type: boolean}}, {name: cursor, in: query, schema: {type: string}}, {name: limit, in: query, schema: {type: integer, default: 50, maximum: 200}}], responses: {"200": {description: Page, content: {application/json: {schema: {type: object, required: [events], properties: {events: {type: array, items: {$ref: "#/components/schemas/Event"}}, next: {type: [string, "null"]}}}}}}}}
+    get: {tags: [events], operationId: listEvents, summary: "Newest first", parameters: [{$ref: "#/components/parameters/cameras"}, {$ref: "#/components/parameters/from"}, {$ref: "#/components/parameters/to"}, {name: label, in: query, schema: {type: array, items: {$ref: "#/components/schemas/Label"}}}, {name: zone, in: query, schema: {type: string}}, {name: starred, in: query, schema: {type: boolean}}, {name: reviewed, in: query, schema: {type: boolean}}, {name: cursor, in: query, schema: {type: string}}, {name: limit, in: query, schema: {type: integer, default: 50, maximum: 200}}], responses: {"200": {description: "Page", content: {application/json: {schema: {type: object, required: [events], properties: {events: {type: array, items: {$ref: "#/components/schemas/Event"}}, next: {type: [string, "null"]}}}}}}}}
   /events/{id}:
     parameters: [{$ref: "#/components/parameters/id"}]
-    get: {tags: [events], operationId: getEvent, responses: {"200": {description: Event, content: {application/json: {schema: {$ref: "#/components/schemas/Event"}}}}}}
-    patch: {tags: [events], operationId: updateEvent, summary: "A starred event keeps its recording", requestBody: {content: {application/json: {schema: {type: object, properties: {starred: {type: boolean}, reviewed: {type: boolean}, note: {type: string}}}}}}, responses: {"200": {description: Saved, content: {application/json: {schema: {$ref: "#/components/schemas/Event"}}}}}}
-    delete: {tags: [events], operationId: deleteEvent, responses: {"204": {description: Deleted}}}
+    get: {tags: [events], operationId: getEvent, responses: {"200": {description: "Event", content: {application/json: {schema: {$ref: "#/components/schemas/Event"}}}}}}
+    patch: {tags: [events], operationId: updateEvent, summary: "A starred event keeps its recording", requestBody: {content: {application/json: {schema: {type: object, properties: {starred: {type: boolean}, reviewed: {type: boolean}, note: {type: string}}}}}}, responses: {"200": {description: "Saved", content: {application/json: {schema: {$ref: "#/components/schemas/Event"}}}}}}
+    delete: {tags: [events], operationId: deleteEvent, responses: {"204": {description: "Deleted"}}}
   /events/{id}/thumbnail:
     parameters: [{$ref: "#/components/parameters/id"}]
-    get: {tags: [events], operationId: getEventThumbnail, responses: {"200": {description: The best picture, content: {image/jpeg: {}}}}}
+    get: {tags: [events], operationId: getEventThumbnail, responses: {"200": {description: "The best picture", content: {image/jpeg: {}}}}}
   /stream:
-    get: {tags: [events], operationId: openStream, summary: "Server-sent events: camera.status, event.started, event.updated, event.ended, system.status, update.status, settings.changed. Each has the full object as JSON", responses: {"200": {description: Stream, content: {text/event-stream: {}}}}}
+    get: {tags: [events], operationId: openStream, summary: "Server-sent events: camera.status, event.started, event.updated, event.ended, system.status, update.status, settings.changed. Each has the full object as JSON", responses: {"200": {description: "Stream", content: {text/event-stream: {}}}}}
 
   /detectors:
-    get: {tags: [detection], operationId: listDetectors, summary: Every accelerator that this PC has, also unplugged ones that were used before, responses: {"200": {description: Detectors, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Detector"}}}}}}}
+    get: {tags: [detection], operationId: listDetectors, summary: "Every accelerator that this PC has, also unplugged ones that were used before", responses: {"200": {description: "Detectors", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Detector"}}}}}}}
   /detection:
-    get: {tags: [detection], operationId: getDetectionSettings, responses: {"200": {description: Settings, content: {application/json: {schema: {$ref: "#/components/schemas/DetectionSettings"}}}}}}
-    patch: {tags: [detection], operationId: updateDetectionSettings, requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/DetectionSettings"}}}}, responses: {"200": {description: Saved, content: {application/json: {schema: {$ref: "#/components/schemas/DetectionSettings"}}}}}}
+    get: {tags: [detection], operationId: getDetectionSettings, responses: {"200": {description: "Settings", content: {application/json: {schema: {$ref: "#/components/schemas/DetectionSettings"}}}}}}
+    patch: {tags: [detection], operationId: updateDetectionSettings, requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/DetectionSettings"}}}}, responses: {"200": {description: "Saved", content: {application/json: {schema: {$ref: "#/components/schemas/DetectionSettings"}}}}}}
 
   /profiles:
-    get: {tags: [alerts], operationId: listProfiles, summary: "Modes such as home, away and night. One is active", responses: {"200": {description: Profiles, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Profile"}}}}}}}
-    post: {tags: [alerts], operationId: createProfile, requestBody: {$ref: "#/components/requestBodies/Profile"}, responses: {"201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/Profile"}}}}}}
+    get: {tags: [alerts], operationId: listProfiles, summary: "Modes such as home, away and night. One is active", responses: {"200": {description: "Profiles", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Profile"}}}}}}}
+    post: {tags: [alerts], operationId: createProfile, requestBody: {$ref: "#/components/requestBodies/Profile"}, responses: {"201": {description: "Created", content: {application/json: {schema: {$ref: "#/components/schemas/Profile"}}}}}}
   /profiles/{id}:
     parameters: [{$ref: "#/components/parameters/id"}]
-    patch: {tags: [alerts], operationId: updateProfile, requestBody: {$ref: "#/components/requestBodies/Profile"}, responses: {"200": {description: Saved, content: {application/json: {schema: {$ref: "#/components/schemas/Profile"}}}}}}
-    delete: {tags: [alerts], operationId: deleteProfile, responses: {"204": {description: Deleted}}}
+    patch: {tags: [alerts], operationId: updateProfile, requestBody: {$ref: "#/components/requestBodies/Profile"}, responses: {"200": {description: "Saved", content: {application/json: {schema: {$ref: "#/components/schemas/Profile"}}}}}}
+    delete: {tags: [alerts], operationId: deleteProfile, responses: {"204": {description: "Deleted"}}}
   /profiles/{id}/activate:
     parameters: [{$ref: "#/components/parameters/id"}]
-    post: {tags: [alerts], operationId: activateProfile, summary: "Operator. Without `until` it holds until the schedule changes it", requestBody: {content: {application/json: {schema: {type: object, properties: {until: {$ref: "#/components/schemas/Time"}}}}}}, responses: {"204": {description: Active}}}
+    post: {tags: [alerts], operationId: activateProfile, summary: "Operator. Without `until` it holds until the schedule changes it", requestBody: {content: {application/json: {schema: {type: object, properties: {until: {$ref: "#/components/schemas/Time"}}}}}}, responses: {"204": {description: "Active"}}}
   /alert-rules:
-    get: {tags: [alerts], operationId: listAlertRules, responses: {"200": {description: Rules, content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/AlertRule"}}}}}}}
-    post: {tags: [alerts], operationId: createAlertRule, requestBody: {$ref: "#/components/requestBodies/AlertRule"}, responses: {"201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/AlertRule"}}}}}}
+    get: {tags: [alerts], operationId: listAlertRules, responses: {"200": {description: "Rules", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/AlertRule"}}}}}}}
+    post: {tags: [alerts], operationId: createAlertRule, requestBody: {$ref: "#/components/requestBodies/AlertRule"}, responses: {"201": {description: "Created", content: {application/json: {schema: {$ref: "#/components/schemas/AlertRule"}}}}}}
   /alert-rules/{id}:
     parameters: [{$ref: "#/components/parameters/id"}]
-    patch: {tags: [alerts], operationId: updateAlertRule, requestBody: {$ref: "#/components/requestBodies/AlertRule"}, responses: {"200": {description: Saved, content: {application/json: {schema: {$ref: "#/components/schemas/AlertRule"}}}}}}
-    delete: {tags: [alerts], operationId: deleteAlertRule, responses: {"204": {description: Deleted}}}
+    patch: {tags: [alerts], operationId: updateAlertRule, requestBody: {$ref: "#/components/requestBodies/AlertRule"}, responses: {"200": {description: "Saved", content: {application/json: {schema: {$ref: "#/components/schemas/AlertRule"}}}}}}
+    delete: {tags: [alerts], operationId: deleteAlertRule, responses: {"204": {description: "Deleted"}}}
   /alert-rules/{id}/test:
     parameters: [{$ref: "#/components/parameters/id"}]
-    post: {tags: [alerts], operationId: testAlertRule, responses: {"200": {description: One result for each action, content: {application/json: {schema: {type: array, items: {type: object, properties: {action: {type: string}, ok: {type: boolean}, problem: {type: string}}}}}}}}}
+    post: {tags: [alerts], operationId: testAlertRule, responses: {"200": {description: "One result for each action", content: {application/json: {schema: {type: array, items: {type: object, properties: {action: {type: string}, ok: {type: boolean}, problem: {type: string}}}}}}}}}
 
   /system:
-    get: {tags: [system], operationId: getSystem, responses: {"200": {description: Status, content: {application/json: {schema: {$ref: "#/components/schemas/System"}}}}}}
+    get: {tags: [system], operationId: getSystem, responses: {"200": {description: "Status", content: {application/json: {schema: {$ref: "#/components/schemas/System"}}}}}}
   /settings:
-    get: {tags: [system], operationId: getSettings, responses: {"200": {description: Settings, content: {application/json: {schema: {$ref: "#/components/schemas/Settings"}}}}}}
-    patch: {tags: [system], operationId: updateSettings, requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/Settings"}}}}, responses: {"200": {description: Saved, content: {application/json: {schema: {$ref: "#/components/schemas/Settings"}}}}}}
+    get: {tags: [system], operationId: getSettings, responses: {"200": {description: "Settings", content: {application/json: {schema: {$ref: "#/components/schemas/Settings"}}}}}}
+    patch: {tags: [system], operationId: updateSettings, requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/Settings"}}}}, responses: {"200": {description: "Saved", content: {application/json: {schema: {$ref: "#/components/schemas/Settings"}}}}}}
   /update:
-    get: {tags: [system], operationId: getUpdate, responses: {"200": {description: State of the updater, content: {application/json: {schema: {$ref: "#/components/schemas/Update"}}}}}}
-    post: {tags: [system], operationId: startUpdate, summary: Admin. The recorder restarts, requestBody: {content: {application/json: {schema: {type: object, required: [action], properties: {action: {enum: [check, install, rollback]}}}}}}, responses: {"202": {description: Started. Follow update.status in /stream}}}
+    get: {tags: [system], operationId: getUpdate, responses: {"200": {description: "State of the updater", content: {application/json: {schema: {$ref: "#/components/schemas/Update"}}}}}}
+    post: {tags: [system], operationId: startUpdate, summary: "Admin. The recorder restarts", requestBody: {content: {application/json: {schema: {type: object, required: [action], properties: {action: {enum: [check, install, rollback]}}}}}}, responses: {"202": {description: "Started. Follow update.status in /stream"}}}
   /changes:
-    get: {tags: [system], operationId: listChanges, summary: "Who changed which setting, also agents. Newest first", parameters: [{name: cursor, in: query, schema: {type: string}}], responses: {"200": {description: Page, content: {application/json: {schema: {type: object, properties: {changes: {type: array, items: {$ref: "#/components/schemas/Change"}}, next: {type: [string, "null"]}}}}}}}}
+    get: {tags: [system], operationId: listChanges, summary: "Who changed which setting, also agents. Newest first", parameters: [{name: cursor, in: query, schema: {type: string}}], responses: {"200": {description: "Page", content: {application/json: {schema: {type: object, properties: {changes: {type: array, items: {$ref: "#/components/schemas/Change"}}, next: {type: [string, "null"]}}}}}}}}
   /changes/{id}/undo:
     parameters: [{$ref: "#/components/parameters/id"}]
-    post: {tags: [system], operationId: undoChange, responses: {"204": {description: The old value is back}, "409": {$ref: "#/components/responses/Error"}}}
+    post: {tags: [system], operationId: undoChange, responses: {"204": {description: "The old value is back"}, "409": {$ref: "#/components/responses/Error"}}}
 
 components:
   securitySchemes:
@@ -162,7 +162,7 @@ components:
     Profile: {content: {application/json: {schema: {$ref: "#/components/schemas/Profile"}}}}
     AlertRule: {content: {application/json: {schema: {$ref: "#/components/schemas/AlertRule"}}}}
   responses:
-    Health: {description: Health, content: {application/json: {schema: {type: object, required: [ok, version], properties: {ok: {type: boolean}, version: {type: string}, problem: {type: string}}}}}}
+    Health: {description: "Health", content: {application/json: {schema: {type: object, required: [ok, version], properties: {ok: {type: boolean}, version: {type: string}, problem: {type: string}}}}}}
     Error: {description: "`code` never changes its meaning, so apps can show their own text", content: {application/json: {schema: {type: object, required: [code, message], properties: {code: {type: string, examples: [camera_login_failed]}, message: {type: string}, field: {type: string}}}}}}
   schemas:
     Time: {type: string, format: date-time}
@@ -179,7 +179,7 @@ components:
         name: {type: string, minLength: 1, maxLength: 60}
         enabled: {type: boolean, default: true}
         username: {type: string}
-        password: {type: string, format: password, writeOnly: true, description: Never returned}
+        password: {type: string, format: password, writeOnly: true, description: "Never returned"}
         onvif_url: {type: [string, "null"]}
         main: {$ref: "#/components/schemas/StreamInput"}
         sub: {oneOf: [{$ref: "#/components/schemas/StreamInput"}, {type: "null"}]}
@@ -197,7 +197,7 @@ components:
     Probe: {type: object, properties: {maker: {type: string}, model: {type: string}, onvif_url: {type: [string, "null"]}, streams: {type: array, items: {type: object, properties: {url: {type: string}, codec: {type: string}, width: {type: integer}, height: {type: integer}, fps: {type: number}, suggested: {enum: [main, sub]}}}}, ptz: {type: boolean}, talk: {type: boolean}}}
     Point: {type: array, prefixItems: [{type: number}, {type: number}], description: "x and y, 0 to 1 from the top left"}
     Polygon: {type: array, minItems: 3, items: {$ref: "#/components/schemas/Point"}}
-    Zone: {type: object, required: [name, area], properties: {id: {type: string}, name: {type: string}, area: {$ref: "#/components/schemas/Polygon"}, labels: {type: array, items: {$ref: "#/components/schemas/Label"}}, min_seconds: {type: number, default: 0, description: How long something must stay in it}}}
+    Zone: {type: object, required: [name, area], properties: {id: {type: string}, name: {type: string}, area: {$ref: "#/components/schemas/Polygon"}, labels: {type: array, items: {$ref: "#/components/schemas/Label"}}, min_seconds: {type: number, default: 0, description: "How long something must stay in it"}}}
     PtzCommand: {type: object, required: [action], properties: {action: {enum: [move, stop, preset, home]}, pan: {type: number, minimum: -1, maximum: 1}, tilt: {type: number, minimum: -1, maximum: 1}, zoom: {type: number, minimum: -1, maximum: 1}, ms: {type: integer, default: 500, maximum: 5000}, preset_id: {type: string}}}
     Range: {type: object, required: [from, to], properties: {from: {$ref: "#/components/schemas/Time"}, to: {$ref: "#/components/schemas/Time"}}}
     Timeline: {type: object, properties: {camera_id: {type: string}, recorded: {type: array, items: {$ref: "#/components/schemas/Range"}}, motion: {type: array, items: {$ref: "#/components/schemas/Range"}}, events: {type: array, items: {type: object, properties: {id: {type: string}, label: {$ref: "#/components/schemas/Label"}, from: {$ref: "#/components/schemas/Time"}, to: {type: [string, "null"], format: date-time}}}}}}

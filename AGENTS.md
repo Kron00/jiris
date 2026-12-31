@@ -59,6 +59,9 @@ change this repo.
 |---|---|
 | `stick/` | Builds the installer. `stick/root/` is copied to `/` on the PC |
 | `bin/` | Release and support tools |
+| `api/` | `openapi.yaml`, the contract that everything uses. Change it first, then the code |
+| `apps/shared/` | Design tokens, the API client and `copy/en.json`, all words on the screens |
+| `apps/web/`, `apps/mobile/` | The web app and the phone app |
 | `tests/` | Tests of the installer and the system files |
 | `LICENSES/` | Licenses of code that we took over. Keep the t3os notice |
 
