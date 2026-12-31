@@ -155,6 +155,9 @@ class FileTests(unittest.TestCase):
 
     def test_every_script_and_unit_that_first_boot_enables_exists(self):
         units = {path.name for path in (ROOT / "etc/systemd/system").iterdir()}
+        listed = (ROOT / "usr/local/lib/jiris/units").read_text().split()
+        self.assertLessEqual(set(listed), units)
+        self.assertIn("xargs systemctl enable </usr/local/lib/jiris/units", (ROOT / "usr/local/sbin/jiris-firstboot").read_text())
         for path in (STICK / "late.sh", ROOT / "usr/local/sbin/jiris-firstboot"):
             text = path.read_text().replace("\\\n", " ")
             for line in re.findall(r"systemctl enable (.*)", text):

@@ -56,13 +56,22 @@ mount_storage() {
   mountpoint -q "$target" || mount "$target"
 }
 
+# The recorder answers strangers, so its user must not be somebody who can log in or use sudo.
+make_user() {
+  id jiris &>/dev/null || useradd --system --home-dir /srv/jiris --no-create-home --shell /usr/sbin/nologin jiris
+  if (($(id -u jiris) >= 1000)) || [[ $(getent passwd jiris) != *:/usr/sbin/nologin ]]; then
+    echo "the login user has the name jiris, and the recorder needs it" # copy: placeholder
+    return 1
+  fi
+}
+
 storage() {
   local vg swap name
   vg=$(lvs --noheadings -o vg_name "$(findmnt -no SOURCE /)" | tr -d ' ')
   make_swap
   make_data_volumes
   grep -q "^$swap " /etc/fstab || echo "$swap none swap sw 0 0" >>/etc/fstab
-  id jiris &>/dev/null || useradd --system --home-dir /srv/jiris --no-create-home --shell /usr/sbin/nologin jiris
+  make_user
   install -d -m 755 /srv/jiris
   for name in data recordings; do
     [[ $(blkid -s TYPE -o value "/dev/$vg/$name") == xfs ]] || mkfs.xfs -L "$name" "/dev/$vg/$name" # a label has at most 12 letters

@@ -285,6 +285,24 @@ make_data_volumes
         self.assertIn('mkfs.xfs -L "$name" ', text)
         self.assertLessEqual(max(map(len, names)), 12)
 
+    def test_the_recorder_never_gets_the_rights_of_a_login_user(self):
+        script = r"""
+set -euo pipefail
+. "$1"
+PATH=/nonexistent
+id() { [[ -n $entry ]] || return 1; [[ $1 != -u ]] || echo "$uid"; }
+getent() { echo "$entry"; }
+useradd() { entry=jiris:x:999:999::/srv/jiris:/usr/sbin/nologin uid=999; echo "$@"; }
+make_user
+"""
+        for uid, shell, good in (("", "", True), ("999", "/usr/sbin/nologin", True), ("1000", "/bin/bash", False),
+                                 ("999", "/bin/bash", False), ("1001", "/usr/sbin/nologin", False)):
+            entry = uid and f"jiris:x:{uid}:{uid}::/x:{shell}"
+            done = subprocess.run(["bash", "-c", script, "storage", STICK / "root/usr/local/lib/jiris/storage.sh"],
+                                  env={"entry": entry, "uid": uid}, text=True, capture_output=True)
+            self.assertEqual(done.returncode == 0, good, (uid, shell, done.stderr))
+            self.assertEqual("--system" in done.stdout, not uid)
+
     def test_swap_is_at_most_an_eighth_of_the_disk_and_a_file_where_the_system_has_room(self):
         script = r"""
 . "$1"
@@ -389,6 +407,28 @@ echo "after the error"
         console = (STICK / "root/usr/local/lib/jiris/console").read_text()
         steps = re.findall(r'^(?:try_)?step \w+ "', text, re.M)
         self.assertEqual(int(re.search(r"^steps=(\d+)", console, re.M)[1]), len(steps))
+
+    def test_an_installed_pc_gets_the_new_packages_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "path")
+            path.mkdir()
+            for name, text in {"dpkg-query": '[ "$4" = new ] && ! [ -e new ] || echo installed',
+                               "apt-get": 'echo "$@" >>log; [ -z "$FAIL" ] || exit 1; case "$*" in *install*) touch new ;; esac',
+                               "systemctl": 'echo systemctl "$@" >>log'}.items():
+                (path / name).write_text(f"#!/bin/sh\n{text}\n")
+                (path / name).chmod(0o755)
+            Path(tmp, "list").write_text("base_packages=(old new)\n")
+            script = (STICK / "root/usr/local/sbin/jiris-packages").read_text()
+            script = script.replace("/usr/local/lib/jiris/packages.sh", f"{tmp}/list").replace("/var/lib/jiris/packages.installed", f"{tmp}/stamp")
+
+            def run(**env):
+                Path(tmp, "log").write_text("")
+                done = subprocess.run(["bash", "-c", script], cwd=tmp, env={"PATH": f"{path}:{os.environ['PATH']}", "FAIL": "", **env}, capture_output=True)
+                return done.returncode, Path(tmp, "log").read_text().splitlines()
+            self.assertEqual(run(FAIL="1"), (1, ["update"]))  # no internet: again in an hour
+            self.assertEqual(run(), (0, ["update", "-y --no-remove install new", "systemctl try-restart --no-block jiris-detect.service"]))
+            Path(tmp, "new").unlink()  # the owner removed it
+            self.assertEqual(run(), (0, []))
 
     def test_the_recorder_gets_the_secrets_of_the_stick_and_nobody_else(self):
         text = (STICK / "root/usr/local/sbin/jiris-firstboot").read_text()

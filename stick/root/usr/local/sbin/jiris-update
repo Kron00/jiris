@@ -16,9 +16,11 @@ of JIris. Each release has its own folder, and /opt/jiris/current points to the 
   2. Copy the settings database.
   3. Install the system files that changed. Files that somebody edited here stay as they are.
   4. Point `current` to the new release, and restart the recorder.
-  5. Ask the recorder if it is healthy. If it is not, undo 3 and 4, and never try that release again.
+  5. Enable the units that are new, and restart the detector. It may fail: recording comes first.
+  6. Ask the recorder if it is healthy. If it is not, undo 3 to 5, and never try that release again.
 
-Recordings are never touched. It uses only the standard library.
+Recordings are never touched. The recorder has no root rights, and its folders can hold anything when
+somebody broke into it. So root only reads there, and only plain files. It uses only the standard library.
 """
 import contextlib
 import fcntl
@@ -27,6 +29,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -48,7 +51,9 @@ CURRENT = APP / "current"
 STATE = ROOT / "var/lib/jiris/update.json"
 HISTORY = ROOT / "var/lib/jiris/history.jsonl"
 DATA = ROOT / "srv/jiris/data"
-POLICY = DATA / "update-policy.json"  # the recorder writes the owner's choice here
+POLICY = "update-policy.json"  # in DATA. The recorder writes the owner's choice here
+UNITS = "usr/local/lib/jiris/units"  # in the system files: the units that first boot or an update enables
+DETECTOR = "jiris-detect.service"
 SIGNERS = ROOT / "etc/jiris/release-signers"
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 MAX_BUNDLE = 1 << 30
@@ -75,6 +80,19 @@ def read_json(path, default):
         return json.loads(path.read_text())
     except (OSError, ValueError):
         return default
+
+
+def read_data(name):
+    """The text of a small, plain file, or ''. The recorder owns the folder, and it must not point us
+    at another file, or at a pipe that never ends."""
+    try:
+        fd = os.open(DATA / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return ""
+    try:
+        return os.read(fd, 10_000).decode(errors="replace") if stat.S_ISREG(os.fstat(fd).st_mode) else ""
+    finally:
+        os.close(fd)
 
 
 def write_file(path, data, mode=0o644):
@@ -308,7 +326,20 @@ def undo_system_files(version, write, delete):
 
 
 def copy_database(version):
-    """A copy of the settings and events from before the update. The last three stay."""
+    """A copy of the settings and events from before the update. The user of the recorder makes it,
+    because links in its folder could lead root anywhere. Without a copy there is no update."""
+    command = [sys.executable, "-I", os.path.realpath(__file__), "copy-database", version]
+    if ROOT == Path("/"):
+        command = ["setpriv", "--reuid", "jiris", "--regid", "jiris", "--init-groups", "--no-new-privs", *command]
+    try:
+        subprocess.run(command, check=True, stdin=subprocess.DEVNULL, cwd="/", timeout=900)
+    except (OSError, subprocess.SubprocessError):
+        raise Stop("the settings cannot be copied, so nothing was changed") from None
+
+
+def copy_database_here(version):
+    """The part of copy_database that has the rights of the recorder. The last three copies stay."""
+    os.umask(0o077)
     source = DATA / "jiris.db"
     if not source.exists():
         return
@@ -341,17 +372,39 @@ def healthy(version):
     return False, last
 
 
-def restart():
+def units(version):
+    try:
+        return (RELEASES / version / "system" / UNITS).read_text().split()
+    except OSError:
+        return []
+
+
+def drop_units(old, new):
+    """Before the system files change: a unit without its file cannot be disabled."""
+    if gone := [unit for unit in units(old) if unit not in units(new)]:
+        systemctl("disable", "--now", *gone, check=False)
+
+
+def start_units(old, new):
+    """Only new units get enabled, so one that the owner disabled stays off. Nothing waits for them."""
+    if added := [unit for unit in units(new) if unit not in units(old)]:
+        systemctl("enable", "--now", "--no-block", *added, check=False)
+    if DETECTOR in units(new):
+        systemctl("try-restart", "--no-block", DETECTOR, check=False)
+
+
+def restart(old, new):
     systemctl("daemon-reload", check=False)
     systemctl("restart", "jirisd.service", check=False)
+    start_units(old, new)
 
 
 def undo(pending, why):
     say(f"{pending['to']} does not work here ({why}). Going back to {pending['from']}")
+    drop_units(pending["to"], pending["from"])
     undo_system_files(pending["to"], pending["write"], pending["delete"])
-    if pending["from"]:
-        point_to(pending["from"])
-    restart()
+    point_to(pending["from"])
+    restart(pending["to"], pending["from"])
     bad = {**state().get("bad", {}), pending["to"]: why}
     save(pending=None, bad=bad)
     record("rolled-back", **facts(pending["from"]), tried=pending["to"], why=why)
@@ -366,6 +419,8 @@ def switch(manifest):
     pending = {"from": old, "to": new, "write": write, "delete": delete, "since": time.time()}
     # From here on, `recover` can undo the update after a power cut.
     save(pending=pending)
+    if old:
+        drop_units(old, new)
     apply_system_files(new, write, delete)
     point_to(new)
     for name in kept:
@@ -374,7 +429,7 @@ def switch(manifest):
         # First boot: the recorder starts after the restart, and `recover` has nothing to undo.
         save(pending=None, previous=None)
         return True
-    restart()
+    restart(old, new)
     works, why = healthy(new)
     if not works:
         undo(pending, why)
@@ -394,9 +449,28 @@ def finish(pending, kept):
         if folder.name not in keep:
             shutil.rmtree(folder, ignore_errors=True)
     say(f"now on {pending['to']}")
+    get_packages()
 
 
 # --- commands
+
+def get_packages():
+    """Those that the release needs and that are not here yet. It looks again each hour until it works."""
+    systemctl("start", "--no-block", "jiris-packages.service", check=False)
+
+
+def policy():
+    """The owner's choice. What is not valid counts as not set."""
+    try:
+        text = json.loads(read_data(POLICY) or "{}")
+    except (ValueError, RecursionError):
+        text = {}
+    text = text if isinstance(text, dict) else {}
+    good = {name: text[name] for name in ("from_hour", "to_hour") if type(text.get(name)) is int and 0 <= text[name] <= 23}
+    if text.get("mode") in ("automatic", "notify", "off"):
+        good["mode"] = text["mode"]
+    return good
+
 
 def allowed_now(policy, now=None):
     """The owner picks automatic (default), notify or off, and the hours for a restart."""
@@ -428,10 +502,11 @@ def install_newest(release):
 
 
 def auto():
+    get_packages()
     release, newer = look()
     if not newer:
         say(f"{running()} is the newest release")
-    elif not allowed_now(read_json(POLICY, {})):
+    elif not allowed_now(policy()):
         say(f"{release['version']} is out. The settings do not allow an update now")
     else:
         install_newest(release)
@@ -462,9 +537,10 @@ def rollback():
         raise Stop("there is no older release on this PC")
     write, delete, _ = plan_system_files(old, previous)
     save(pending={"from": old, "to": previous, "write": write, "delete": delete, "since": time.time()})
+    drop_units(old, previous)
     apply_system_files(previous, write, delete)
     point_to(previous)
-    restart()
+    restart(old, previous)
     save(pending=None, previous=None, bad={**state().get("bad", {}), old: "the owner went back"})
     record("rolled-back", **facts(previous), tried=old, why="the owner went back")
     show_version()
@@ -480,6 +556,7 @@ def recover():
     # The power went off during an update. If the switch was done, the new release gets the
     # same check as always. If not, put the old files back.
     if running() == pending["to"]:
+        start_units(pending["from"], pending["to"])
         works, why = healthy(pending["to"])
         if works:
             finish(pending, [])
@@ -495,6 +572,8 @@ def check():
 
 
 def main(args):
+    if args[:1] == ["copy-database"] and len(args) == 2 and VERSION.fullmatch(args[1]):
+        return copy_database_here(args[1])
     commands = {"auto": auto, "check": check, "now": now, "install": install, "rollback": rollback, "recover": recover,
                 "status": lambda: print(json.dumps({"version": running(), **state()}, indent=1))}
     if not args or args[0] not in commands or len(args) != (2 if args[0] == "install" else 1):

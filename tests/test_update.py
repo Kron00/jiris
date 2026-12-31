@@ -3,6 +3,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).parent.parent / "stick/root/usr/local/sbin/jiris-update"
 UNIT = "etc/systemd/system/jirisd.service"
@@ -255,12 +257,84 @@ class UpdateTest(unittest.TestCase):
         copy = subprocess.run(["sqlite3", data / "backup/before-0.2.0.db", "select x from t"], text=True, capture_output=True)
         self.assertEqual(copy.stdout, "7\n")
 
-    def test_the_owner_picks_when_updates_install(self):
+    def test_without_a_copy_of_the_settings_there_is_no_update(self):
+        data = self.box.root / "srv/jiris/data"
+        data.mkdir(parents=True)
+        subprocess.run(["sqlite3", data / "jiris.db", "create table t (x)"], check=True)
+        (data / "backup").write_text("not a folder")
+        self.box.release("0.2.0", {UNIT: "two\n"})
+        done = self.box.run("now")
+        self.assertIn("nothing was changed", done.stderr)
+        self.assertEqual((self.box.version(), self.box.file(UNIT)), ("0.1.0", "one\n"))
+        self.assertNotIn("pending", self.box.state())
+        (data / "backup").unlink()
+        self.assertEqual(self.box.run("now").returncode, 0)
+
+    def test_root_does_not_write_in_the_folder_of_the_recorder(self):
+        """copy_database gives its work to the user jiris, and nothing else has to do with DATA."""
+        text = SCRIPT.read_text()
+        self.assertIn('["setpriv", "--reuid", "jiris", "--regid", "jiris", "--init-groups", "--no-new-privs", *command]', text)
+        users = [body.split("(")[0] for body in re.split(r"(?m)^def ", text)[1:] if re.search(r"\bDATA\b", body)]
+        self.assertEqual(users, ["read_data", "copy_database_here"])
+
+    def test_a_strange_policy_means_the_usual_one(self):
+        module = self.module()
+        data = self.box.root / "srv/jiris/data"
+        data.mkdir(parents=True)
+        module.DATA, file = data, data / "update-policy.json"
+        for text, wanted in (('{"mode": "off", "from_hour": 1, "to_hour": 2}', {"mode": "off", "from_hour": 1, "to_hour": 2}),
+                             ('{"mode": 5, "from_hour": "3", "to_hour": 99}', {}), ('{"mode": ["off"], "from_hour": true, "to_hour": 2.5}', {}),
+                             ("[]", {}), ("x", {}), ("", {}), ("[" * 9000, {}), ('{"mode": "off"}' + " " * 20000 + "x", {"mode": "off"})):
+            file.write_text(text)
+            self.assertEqual(module.policy(), wanted, text[:50])
+        file.unlink()
+        self.assertEqual(module.policy(), {})
+        secret = data / "secret"
+        secret.write_text('{"mode": "off"}')
+        file.symlink_to(secret)
+        self.assertEqual(module.policy(), {})
+        file.unlink()
+        os.mkfifo(file)
+        self.assertEqual(module.policy(), {})  # does not hang
+
+    def test_new_units_are_enabled_and_an_undo_disables_them(self):
+        lists = "usr/local/lib/jiris/units"
+        log = self.box.root / "systemctl"
+        hook = self.box.root / "hook"
+        hook.write_text(f'#!/bin/sh\necho "$@" >>{log}\n')
+        hook.chmod(0o755)
+        mock.patch.dict(os.environ, {"JIRIS_SYSTEMCTL": str(hook)}).start()
+        self.addCleanup(mock.patch.stopall)
+
+        def calls(command="now"):
+            log.write_text("")
+            self.box.run(command)
+            return [line for line in log.read_text().splitlines() if "able" in line or "detect" in line]
+        self.box.release("0.2.0", {lists: "jirisd.service\nold.service\n"})
+        self.assertEqual(calls(), ["enable --now --no-block jirisd.service old.service"])
+        self.box.works.discard("0.3.0")
+        self.box.release("0.3.0", {lists: "jirisd.service\njiris-detect.service\n"})
+        self.assertEqual(calls(), ["disable --now old.service", "enable --now --no-block jiris-detect.service",
+                                   "try-restart --no-block jiris-detect.service", "disable --now jiris-detect.service",
+                                   "enable --now --no-block old.service"])
+        self.box.works |= {"0.4.0", "0.5.0"}
+        self.box.release("0.4.0", {lists: "jirisd.service\njiris-detect.service\n"})
+        calls()
+        self.box.release("0.5.0", {lists: "jirisd.service\njiris-detect.service\n"})
+        self.assertEqual(calls(), ["try-restart --no-block jiris-detect.service"])  # not enabled again
+        self.assertIn("start --no-block jiris-packages.service", log.read_text())
+        self.assertEqual(calls("rollback"), ["try-restart --no-block jiris-detect.service"])
+
+    def module(self):
         self.addCleanup(setattr, sys, "dont_write_bytecode", sys.dont_write_bytecode)
         sys.dont_write_bytecode = True  # a stick gets all files of this folder
         loader = SourceFileLoader("jiris_update", str(SCRIPT))
         module = module_from_spec(spec_from_loader("jiris_update", loader))
         loader.exec_module(module)
+        return module
+
+    def test_the_owner_picks_when_updates_install(self):
+        module = self.module()
         at = lambda hour, **policy: module.allowed_now(policy, datetime(2027, 1, 1, hour))
         self.assertEqual([at(2), at(3), at(4), at(5)], [False, True, True, False])
         self.assertEqual([at(23, from_hour=22, to_hour=2), at(1, from_hour=22, to_hour=2), at(12, from_hour=22, to_hour=2)],

@@ -183,6 +183,8 @@ hash_pattern='^\$6\$(rounds=[0-9]+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$'
   fail 'use a SHA-512 crypt hash for JIRIS_PASSWORD_HASH with literal $ signs'
 user=${JIRIS_USER:-$(id -un)}
 (LC_ALL=C; [[ $user =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]) || fail "JIRIS_USER '$user' is not a valid Linux user name: use a-z, 0-9, _ and -"
+# The recorder runs as jiris, and the login user can use sudo.
+[[ $user != jiris ]] || fail "the recorder uses the name jiris. Set JIRIS_USER to another name" # copy: placeholder
 # The installer stops on these names (its reserved-usernames file).
 case $user in root | admin | backup | games | news | mail | man | list | staff | users | operator | sync | sys | bin | daemon | \
   audio | video | voice | input | proxy | ftp | ssh | sudo | adm | kvm | maas | render | scanner | fuse | bind | nobody)

@@ -1,6 +1,7 @@
 """bin/bundle, bin/release-key and bin/publish, in a clone of their own with a fake GitHub."""
 import json
 import os
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -115,6 +116,14 @@ class ReleaseTest(BuildTest):
         with self.unpack(self.tmp / "dirty.tar.zst") as tar:
             self.assertEqual({entry.name for entry in tar if entry.isfile()}, names)
             self.assertTrue(json.load(tar.extractfile("manifest.json"))["modified"])
+
+    def test_a_bundle_is_never_built_with_an_older_go(self):
+        go = self.tmp / "path/go"
+        go.write_text(f'#!/bin/sh\n[ "$1" = version ] && echo "jirisd: go1.20.1" || exec {shutil.which("go")} "$@"\n')
+        go.chmod(0o755)
+        done = self.run_it("bundle", "1.2.3", self.tmp / "old.tar.zst")
+        self.assertIn("this is go1.20.1", done.stderr)
+        self.assertFalse((self.tmp / "old.tar.zst").exists())
 
     def test_a_dry_run_does_all_but_the_upload(self):
         code, text = self.publish("--dry-run")

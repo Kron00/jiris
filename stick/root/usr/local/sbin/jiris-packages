@@ -1,0 +1,22 @@
+#!/bin/bash
+# Installs the packages that this release needs and that are not here yet. jiris-update starts it (as
+# jiris-packages.service) after an update and then each hour, until it worked once with this list. So
+# a package that the owner removes later stays away.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+list=/usr/local/lib/jiris/packages.sh
+stamp=/var/lib/jiris/packages.installed
+! cmp -s "$list" "$stamp" || exit 0
+# shellcheck source=stick/root/usr/local/lib/jiris/packages.sh
+. "$list"
+missing=()
+for package in "${base_packages[@]}"; do
+  [[ $(dpkg-query -W -f '${db:Status-Status}' "$package" 2>/dev/null) == installed ]] || missing+=("$package")
+done
+if ((${#missing[@]})); then
+  apt-get update
+  apt-get -y --no-remove install "${missing[@]}"
+  systemctl try-restart --no-block jiris-detect.service # it can be a driver
+fi
+cp "$list" "$stamp.new"
+mv "$stamp.new" "$stamp"

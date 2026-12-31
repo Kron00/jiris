@@ -184,6 +184,8 @@ class StageTests(BuildTest):
                 self.build(JIRIS_LAYER=str(self.tmp / "id.pub"), JIRIS_USER=user)
                 text = (self.cache / "stage/autoinstall.yaml").read_text()
                 self.assertIn(f'\n  username: "{user}"\n', text)
+        # The recorder has this name. As the login user, it could use sudo.
+        self.assertIn("another name", self.run_build(JIRIS_USER="jiris").stderr)
 
     def test_names_survive_a_computer_without_utf8(self):
         config = self.tmp / "build.env"

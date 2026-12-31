@@ -13,6 +13,7 @@ that comes just when the script ends (tried with systemd 259).
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -30,13 +31,16 @@ def run(*command):
 
 
 def read(name):
-    """The text of a small, plain file, or ''. The recorder must not point us at another file."""
+    """The text of a small, plain file, or ''. The recorder owns the folder, and it must not point us
+    at another file, or at a pipe that never ends."""
     try:
-        fd = os.open(DATA / name, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(DATA / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         return ""
-    with os.fdopen(fd, encoding="utf-8", errors="replace") as file:
-        return file.read(10_000)
+    try:
+        return os.read(fd, 10_000).decode(errors="replace") if stat.S_ISREG(os.fstat(fd).st_mode) else ""
+    finally:
+        os.close(fd)
 
 
 def timezone(name):
@@ -72,7 +76,7 @@ def tunnel(wanted):
 def settings(text):
     try:
         wanted = json.loads(text or "{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return print("jiris-apply: system.json is not JSON", file=sys.stderr)
     if isinstance(wanted, dict):
         timezone(wanted.get("timezone"))
@@ -83,7 +87,10 @@ def update():
     if not os.path.lexists(DATA / "update-request"):
         return
     request = read("update-request").strip()
-    (DATA / "update-request").unlink()
+    try:
+        (DATA / "update-request").unlink()
+    except OSError:  # a folder
+        return
     if request in ("check", "now", "rollback"):
         run("systemd-run", "--collect", "--unit", f"jiris-update-{request}", "/usr/local/sbin/jiris-update", request)
 

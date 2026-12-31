@@ -54,6 +54,10 @@ def recorder(version, out):
            "GOTOOLCHAIN": f"go{go}", "GOEXPERIMENT": "", "GOWORK": "off"}
     subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags", f"-s -w -X main.version={version}",
                     "-o", out, "./cmd/jirisd"], cwd=ROOT, env=env, check=True)
+    # An old Go ignores GOTOOLCHAIN, and an old version can have known holes.
+    made_with = subprocess.run(["go", "version", out], check=True, stdout=subprocess.PIPE, text=True).stdout.split()[-1]
+    if made_with != f"go{go}":
+        fail(f"go.mod wants Go {go}, and this is {made_with}. Install a newer Go")
     data = out.read_bytes()
     if str(Path.home()).encode() + b"/" in data:
         fail("the recorder has the name of your home folder in it")
