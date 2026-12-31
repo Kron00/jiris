@@ -19,6 +19,8 @@ import os
     @State private var store = Store.shared
     var body: some Scene {
         WindowGroup {
+            let connection = Connection(
+                session: store.session, active: phase == .active, network: store.networkRevision)
             Group {
                 if store.session == nil {
                     SignInView()
@@ -38,14 +40,22 @@ import os
             }
             .environment(store)
             .tint(Color("Iris"))
-            .task(id: Connection(session: store.session, active: phase == .active, network: store.networkRevision))
-            {
-                if phase == .active { await store.listen() }
+            .task(id: connection) {
+                guard connection.active, let saved = connection.session, !saved.needsPassword else { return }
+                await store.selectRoute(saved)
+                if !Task.isCancelled { await store.refreshPush() }
+            }
+            .task(id: Subscription(connection: connection, server: store.api.server)) {
+                if connection.active { await store.listen() }
             }
             .task(id: store.user == nil ? nil : store.pendingEvent) { await store.openEvent() }
             .onOpenURL { url in Task { await store.pair(url) } }
             .modifier(Feedback())
         }
+    }
+    struct Subscription: Equatable {
+        let connection: Connection
+        let server: URL
     }
     struct Connection: Equatable {
         let session: Session?

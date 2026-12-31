@@ -108,7 +108,7 @@ struct WallTile: View {
     private struct Request: Equatable {
         let visible: Bool
         let state: String
-        let server: URL
+        let api: API
         let id: String
     }
     var body: some View {
@@ -128,7 +128,7 @@ struct WallTile: View {
             pixels = $0
         }
         .onScrollVisibilityChange(threshold: 0.01) { visible = $0 }
-        .task(id: Request(visible: active, state: camera.status.state, server: store.api.server, id: camera.id)) {
+        .task(id: Request(visible: active, state: camera.status.state, api: store.api, id: camera.id)) {
             playback.stopTile()
             guard active else { return }
             let api = store.api
@@ -245,7 +245,7 @@ struct CameraView: View {
     private struct Request: Equatable {
         let active, hls: Bool
         let state: String
-        let server: URL
+        let api: API
     }
     @State private var playback = Playback()
     @State private var zoom: CGFloat = 1
@@ -267,7 +267,7 @@ struct CameraView: View {
             }
             .task(
                 id: Request(
-                    active: active, hls: hls, state: camera.status.state, server: store.api.server)
+                    active: active, hls: hls, state: camera.status.state, api: store.api)
             ) {
                 if !active || camera.status.state != "online" {
                     releaseSub()

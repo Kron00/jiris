@@ -115,6 +115,29 @@ import Testing
     #expect(job.problem == "no_recording" && job.userId == "viewer" && job.timelapse == 2)
 }
 
+@Test func aPinnedSessionLearnsOnlyAValidatedHTTPSOrigin() throws {
+    let pin = String(repeating: "a", count: 64)
+    let paired = Session(
+        server: try #require(URL(string: "https://192.0.2.42:8481")),
+        token: "test", needsPassword: false, fingerprint: pin)
+    var answer = LocalAccess(addresses: ["192.0.2.42:8481"], fingerprint: pin, remote: "jiris.example.com")
+    let promoted = try #require(answer.publicSession(for: paired))
+    #expect(promoted.server.absoluteString == "https://jiris.example.com")
+    #expect(promoted.fingerprint == nil && promoted.local == answer && promoted.token == paired.token)
+    let saved = try JSONEncoder().encode(promoted)
+    #expect(try JSONDecoder().decode(Session.self, from: saved) == promoted)
+    #expect(answer.publicSession(for: promoted) == nil)
+    for invalid in ["a.example.com:443", "a.example.com/path", "a@x.example.com", "a..example.com", ""] {
+        answer.remote = invalid
+        #expect(answer.publicSession(for: paired) == nil)
+    }
+    answer.remote = nil
+    #expect(answer.publicSession(for: paired) == nil)
+    let changed = LocalAccess(
+        addresses: [], fingerprint: String(repeating: "b", count: 64), remote: "jiris.example.com")
+    #expect(changed.publicSession(for: paired) == nil)
+}
+
 @Test func archiveAndUnknownAlertsUseCatalogEntries() {
     #expect(PushInfo.known("push.archive.body", title: "push.archive.title"))
     #expect(PushInfo.known("push.archive", title: nil))

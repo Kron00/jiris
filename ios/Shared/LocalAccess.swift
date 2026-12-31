@@ -5,6 +5,21 @@ import Security
 struct LocalAccess: Codable, Equatable {
     let addresses: [String]
     let fingerprint: String
+    var remote: String?
+
+    // Only a response received over the paired, pinned connection may
+    // promote that session to the recorder's public HTTPS origin.
+    func publicSession(for paired: Session) -> Session? {
+        guard let pin = paired.fingerprint, Self.valid(pin),
+            pin.lowercased() == fingerprint.lowercased(),
+            let name = remote, name.utf8.count <= 253, name.contains("."),
+            name.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ label in
+                (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
+                    && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+            }), let server = API.address("https://" + name)
+        else { return nil }
+        return Session(server: server, token: paired.token, needsPassword: paired.needsPassword, local: self)
+    }
 
     static func valid(_ value: String) -> Bool {
         value.utf8.count == 64 && value.allSatisfy { $0.isASCII && $0.isHexDigit }

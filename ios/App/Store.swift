@@ -188,35 +188,50 @@ import UserNotifications
         guard notificationsEnabled, let push, session != nil else { return }
         _ = try? await api.send(Route<Empty>("me/push", "PUT", push))
     }
-    private func selectRoute(_ saved: Session) async {
-        guard saved.fingerprint == nil, saved.server.scheme == "https" else { return }
-        let remote = API(server: saved.server, token: saved.token)
-        var local = saved.local ?? (isolatedTest ? nil : Vault.read()?.local)
-        if let local, let home = await local.direct(for: remote), !Task.isCancelled, session == saved {
+    // Local discovery runs alongside the first read. When a probe wins,
+    // changing the server restarts the subscription on the verified origin.
+    func selectRoute(_ saved: Session) async {
+        guard saved.server.scheme == "https" else { return }
+        let origin = API(server: saved.server, token: saved.token, fingerprint: saved.fingerprint)
+        if saved.fingerprint != nil {
+            do {
+                let local = try await origin.send(Route<LocalAccess>("local"))
+                guard session == saved, !Task.isCancelled, let updated = local.publicSession(for: saved) else {
+                    return
+                }
+                if !isolatedTest { try Vault.save(updated) }
+                direct = API(
+                    server: saved.server, token: saved.token, fingerprint: saved.fingerprint,
+                    publicServer: updated.server)
+                session = updated
+            } catch { if session == saved && !Task.isCancelled { explain(error) } }
+            return
+        }
+        let persisted = isolatedTest ? nil : Vault.read()
+        let cached = persisted?.token == saved.token ? persisted?.local : saved.local
+        if let cached, let home = await cached.direct(for: origin), !Task.isCancelled, session == saved {
             direct = home
             return
         }
         guard !Task.isCancelled, session == saved else { return }
         direct = nil
         do {
-            local = try await remote.send(Route<LocalAccess>("local"))
-            guard !Task.isCancelled, session == saved else { return }
+            let local = try await origin.send(Route<LocalAccess>("local"))
+            guard !Task.isCancelled, session == saved, local != cached else { return }
             var copy = saved
             copy.local = local
             if !isolatedTest { try Vault.save(copy) }
-            let home = await local?.direct(for: remote)
+            let home = await local.direct(for: origin)
             if !Task.isCancelled, session == saved { direct = home }
         } catch { return }
     }
     func listen() async {
         guard let session, !session.needsPassword else { return }
-        await selectRoute(session)
-        guard !Task.isCancelled, self.session == session else { return }
-        await refreshPush()
         while !Task.isCancelled && self.session == session {
             let client = api
             do {
                 try await reload()
+                guard !Task.isCancelled, api == client else { return }
                 var request = try client.request(client.url("stream"))
                 request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                 let (bytes, response) = try await client.connection.bytes(for: request)
@@ -230,6 +245,9 @@ import UserNotifications
                         if event.hasPrefix("event.") || event.hasPrefix("system.") || event.hasPrefix("update.") {
                             revision += 1
                         } else {
+                            if event == "settings.changed", session.fingerprint != nil {
+                                await selectRoute(session)
+                            }
                             try await reload()
                         }
                     }
