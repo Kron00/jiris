@@ -119,11 +119,28 @@ import UIKit
     private let overview = Strips(memoryLimitBytes: 24 * 1024 * 1024)
     private let detail = Strips(memoryLimitBytes: 10 * 1024 * 1024)
 
-    func nearest(_ id: String, _ at: Date) -> (image: CGImage, time: Date)? {
-        let broad = overview.nearest(id, at)
-        guard let fine = detail.nearest(id, at) else { return broad }
-        guard let broad else { return fine }
-        return abs(fine.time.timeIntervalSince(at)) <= abs(broad.time.timeIntervalSince(at)) ? fine : broad
+    typealias Preview = (image: CGImage, time: Date)
+    // A strip block can evict the thumbnail currently on screen. Keep the last
+    // visible sample through rotation and while a replacement block is decoded.
+    @ObservationIgnored private var displayed: [String: Preview] = [:]
+
+    func nearest(_ id: String, _ at: Date, retain: Bool = false) -> Preview? {
+        var choice = displayed[id]
+        func consider(_ sample: Preview?) {
+            guard let sample else { return }
+            if let current = choice,
+                abs(current.time.timeIntervalSince(at)) <= abs(sample.time.timeIntervalSince(at)) { return }
+            choice = sample
+        }
+        consider(overview.nearest(id, at))
+        consider(detail.nearest(id, at))
+        if retain, displayed[id]?.time != choice?.time {
+            if displayed.count >= 12, displayed[id] == nil, let first = displayed.keys.first {
+                displayed[first] = nil
+            }
+            displayed[id] = choice
+        }
+        return choice
     }
 
     var camera = ""
@@ -178,6 +195,7 @@ import UIKit
     func activate(_ api: API, ids: [String]) {
         if self.api != api {
             days.reset()
+            displayed.removeAll()
             overview.clear()
             detail.clear()
             previousCamera = ""
@@ -314,7 +332,7 @@ import UIKit
     }
 
     @discardableResult func updatePreview() -> Bool {
-        if let nearest = nearest(camera, trimTarget ?? position) {
+        if let nearest = nearest(camera, trimTarget ?? position, retain: true) {
             cover?.show(nearest.image)
             previousCamera = camera
             return true
@@ -468,6 +486,7 @@ private struct Still: UIViewRepresentable {
             if let result = deck.nearest(id, deck.position) { view.show(result.image) }
         } else {
             deck.cover = view
+            if !deck.playing || deck.moving { deck.updatePreview() }
         }
         return view
     }
@@ -517,15 +536,23 @@ struct Review: View {
             GeometryReader { geometry in
                 let height = geometry.size.height
                 let compact = height < 630
-                ZStack {
-                    if ids.isEmpty {
-                        EmptyScene(title: L.noCameras, symbol: "video.slash")
-                    } else if landscape {
-                        picture.ignoresSafeArea()
+                let pictureHeight = min(geometry.size.width * 9 / 16, height * 0.41)
+                ZStack(alignment: .top) {
+                    // Keep the display layer attached across orientation changes.
+                    // A paused stream has no next frame to repaint a new surface.
+                    if !ids.isEmpty {
+                        picture
+                            .frame(height: landscape ? nil : pictureHeight)
+                            .ignoresSafeArea(edges: landscape ? .all : [])
                             .onTapGesture {
+                                guard landscape else { return }
                                 hidden.toggle()
                                 deck.lastAction = .now
                             }
+                    }
+                    if ids.isEmpty {
+                        EmptyScene(title: L.noCameras, symbol: "video.slash")
+                    } else if landscape {
                         VStack(spacing: 6) {
                             HStack {
                                 cameras
@@ -550,7 +577,7 @@ struct Review: View {
                         .accessibilityHidden(hidden)
                     } else {
                         VStack(spacing: 0) {
-                            picture.frame(height: min(geometry.size.width * 9 / 16, height * 0.41))
+                            Color.clear.frame(height: pictureHeight).allowsHitTesting(false)
                             if ids.count > 1 {
                                 cameraRow.frame(height: min(98, max(54, height * 0.115)))
                                     .padding(.top, 10)
@@ -603,6 +630,7 @@ struct Review: View {
                 }
             }
             .onChange(of: landscape) {
+                if active && !deck.playing { deck.seek(deck.position, play: false) }
                 hidden = false
                 deck.lastAction = .now
             }

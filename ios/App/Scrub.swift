@@ -278,7 +278,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         let start = size.date(0, at: date)
         let last = size.date(end, at: date)
         for image in deck.miniatures.allObjects {
-            if let near = deck.nearest(image.id, date) { image.show(near.image) }
+            if let near = deck.nearest(image.id, date, retain: true) { image.show(near.image) }
         }
 
         if tileHeight > 18 {
