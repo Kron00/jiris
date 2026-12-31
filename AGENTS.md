@@ -66,7 +66,8 @@ change this repo.
 - **The look of the app:** the video is the star, with black, white and greys around it. Orange is only for what
   needs the eye: the box around a person, an event that nobody has seen, the playhead, a camera that is offline.
   The live dot is green. The logo is only on the sign-in screen, and nothing lies on a picture except the box and
-  the controls in full screen.
+  the controls in full screen. No half-transparent pills or panels, and no black bars in full screen: the picture
+  fills it. The owner finds both cheap.
 - **Recording comes first.** Detection, the app and updates may fail or restart. Recording must
   go on. Never put work in the recording path that can block it.
 - **Updates are automatic and can be undone.** A box takes signed releases from this repo's GitHub
