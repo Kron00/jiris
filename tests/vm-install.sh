@@ -128,7 +128,8 @@ from datetime import datetime
 start, end = (datetime.fromtimestamp(int(a)).astimezone() for a in sys.argv[1:])
 parts = sorted((max(start, datetime.fromisoformat(r["from"])), min(end, datetime.fromisoformat(r["to"]))) for t in json.load(sys.stdin) for r in t["recorded"])
 gaps = [(b[0] - a[1]).total_seconds() for a, b in zip(parts, parts[1:])]
-print(f"{sum((b - a).total_seconds() for a, b in parts):.0f} s recorded, the longest gap has {max(gaps, default=0):.1f} s")' "$1" "${2:-$(date +%s)}"
+total = sum((b - a).total_seconds() for a, b in parts)
+print(f"{total:.0f} s recorded, " + (f"the longest gap has {max(gaps):.1f} s" if gaps else "no gap of 2 s or more"))' "$1" "${2:-$(date +%s)}"
 }
 
 export_video() { # <times as fast> [<from> <to>]: a part of the recordings as a file. Default: the last 20 seconds
@@ -509,7 +510,8 @@ check_pc() {
   wait_healthy "$good" 30
   status
   [[ $(box cat /etc/jiris/vm-test) == "from $good" ]] || fail "the system file of the broken release stayed"
-  updater now | grep "did not work here before" || fail "it tries a broken release again"
+  updater now >"$work/again.log" 2>&1 || true # it says no, so it fails
+  grep "did not work here before" "$work/again.log" || fail "it tries a broken release again"
 
   echo "== power cut in the middle of a broken update"
   broken=$(next 4)
