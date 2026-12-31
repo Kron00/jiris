@@ -64,7 +64,7 @@ func TestTheCodeOfTheStickWorksOnce(t *testing.T) {
 func TestACodeExpires(t *testing.T) {
 	a, db, now := open(t)
 	u := addUser(t, db, model.User{Username: "sam", Role: "viewer"})
-	code, _, err := a.NewCode(t.Context(), u.ID, 10*time.Minute)
+	code, _, err := a.NewCode(t.Context(), u.ID, "", 10*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestATokenNeverHasMoreThanItsUser(t *testing.T) {
 	if s, err := a.Check(ctx, secret); err != nil || s.Can("operator") || s.Name != "helper" {
 		t.Fatal("the token kept the old role", s, err)
 	}
-	if err := db.DeleteTokens(ctx, "", u.ID); err != nil {
+	if err := db.SignOut(ctx, u.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.Check(ctx, secret); !errors.Is(err, ErrWrong) {

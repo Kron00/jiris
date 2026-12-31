@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -364,5 +365,29 @@ func TestSaysWhyACameraDoesNotWork(t *testing.T) {
 		if !errors.As(err, &problem) || problem.Code != c.code {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// Another device can take the address of a camera and ask for the password in readable form.
+func TestThePasswordOfACameraIsNotReadable(t *testing.T) {
+	t.Parallel()
+	cam := testcam.Start(t, "libx264", false)
+	src := media.Source{URL: cam.URL, Username: testcam.Username, Password: testcam.Password}
+	look := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		return src.Run(ctx, toWriter{t, &Writer{Folder: t.TempDir()}})
+	}
+	if err := look(); !errors.Is(err, context.DeadlineExceeded) || cam.Heard.Load() {
+		t.Fatal("a normal camera", err, cam.Heard.Load())
+	}
+	cam.Basic.Store(true)
+	var problem *media.SourceError
+	if err := look(); !errors.As(err, &problem) || problem.Code != media.ProblemLogin || !strings.Contains(err.Error(), "basic_login") || cam.Heard.Load() {
+		t.Fatal("it sent the password", err, cam.Heard.Load())
+	}
+	src.Basic = true
+	if err := look(); !errors.Is(err, context.DeadlineExceeded) || !cam.Heard.Load() {
+		t.Fatal("an old camera that the owner allowed", err)
 	}
 }

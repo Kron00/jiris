@@ -256,7 +256,7 @@ func TestStrangersGetNothing(t *testing.T) {
 		{"PUT", "/cameras/order"}, {"GET", "/timeline"}, {"GET", "/cameras/x/recording/index.m3u8"}, {"GET", "/cameras/x/recording/file/1"}, {"GET", "/stream"},
 		{"GET", "/cameras/x/live/index.m3u8"}, {"POST", "/cameras/x/live/whep"}, {"DELETE", "/cameras/x/live/whep/x"}, {"GET", "/cameras/x/snapshot"},
 		{"POST", "/media-token"}, {"GET", "/local"}, {"PUT", "/me/push"}, {"DELETE", "/me/push"}, {"GET", "/settings"}, {"PATCH", "/settings"},
-		{"GET", "/users"}, {"POST", "/users"}, {"PATCH", "/users/x"}, {"DELETE", "/users/x"}, {"GET", "/tokens"}, {"POST", "/tokens"}, {"DELETE", "/tokens/x"},
+		{"GET", "/users"}, {"POST", "/users"}, {"PATCH", "/users/x"}, {"DELETE", "/users/x"}, {"POST", "/users/x/sign-out"}, {"GET", "/tokens"}, {"POST", "/tokens"}, {"DELETE", "/tokens/x"},
 		{"GET", "/changes"}, {"POST", "/changes/1/undo"}, {"POST", "/logout"}, {"PUT", "/me/password"}, {"POST", "/pairing-codes"}} {
 		b.want(401, "", r[0], r[1], nil, nil)
 		b.want(401, "jiris_wrong", r[0], r[1], nil, nil)

@@ -211,7 +211,7 @@ func (c *camera) runSub() {
 		}
 	}()
 	s := c.settings
-	src := media.Source{URL: s.Sub.URL, Username: s.Username, Password: s.Password, UDP: s.Sub.Transport == "udp"}
+	src := media.Source{URL: s.Sub.URL, Username: s.Username, Password: s.Password, UDP: s.Sub.Transport == "udp", Basic: s.Sub.BasicLogin}
 	reader := media.Reader(c.sub)
 	if !s.Audio {
 		reader = silent{c.sub}

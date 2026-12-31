@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,7 +26,9 @@ const (
 
 // Camera is a running test camera.
 type Camera struct {
-	URL    string // without the login
+	URL    string      // without the login
+	Basic  atomic.Bool // it takes the password only in readable form, as very old cameras do
+	Heard  atomic.Bool // somebody sent the password in readable form
 	server *gortsplib.Server
 	mutex  sync.Mutex
 	stream *gortsplib.ServerStream
@@ -132,6 +135,12 @@ func (c *Camera) OnRecord(ctx *gortsplib.ServerHandlerOnRecordCtx) (*base.Respon
 }
 
 func (c *Camera) OnDescribe(ctx *gortsplib.ServerHandlerOnDescribeCtx) (*base.Response, *gortsplib.ServerStream, error) {
+	if strings.HasPrefix(strings.Join(ctx.Request.Header["Authorization"], ""), "Basic ") {
+		c.Heard.Store(true)
+	}
+	if c.Basic.Load() && !c.Heard.Load() {
+		return &base.Response{StatusCode: base.StatusUnauthorized, Header: base.Header{"WWW-Authenticate": base.HeaderValue{`Basic realm="old"`}}}, nil, nil
+	}
 	if !ctx.Conn.VerifyCredentials(ctx.Request, Username, Password) {
 		return &base.Response{StatusCode: base.StatusUnauthorized}, nil, liberrors.ErrServerAuth{}
 	}

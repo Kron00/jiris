@@ -16,7 +16,7 @@ tags:
 
 paths:
   /health:
-    get: {tags: [system], operationId: getHealth, security: [], summary: "Used by the updater. `ok` is false when recording cannot work.", responses: {"200": {$ref: "#/components/responses/Health"}}}
+    get: {tags: [system], operationId: getHealth, security: [], summary: "Used by the updater. `ok` is false when recording cannot work. From the internet it only says that the box answers: `ok` is always true and `version` is missing", responses: {"200": {$ref: "#/components/responses/Health"}}}
 
   /pair:
     post:
@@ -56,12 +56,15 @@ paths:
     parameters: [{$ref: "#/components/parameters/id"}]
     patch: {tags: [access], operationId: updateUser, requestBody: {$ref: "#/components/requestBodies/User"}, responses: {"200": {description: "Saved", content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}}}
     delete: {tags: [access], operationId: deleteUser, responses: {"204": {description: "Deleted"}}}
+  /users/{id}/sign-out:
+    parameters: [{$ref: "#/components/parameters/id"}]
+    post: {tags: [access], operationId: signOutUser, summary: "For a lost phone. Ends all phones and agents of the user, open pairing codes, and the password. Only the token that asks stays. Then set a new password, or send an invitation", responses: {"204": {description: "Signed out"}, "404": {$ref: "#/components/responses/Error"}}}
   /tokens:
     get: {tags: [access], operationId: listTokens, summary: "Phones and agents that can sign in", responses: {"200": {description: "Tokens", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Token"}}}}}}}
-    post: {tags: [access], operationId: createToken, summary: "For an agent or a script. The secret is shown once", requestBody: {content: {application/json: {schema: {type: object, required: [name, role], properties: {name: {type: string}, role: {$ref: "#/components/schemas/Role"}}}}}}, responses: {"201": {description: "Created", content: {application/json: {schema: {$ref: "#/components/schemas/NewToken"}}}}}}
+    post: {tags: [access], operationId: createToken, summary: "For an agent or a script. The secret is shown once. It works at home and over Tailscale, not from the internet, where the answer is 403 use_tailscale", requestBody: {content: {application/json: {schema: {type: object, required: [name, role], properties: {name: {type: string}, role: {$ref: "#/components/schemas/Role"}, password: {type: string, format: password, description: "Of the user who asks. Without it the answer is 422 password_needed, when the user has one. Not needed on the box itself"}}}}}}, responses: {"401": {$ref: "#/components/responses/Error"}, "422": {$ref: "#/components/responses/Error"}, "429": {$ref: "#/components/responses/Error"}, "201": {description: "Created", content: {application/json: {schema: {$ref: "#/components/schemas/NewToken"}}}}}}
   /tokens/{id}:
     parameters: [{$ref: "#/components/parameters/id"}]
-    delete: {tags: [access], operationId: deleteToken, responses: {"204": {description: "Deleted"}}}
+    delete: {tags: [access], operationId: deleteToken, summary: "Also ends the open pairing codes of its user, and those that it made for others", responses: {"204": {description: "Deleted"}}}
 
   /cameras:
     get: {tags: [cameras], operationId: listCameras, responses: {"200": {description: "Cameras in the owner's order", content: {application/json: {schema: {type: array, items: {$ref: "#/components/schemas/Camera"}}}}}}}
@@ -180,13 +183,13 @@ components:
     Label: {type: string, description: "person, car, truck, bus, bicycle, motorcycle, dog, cat, bird, horse, sheep, cow, bear, package, or motion when no detector ran", examples: [person]}
     PushTarget: {type: object, required: [kind, token], properties: {kind: {enum: [apns]}, token: {type: string, description: "Hex digits of the device token"}, environment: {enum: [production, development], default: production, description: "development for a build from Xcode"}}}
     # What a notification holds: {"aps": {"alert": {"title-loc-key": "push.person.title", "loc-key": "push.person.body", "loc-args": ["Front door"]}, "sound": "default",
-    # "thread-id": "<camera id>", "category": "EVENT", "mutable-content": 1}, "event_id": "...", "camera_id": "...", "picture": "/api/v1/events/<id>/thumbnail?access_token=<media token>"}.
+    # "thread-id": "<camera id>", "category": "EVENT", "mutable-content": 1}, "event_id": "...", "camera_id": "...", "picture": "/api/v1/events/<id>/thumbnail?access_token=<token for only this picture, for an hour>"}.
     # The keys are push.<label>.title and .body, and push.camera_offline, push.disk and push.archive for problems. A label that the app has no
     # words for is sent as push.other. The words are in the app.
     User: {type: object, properties: {id: {type: string}, username: {type: string}, role: {$ref: "#/components/schemas/Role"}, camera_ids: {type: [array, "null"], items: {type: string}}}}
-    Token: {type: object, properties: {id: {type: string}, name: {type: string}, role: {$ref: "#/components/schemas/Role"}, created_at: {$ref: "#/components/schemas/Time"}, last_used_at: {type: [string, "null"], format: date-time}}}
+    Token: {type: object, properties: {id: {type: string}, name: {type: string}, user_id: {type: string}, agent: {type: boolean, description: "false: a phone"}, role: {$ref: "#/components/schemas/Role"}, created_at: {$ref: "#/components/schemas/Time"}, last_used_at: {type: [string, "null"], format: date-time}}}
     NewToken: {type: object, required: [token, id], properties: {id: {type: string}, token: {type: string}, role: {$ref: "#/components/schemas/Role"}, box_name: {type: string}}}
-    StreamInput: {type: object, required: [url], properties: {url: {type: string, description: "RTSP or HTTP address without the login"}, transport: {enum: [tcp, udp], default: tcp}}}
+    StreamInput: {type: object, required: [url], properties: {url: {type: string, description: "RTSP or HTTP address without the login"}, transport: {enum: [tcp, udp], default: tcp}, basic_login: {type: boolean, default: false, description: "For a camera that takes the password only in readable form (Basic). Everybody in its network can then read it, and a device that takes its address gets it. Not needed for rtsps"}}}
     CameraInput:
       type: object
       properties:

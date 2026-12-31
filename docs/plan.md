@@ -66,7 +66,7 @@ For agents. Update it when you finish a part.
 - **Phones that are away reach the box through a Cloudflare Tunnel.** The owner chose it. cloudflared
   connects from the box to the outside, so no port is open on the router, and the app needs no VPN.
   It ends at a Unix socket of the recorder, and only what comes from there counts as public: it gets the API,
-  but not `/mcp`. At home the app talks to the box directly over HTTPS with a pinned certificate
+  for phones only: tokens of agents and `/mcp` get 403 there, because such a token never ends and is in files. At home the app talks to the box directly over HTTPS with a pinned certificate
   (`GET /local`). Cloudflare's terms restrict much video on normal plans, so live video
   goes directly between phone and box with WebRTC when the networks allow it.
 - **The first goal is the setup that the owner has in Blue Iris,** and then to tune it. The file
