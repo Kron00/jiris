@@ -121,18 +121,19 @@ start_camera() {
     >"$work/camera.log" 2>&1 &
   camera=$!
 }
-recorded() { # <seconds since 1970>: what the box has from then until now
-  ask "$api/timeline?camera=door&from=$(date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ)&to=$(date -u +%Y-%m-%dT%H:%M:%SZ)" | python3 -c '
+recorded() { # <seconds since 1970> [<until>]: what the box has from then until now
+  ask "$api/timeline?camera=door&from=$(date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ)&to=$(date -u -d "@${2:-$(date +%s)}" +%Y-%m-%dT%H:%M:%SZ)" | python3 -c '
 import json, sys
 from datetime import datetime
-parts = sorted((datetime.fromisoformat(r["from"]), datetime.fromisoformat(r["to"])) for t in json.load(sys.stdin) for r in t["recorded"])
+start, end = (datetime.fromtimestamp(int(a)).astimezone() for a in sys.argv[1:])
+parts = sorted((max(start, datetime.fromisoformat(r["from"])), min(end, datetime.fromisoformat(r["to"]))) for t in json.load(sys.stdin) for r in t["recorded"])
 gaps = [(b[0] - a[1]).total_seconds() for a, b in zip(parts, parts[1:])]
-print(f"{sum((b - a).total_seconds() for a, b in parts):.0f} s recorded, the longest gap has {max(gaps, default=0):.1f} s")'
+print(f"{sum((b - a).total_seconds() for a, b in parts):.0f} s recorded, the longest gap has {max(gaps, default=0):.1f} s")' "$1" "${2:-$(date +%s)}"
 }
 
-export_video() { # <times as fast>: the last 20 seconds as a file
-  local id file=$work/export-$1.mp4 deadline=$((SECONDS + 60)) state=working
-  id=$(jq -n --argjson fast "$1" '{camera_id: "door", timelapse: $fast, from: (now - 25 | todate), to: (now - 5 | todate)}' |
+export_video() { # <times as fast> [<from> <to>]: a part of the recordings as a file. Default: the last 20 seconds
+  local from=${2:-$(($(date +%s) - 25))} to=${3:-$(($(date +%s) - 5))} id file=$work/export-$1.mp4 deadline=$((SECONDS + 60)) state=working
+  id=$(jq -n --argjson fast "$1" --argjson from "$from" --argjson to "$to" '{camera_id: "door", timelapse: $fast, from: ($from | todate), to: ($to | todate)}' |
     ask -d @- "$api/exports" | jq -r .id)
   while [[ $state == working ]] && ((SECONDS < deadline)); do
     sleep 1
@@ -141,7 +142,7 @@ export_video() { # <times as fast>: the last 20 seconds as a file
   [[ $state == ready ]] || fail "the export with $1x is $state: $(ask "$api/exports/$id" | jq -c .)"
   ask -o "$file" "$api/exports/$id/file"
   say "export with $1x: $(ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of csv=p=0 "$file" | paste -sd' ')"
-  ffmpeg -v error -i "$file" -f null - || fail "the export with $1x does not play"
+  [[ -z $(ffmpeg -v error -i "$file" -f null - 2>&1 | tee "$work/ffmpeg.log") ]] || fail "the export with $1x does not play: $(head -n 3 "$work/ffmpeg.log")"
 }
 
 # Makes another release from one: new number, one new system file, and with "broken" a recorder, with
@@ -149,7 +150,7 @@ export_video() { # <times as fast>: the last 20 seconds as a file
 remake() { # <bundle> <version> <out> [broken|blind]
   local tmp
   tmp=$(mktemp -d -p "$work")
-  tar --zstd -xf "$1" -C "$tmp"
+  tar --zstd -xpf "$1" -C "$tmp" # with the modes of the release, not those of our umask
   jq --arg v "$2" '.version = $v' "$tmp/manifest.json" >"$tmp/m" && mv "$tmp/m" "$tmp/manifest.json"
   echo "from $2" >"$tmp/system/etc/jiris/vm-test"
   if [[ ${4:-} == broken ]]; then
@@ -425,6 +426,8 @@ check_pc() {
   echo "== power cut"
   # What the recorder said yes to has to be there afterwards.
   ask -X PATCH -d '{"name": "Changed Box"}' "$api/settings" >/dev/null
+  local cut
+  cut=$(date +%s)
   power_cut
   say "the power is off"
   start_vm "$work/check.qcow2"
@@ -435,6 +438,11 @@ check_pc() {
   [[ $(ask "$api/settings" | jq -r .name) == "Changed Box" ]] || fail "the change from right before the power cut is lost"
   used_code "$code" || fail "the code works again after a power cut"
   say "the change from right before the power cut is there"
+  local kept
+  kept=$(recorded $((cut - 40)) "$cut")
+  say "of the 40 s before the power cut: $kept"
+  ((${kept%% *} >= 33)) || fail "the power cut lost too much of the recording"
+  export_video 1 $((cut - 40)) "$cut" # it plays, too
   sleep 15
   say "with the power cut: $(recorded $first)"
   bad=$(box 'systemctl --failed --no-legend --plain' | awk '{ print $1 }' | grep -vx jiris-update.service || true)
