@@ -33,11 +33,12 @@ For agents. Update it when you finish a part.
 3. A Coral and a graphics chip in a real PC. So far only tests with the CPU.
 4. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
    only when somebody needs them.
-5. An update can bring new unit files and package names, but nothing enables or installs them on a PC
-   that is installed already. The updater needs a step for that before a release needs it.
+5. Drivers for a PCIe Coral and for NVIDIA are not in 0.1 (`docs/detection.md`).
 
 ## Choices
 
+- **`jiris-apply` looks at its files each second.** A `systemd.path` unit missed changes: a file that is
+  renamed right after it was made, and a change that comes when the service ends.
 - **Releases are signed on the owner's computer, not in GitHub Actions.** Whoever gets into the
   GitHub account can then not send code to the cameras. The PCs know a second key that is offline.
 - **cloudflared comes from Cloudflare's apt repository** with its key in this repo, and a pin allows

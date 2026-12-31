@@ -10,7 +10,7 @@ GitHub Releases. Each PC looks there every hour. It installs a bundle only when 
 
 | File | What it is | Signed |
 |---|---|---|
-| `app.tar.zst` | the recorder and the system files, from `bin/bundle` | yes |
+| `app.tar.zst` | the recorder, the detector and the system files, from `bin/bundle` | yes |
 | `app.tar.zst.sig` | the signature | |
 | `release.json` | version, SHA-256 and notes | no |
 
@@ -32,6 +32,23 @@ The same commit gives the same `app.tar.zst`. To check a release, check out its 
 A PC goes back by itself when the new recorder is not healthy. To take back a release that is healthy
 but wrong, publish a higher number. Until that is out, `gh release edit vVERSION --prerelease` keeps
 PCs that do not have it yet on the release before.
+
+## What a release can change on a PC
+
+- **System files:** everything under `stick/root`, and `detector/udev`. A file that somebody edited on
+  the PC stays as it is.
+- **Units:** a new name in `stick/root/usr/local/lib/jiris/units` is enabled and started, and one that
+  is gone is stopped and disabled. A unit that the owner disabled stays off.
+- **Packages:** `jiris-packages.service` installs what is new in `base_packages`
+  (`stick/root/usr/local/lib/jiris/packages.sh`) after the update, and tries again each hour until it
+  works. Nothing removes packages. So a release must record without its new packages too.
+- **Not** disks, users, the kernel choice, and what only first boot does.
+
+The health check asks only the recorder. A detector that does not start does not undo an update.
+
+The recorder's user owns `/srv/jiris/data`, and somebody who breaks into it can put anything there. So
+**nothing that runs as root may write below it or trust a path in it.** `jiris-update` makes its copy of
+the database as the user `jiris`, and reads the owner's choice only from a plain file.
 
 ## The keys
 
