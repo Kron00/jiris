@@ -1,6 +1,7 @@
 """Check SwiftUI copy and the Neon handoff without a simulator or a recorder."""
 import json
 from pathlib import Path
+import plistlib
 import re
 import unittest
 
@@ -26,6 +27,11 @@ class CopyTests(unittest.TestCase):
                 self.assertNotRegex(source, r'\b(?:NSLocalizedString\(|String\(localized:)')
         for example in ['Text("bad")', 'Button(\n "bad")', 'Text(verbatim: "bad")', '.accessibilityLabel("bad")']:
             self.assertRegex(example, CALL)
+
+    def test_app_permission_fallbacks_match_english(self):
+        app = plistlib.loads((ROOT / 'Config/App.plist').read_bytes())
+        for key in ('NSCameraUsageDescription', 'NSLocalNetworkUsageDescription'):
+            self.assertEqual(app[key], PERMISSIONS[key]['localizations']['en']['stringUnit']['value'], key)
 
     def test_catalog_and_handoff(self):
         guide = (ROOT / 'COPY.md').read_text()
