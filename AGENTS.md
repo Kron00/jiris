@@ -37,8 +37,11 @@ change this repo.
 
 ## Never
 
-- **Never run `bin/publish` without `--dry-run` before the owner says yes.** Every PC installs that release
-  by itself. Never copy a release key anywhere, and never sign anything else with it.
+- **Never run `bin/publish` without `--dry-run` before all tests pass:** `bin/check` here and on GitHub,
+  `tests/vm-install.sh` with an update from the last release, and the dry run. With that, you may publish
+  on your own; the owner said yes to it for good on 2026-12-31. Every PC installs that release by itself.
+  When a release would delete recordings, open something to the internet or cannot be undone, ask first.
+  Never copy a release key anywhere, and never sign anything else with it.
 - **This repo is public.** Never commit camera addresses or passwords, tailnet names, IP addresses,
   Tailscale keys, Wi-Fi passwords, footage, or details about the owner's homes and PCs. Use
   `192.0.2.x`, `example.com` and made-up names in tests and docs. `tests/private-check.sh` finds
@@ -101,5 +104,6 @@ first boot. It needs about 30 GB of disk and 6 GB of RAM, so check
 
 ## Pull requests
 
-Work on a branch and open a PR. Merge only when the user says so. Write in the PR what you ran,
+Work on a branch and open a PR. Merge it when the checks pass; the owner said yes to that for good on
+2026-12-31. Write in the PR what you ran,
 what you saw, and what you could not check.
