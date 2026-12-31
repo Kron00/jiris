@@ -235,9 +235,11 @@ struct SectionLabel: View {
         self.symbol = symbol
     }
     var body: some View {
-        Label(title, systemImage: symbol)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.primary, Iris.accent)
+        HStack(spacing: 7) {
+            Image(systemName: symbol).foregroundStyle(Iris.accent).accessibilityHidden(true)
+            Text(title).foregroundStyle(.primary)
+        }
+        .font(.subheadline.weight(.semibold))
     }
 }
 

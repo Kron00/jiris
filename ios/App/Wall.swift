@@ -347,13 +347,15 @@ struct CameraView: View {
                                 playback.muted ? L.listen : L.mute,
                                 systemImage: playback.muted ? "speaker.slash.fill" : "speaker.wave.2.fill"
                             ) { playback.muted.toggle() }
+                            .accessibilityLabel(playback.muted ? L.listen : L.mute)
                         }
                         Button(L.snapshot, systemImage: "camera.fill") { Task { await saveImage() } }
+                            .accessibilityLabel(L.snapshot)
                         if AVPictureInPictureController.isPictureInPictureSupported() {
                             Button(L.pip, systemImage: "pip.enter") {
                                 hls = true
                                 pipRequested = true
-                            }
+                            }.accessibilityLabel(L.pip)
                         }
                     }.labelStyle(CameraActionLabel()).padding(4)
                 }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center, for: .alignment)

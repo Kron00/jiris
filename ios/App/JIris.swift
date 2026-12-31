@@ -109,12 +109,12 @@ private struct StartingWall: View {
             } else {
                 VStack(spacing: 24) {
                     Image("Mark").resizable().frame(width: 60, height: 60).accessibilityLabel(L.brand)
-                    ProgressView(L.connecting).foregroundStyle(.secondary)
+                    ProgressView(L.connecting).tint(.white).foregroundStyle(.white)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Iris.canvas)
+        .background(Iris.black.ignoresSafeArea())
         .task {
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 Diagnostics.mark("layout")
