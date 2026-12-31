@@ -353,7 +353,7 @@ func (l *look) found(all []detect.Box, rgb []byte, now time.Time) {
 		}
 		l.fill(t)
 		if kind == "started" {
-			l.w.keepPicture(t.event.ID, rgb, l.f)
+			l.w.keepPicture(t.event.ID, rgb, l.f, t.box)
 			l.w.betterPicture(l.c, *t.event, t.bestAt)
 		}
 		l.w.save(kind, *t.event)
@@ -440,7 +440,7 @@ func (w *Watcher) save(kind string, e model.Event) {
 func (w *Watcher) Picture(id string) string { return filepath.Join(w.Folder, filepath.Base(id)+".jpg") }
 
 // keepPicture saves the small picture that the detector saw, in its real shape. It is there at once.
-func (w *Watcher) keepPicture(id string, rgb []byte, f frame) {
+func (w *Watcher) keepPicture(id string, rgb []byte, f frame, box [4]float64) {
 	picture := image.NewRGBA(image.Rect(0, 0, f.width, f.high))
 	for y := range f.high {
 		row := rgb[y*f.height/f.high*f.width*3:]
@@ -451,7 +451,7 @@ func (w *Watcher) keepPicture(id string, rgb []byte, f frame) {
 	}
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, picture, &jpeg.Options{Quality: 85}); err == nil {
-		w.write(id, out.Bytes())
+		w.write(id, withBox(out.Bytes(), box[:]))
 	}
 }
 
@@ -484,7 +484,7 @@ func (w *Watcher) betterPicture(c model.Camera, e model.Event, at time.Time) {
 		if _, err := w.Store.Event(ctx, e.ID); err != nil {
 			return // deleted meanwhile
 		}
-		w.write(e.ID, data)
+		w.write(e.ID, withBox(data, w.fit(ctx, data, e.Label, e.Box)))
 	})
 }
 

@@ -11,6 +11,7 @@ import (
 	"github.com/Kron00/jiris/internal/access"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/store"
+	"github.com/Kron00/jiris/internal/watch"
 )
 
 // visible limits a list of cameras to those that the session may see. nil means all.
@@ -168,6 +169,9 @@ func (a *Server) thumbnail(w http.ResponseWriter, r *http.Request, s *access.Ses
 		return err
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
+	if box := watch.BoxOf(file); box != "" {
+		w.Header().Set("Jiris-Box", box)
+	}
 	if e.EndedAt != nil && time.Since(info.ModTime()) > time.Minute { // it does not get better any more
 		w.Header().Set("Cache-Control", "private, max-age=604800")
 	}

@@ -33,11 +33,16 @@ For agents. Update it when you finish a part.
 - Release 0.1.0 is out, and the owner's app is on TestFlight. A timer on the owner's computer keeps it
   there (`ios/README.md`).
 
+- It runs on the owner's PC with real 4K cameras and a USB Coral (12 ms a picture) since 2026-12-31, in
+  place of Blue Iris. An update there cost less than a second of recording.
+- The picture of an event carries the box of the object in the same file, so both always fit
+  (`internal/watch/box.go`). Phones draw it.
+
 ## Next
 
-1. Install on a real PC, with a real Tailscale key.
-2. Days with the real cameras of the owner, next to Blue Iris, and then tune zones and limits.
-3. A Coral and a graphics chip in a real PC. So far only tests with the CPU.
+1. Days with the real cameras of the owner, and then tune zones and limits.
+2. Events from a graphics chip in a real PC. So far the Coral and the CPU.
+3. A picture part around the motion for a Coral, for persons far away (`docs/detection.md`).
 4. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
    only when somebody needs them.
 5. Drivers for a PCIe Coral and for NVIDIA are not in 0.1 (`docs/detection.md`).
