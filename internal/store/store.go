@@ -53,6 +53,9 @@ create table events (id text primary key, camera_id text not null, label text no
   starred integer not null default 0, reviewed integer not null default 0, data text not null);
 create index events_by_age on events (start_ms);
 create index events_by_camera on events (camera_id, start_ms);
+`, `
+alter table segments add column archived integer not null default 0; -- 1: the file is on the NAS
+create index segments_by_place on segments (archived, start_ms);
 `}
 
 // Store is the database. It is safe for several goroutines.

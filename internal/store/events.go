@@ -189,7 +189,7 @@ func (s *Store) Motion(ctx context.Context, cameraID string, from, to time.Time)
 
 // Unneeded finds files of a camera that records only events: old enough, and with no event near them.
 func (s *Store) Unneeded(ctx context.Context, cameraID string, before time.Time, pre, post time.Duration, limit int) ([]OldSegment, error) {
-	rows, err := s.db.QueryContext(ctx, `select camera_id, path, start_ms, size from segments s where camera_id = ?1 and end_ms < ?2
+	rows, err := s.db.QueryContext(ctx, `select camera_id, path, start_ms, size, archived from segments s where camera_id = ?1 and end_ms < ?2
 		and not exists (select 1 from events e where e.camera_id = ?1 and e.start_ms - ?3 < s.end_ms and coalesce(e.end_ms, ?2) + ?4 > s.start_ms)
 		order by start_ms limit ?5`, cameraID, before.UnixMilli(), pre.Milliseconds(), post.Milliseconds(), limit)
 	if err != nil {

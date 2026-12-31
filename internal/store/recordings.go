@@ -55,7 +55,7 @@ func (s *Store) AddSegment(ctx context.Context, cameraID string, seg record.Segm
 
 // Segments reads the files of a camera that have something between from and to, oldest first.
 func (s *Store) Segments(ctx context.Context, cameraID string, from, to time.Time) ([]record.Segment, error) {
-	rows, err := s.db.QueryContext(ctx, `select start_ms, end_ms, path, init_size, size, parts from segments
+	rows, err := s.db.QueryContext(ctx, `select start_ms, end_ms, path, init_size, size, parts, archived from segments
 		where camera_id = ? and start_ms < ? and end_ms > ? order by start_ms`, cameraID, to.UnixMilli(), from.UnixMilli())
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func (s *Store) Segments(ctx context.Context, cameraID string, from, to time.Tim
 		var seg record.Segment
 		var start, end int64
 		var parts []byte
-		if err := rows.Scan(&start, &end, &seg.Path, &seg.InitSize, &seg.Size, &parts); err != nil {
+		if err := rows.Scan(&start, &end, &seg.Path, &seg.InitSize, &seg.Size, &parts, &seg.Archived); err != nil {
 			return nil, err
 		}
 		seg.Start, seg.End = time.UnixMilli(start).UTC(), time.UnixMilli(end).UTC()
@@ -113,20 +113,55 @@ type OldSegment struct {
 	CameraID, Path string
 	Start          time.Time
 	Size           int64
+	Archived       bool
 }
 
 // Oldest reads the oldest files that no starred event needs. cameraID "" means all cameras, and
 // a zero before means any age.
 func (s *Store) Oldest(ctx context.Context, cameraID string, before time.Time, limit int) ([]OldSegment, error) {
+	return s.oldest(ctx, cameraID, before, limit, -1)
+}
+
+// OldestIn is like Oldest, only for files on the NAS or only for files on the disk of this PC.
+func (s *Store) OldestIn(ctx context.Context, archived bool, cameraID string, before time.Time, limit int) ([]OldSegment, error) {
+	if archived {
+		return s.oldest(ctx, cameraID, before, limit, 1)
+	}
+	return s.oldest(ctx, cameraID, before, limit, 0)
+}
+
+// Local reads the oldest files that are not on the NAS yet, also those of starred events.
+func (s *Store) Local(ctx context.Context, before time.Time, limit int) ([]OldSegment, error) {
+	rows, err := s.db.QueryContext(ctx, "select camera_id, path, start_ms, size, archived from segments where archived = 0 and end_ms < ? order by start_ms limit ?", before.UnixMilli(), limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanOld(rows)
+}
+
+// Archived notes that a file is on the NAS now.
+func (s *Store) Archived(ctx context.Context, path string) error {
+	_, err := s.db.ExecContext(ctx, "update segments set archived = 1 where path = ?", path)
+	return err
+}
+
+// ArchiveBytes says how much is on the NAS.
+func (s *Store) ArchiveBytes(ctx context.Context) (int64, error) {
+	var n int64
+	err := s.db.QueryRowContext(ctx, "select coalesce(sum(size), 0) from segments where archived = 1").Scan(&n)
+	return n, err
+}
+
+func (s *Store) oldest(ctx context.Context, cameraID string, before time.Time, limit, archived int) ([]OldSegment, error) {
 	limitMs := int64(1<<62 - 1)
 	if !before.IsZero() {
 		limitMs = before.UnixMilli()
 	}
-	rows, err := s.db.QueryContext(ctx, `select camera_id, path, start_ms, size from segments s
-		where (?1 = '' or camera_id = ?1) and end_ms < ?2 and not exists (select 1 from events e
+	rows, err := s.db.QueryContext(ctx, `select camera_id, path, start_ms, size, archived from segments s
+		where (?1 = '' or camera_id = ?1) and end_ms < ?2 and (?4 < 0 or archived = ?4) and not exists (select 1 from events e
 			where e.camera_id = s.camera_id and e.starred = 1 and e.start_ms - 60000 < s.end_ms
 			and coalesce(e.end_ms, e.start_ms) + 60000 > s.start_ms)
-		order by start_ms limit ?3`, cameraID, limitMs, limit)
+		order by start_ms limit ?3`, cameraID, limitMs, limit, archived)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +174,7 @@ func scanOld(rows *sql.Rows) ([]OldSegment, error) {
 	for rows.Next() {
 		var o OldSegment
 		var start int64
-		if err := rows.Scan(&o.CameraID, &o.Path, &start, &o.Size); err != nil {
+		if err := rows.Scan(&o.CameraID, &o.Path, &start, &o.Size, &o.Archived); err != nil {
 			return nil, err
 		}
 		o.Start = time.UnixMilli(start).UTC()
@@ -161,11 +196,13 @@ func (s *Store) ForgetSegments(ctx context.Context, list []OldSegment) error {
 	})
 }
 
-// HasSegment says if a file is in the index.
-func (s *Store) HasSegment(ctx context.Context, path string) (bool, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, "select count(*) from segments where path = ?", path).Scan(&n)
-	return n > 0, err
+// HasSegment says if a file is in the index, and if the index says that it is on the NAS.
+func (s *Store) HasSegment(ctx context.Context, path string) (known, archived bool, err error) {
+	err = s.db.QueryRowContext(ctx, "select archived from segments where path = ?", path).Scan(&archived)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	return err == nil, archived, err
 }
 
 // HasRecording says if a file has this moment, or one very near.

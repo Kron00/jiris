@@ -149,7 +149,7 @@ func TestRecordings(t *testing.T) {
 	if err := s.ForgetSegments(ctx, old[:1]); err != nil {
 		t.Fatal(err)
 	}
-	if has, err := s.HasSegment(ctx, "00-02.mp4"); has || err != nil {
+	if has, _, err := s.HasSegment(ctx, "00-02.mp4"); has || err != nil {
 		t.Error(has, err)
 	}
 }

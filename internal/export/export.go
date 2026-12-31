@@ -187,8 +187,8 @@ func (x *Exports) one(ctx context.Context, e model.Export) {
 	}
 }
 
-func (x *Exports) isH265(s record.Segment) bool {
-	file, err := os.Open(filepath.Join(x.Cameras.Folder, s.Path))
+func (x *Exports) isH265(ctx context.Context, s record.Segment) bool {
+	file, err := x.Cameras.File(ctx, s)
 	if err != nil {
 		return false
 	}
@@ -196,6 +196,23 @@ func (x *Exports) isH265(s record.Segment) bool {
 	head := make([]byte, s.InitSize)
 	n, _ := io.ReadFull(file, head)
 	return bytes.Contains(head[:n], []byte("hvc1"))
+}
+
+func (x *Exports) fetch(ctx context.Context, s record.Segment, to string) error {
+	in, err := x.Cameras.File(ctx, s)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close())
 }
 
 var errNothing = errors.New("there is no recording at this time")
@@ -211,7 +228,20 @@ func (x *Exports) make(ctx context.Context, e model.Export) error {
 		length += s.End.Sub(s.Start)
 	}
 	length = min(length, e.To.Sub(e.From))
-	n, err := record.Playlist(&list, segments, e.From, e.To, func(s record.Segment) string { return "file:" + filepath.Join(x.Cameras.Folder, s.Path) })
+	// ffmpeg reads only from this PC, so what is on the NAS comes here first.
+	folder := filepath.Join(x.Folder, e.ID+".files")
+	defer os.RemoveAll(folder)
+	here := map[string]string{}
+	for i, s := range segments {
+		here[s.Path] = filepath.Join(x.Cameras.Folder, s.Path)
+		if s.Archived {
+			here[s.Path] = filepath.Join(folder, strconv.Itoa(i)+".mp4")
+			if err := x.fetch(ctx, s, here[s.Path]); err != nil {
+				return err
+			}
+		}
+	}
+	n, err := record.Playlist(&list, segments, e.From, e.To, func(s record.Segment) string { return "file:" + here[s.Path] })
 	if err != nil {
 		return err
 	}
@@ -233,7 +263,7 @@ func (x *Exports) make(ctx context.Context, e model.Export) error {
 		args = append(args, "-i", input, "-an", "-vf", fmt.Sprintf("setpts=(PTS-STARTPTS)/%d,fps=30", e.Timelapse), "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2")
 	} else {
 		args = append(args, "-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy")
-		if x.isH265(segments[0]) {
+		if x.isH265(ctx, segments[0]) {
 			args = append(args, "-tag:v", "hvc1") // the only name of H.265 that iPhones play
 		}
 	}

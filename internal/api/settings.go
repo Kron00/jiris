@@ -26,6 +26,10 @@ func (a *Server) Settings(ctx context.Context) (model.Settings, error) {
 
 func withoutSecrets(s model.Settings) model.Settings {
 	s.Remote.TunnelToken = ""
+	if s.Storage.Archive != nil {
+		copy := *s.Storage.Archive
+		copy.Password, s.Storage.Archive = "", &copy
+	}
 	if s.Push != nil {
 		copy := *s.Push
 		copy.Key, s.Push = "", &copy
