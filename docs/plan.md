@@ -88,6 +88,14 @@ For agents. Update it when you finish a part.
   30 s LAN-proof challenges, 12 h home trust expiry, and 0/5/15/30/+15 min burst backoff, plus
   exact APNs headers/payloads for loud (`time-sensitive` + optional `quiet_if_home`), system
   (`active`), and quiet (`passive`) deliveries.
+- iPhone notifications and presence (`ios/App/Notifications.swift`, `ios/App/Presence.swift`,
+  `ios/Notification/`). Account → Notifications controls push delivery, quiet hours at home,
+  loud nights and camera mutes. Lock Screen actions mute one camera for 30 minutes or two hours.
+  The app queues geofence changes and sends them to the saved recorder address first, even
+  when a suspended phone still has a cached Wi-Fi route. The extension silences eligible
+  Time Sensitive alerts only after a successful pinned LAN check within one second.
+  Older recorders keep the phone notification toggle. Physical iPhone verification of
+  background fence transitions, cellular timing and Lock Screen delivery remains open.
 
 ## Next
 

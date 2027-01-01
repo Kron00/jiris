@@ -2,6 +2,7 @@ import CoreLocation
 import CryptoKit
 import Foundation
 import Observation
+import UIKit
 
 @MainActor @Observable final class PhonePresence: NSObject, CLLocationManagerDelegate {
     static let shared = PhonePresence()
@@ -20,17 +21,54 @@ import Observation
         }
     }
 
+    typealias Send = @MainActor (API, PresenceReport?) async throws -> Void
+    typealias Direct = @MainActor (Session, API) async -> API?
+
+    private let makeManager: () -> CLLocationManager?
+    private let defaults: UserDefaults
+    private let send: Send
+    private let direct: Direct
+    private var retryRequested = false
+    private var assertion: UIBackgroundTaskIdentifier = .invalid
+
+    init(
+        defaults: UserDefaults = .standard,
+        makeManager: @escaping () -> CLLocationManager? = { CLLocationManager() },
+        send: @escaping Send = { api, report in
+            if let report {
+                _ = try await api.send(Route<Presence>("me/presence", "PUT", report), timeout: 5)
+            } else {
+                _ = try await api.send(.delete("me/presence"), timeout: 5)
+            }
+        },
+        direct: @escaping Direct = { session, origin in
+            let current = Store.shared.api
+            if current.token == session.token, current.transport != nil, current.publicServer == session.server {
+                return current
+            }
+            return await session.local?.direct(for: origin)
+        }
+    ) {
+        self.makeManager = makeManager
+        self.defaults = defaults
+        self.send = send
+        self.direct = direct
+        super.init()
+    }
+
+    var pending: PresenceReport? { saved?.pending }
+
     private var saved: Saved? {
         didSet {
             if let saved {
-                UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: Self.key)
-            } else { UserDefaults.standard.removeObject(forKey: Self.key) }
+                defaults.set(try? JSONEncoder().encode(saved), forKey: Self.key)
+            } else { defaults.removeObject(forKey: Self.key) }
         }
     }
     private var session: Session?
     private var service: CLServiceSession?
     private var watching: Task<Void, Never>?
-    private var sending: Task<Void, Never>?
+    private(set) var sending: Task<Void, Never>?
     private var manager: CLLocationManager?
     private(set) var authorization = CLAuthorizationStatus.notDetermined
     private(set) var precise = false
@@ -38,7 +76,7 @@ import Observation
     private var authorized: Bool { authorization == .authorizedAlways && precise }
 
     func launch() {
-        guard let data = UserDefaults.standard.data(forKey: Self.key),
+        guard let data = defaults.data(forKey: Self.key),
             let cached = try? JSONDecoder().decode(Saved.self, from: data),
             let session = Vault.read(), cached.owner == Saved.owner(session)
         else { return }
@@ -73,8 +111,7 @@ import Observation
     }
 
     private func observeAuthorization() {
-        if manager == nil {
-            let manager = CLLocationManager()
+        if manager == nil, let manager = makeManager() {
             self.manager = manager
             manager.delegate = self
         }
@@ -146,8 +183,7 @@ import Observation
 
     func clear() {
         stop()
-        sending?.cancel()
-        sending = nil
+        cancelUpload()
         session = nil
         saved = nil
         manager = nil
@@ -158,8 +194,10 @@ import Observation
         report(authorized ? saved.state : .unknown, source: .app)
     }
 
-    private func report(_ state: PhoneState, source: PresenceReport.Source) {
-        guard saved?.deleting == false else { return }
+    func report(_ state: PhoneState, source: PresenceReport.Source) {
+        guard source != .lan, saved?.deleting == false else { return }
+        // A newer fence state must still claim ownership if the app report is offline.
+        let source: PresenceReport.Source = pending?.source == .app ? .app : source
         var next = saved
         next?.state = state
         next?.pending = PresenceReport(state: state, source: source)
@@ -167,32 +205,67 @@ import Observation
         retry()
     }
 
+    private func endAssertion() {
+        let id = assertion
+        assertion = .invalid
+        if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
+    }
+
+    private func cancelUpload() {
+        sending?.cancel()
+        sending = nil
+        retryRequested = false
+        endAssertion()
+    }
+
+    private func upload(_ report: PresenceReport?, session: Session) async throws {
+        try Task.checkCancellation()
+        // A fence exit can wake a suspended process whose selected route is still home Wi-Fi.
+        let origin = API(server: session.server, token: session.token, fingerprint: session.fingerprint)
+        do {
+            try await send(origin, report)
+        } catch {
+            try Task.checkCancellation()
+            if let status = (error as? APIError)?.status, (400..<500).contains(status) { throw error }
+            guard session.fingerprint == nil, let local = await direct(session, origin) else { throw error }
+            try Task.checkCancellation()
+            try await send(local, report)
+        }
+    }
+
     func retry() {
-        guard sending == nil, let item = saved, let session, item.deleting || item.pending != nil else { return }
-        let api = Store.shared.session?.token == session.token
-            ? Store.shared.api : API(server: session.server, token: session.token, fingerprint: session.fingerprint)
+        guard let item = saved, let session, item.deleting || item.pending != nil else { return }
+        // Route selection can finish while a previous attempt is still in flight.
+        guard sending == nil else {
+            retryRequested = true
+            return
+        }
+        assertion = UIApplication.shared.beginBackgroundTask { [weak self] in
+            self?.cancelUpload()
+        }
         sending = Task {
             defer {
                 if !Task.isCancelled {
                     sending = nil
-                    if saved?.pending != item.pending || saved?.deleting != item.deleting { retry() }
+                    endAssertion()
+                    if retryRequested {
+                        retryRequested = false
+                        retry()
+                    }
                 }
             }
             do {
+                try await upload(item.pending, session: session)
+                guard !Task.isCancelled else { return }
                 if item.deleting {
-                    _ = try await api.send(.delete("me/presence"))
-                    if !Task.isCancelled && saved?.deleting == true { saved = nil }
-                } else if let report = item.pending {
-                    _ = try await api.send(Route<Presence>("me/presence", "PUT", report), timeout: 5)
-                    if !Task.isCancelled && saved?.pending == report {
-                        saved?.pending = nil
-                        // An app report claims ownership. Only fresh LAN proof can
-                        // restore trust after a missed notification challenge.
-                        if report.source == .app { _ = await HomeNetwork.check(self.session ?? session) }
-                    }
+                    if saved?.deleting == true { saved = nil }
+                } else if let report = item.pending, pending == report {
+                    saved?.pending = nil
+                    // Only a fresh, independently pinned LAN proof restores trust after a missed challenge.
+                    if report.source == .app { _ = await HomeNetwork.check(self.session ?? session) }
                 }
             } catch {
-                if !Task.isCancelled, (error as? APIError)?.status == 409, saved?.pending == item.pending {
+                if !Task.isCancelled, (error as? APIError)?.status == 409, pending == item.pending {
                     saved?.pending = nil
                 }
             }

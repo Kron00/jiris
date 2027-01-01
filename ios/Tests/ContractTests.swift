@@ -1954,3 +1954,70 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     delivery.finish()
     #expect(count == 1)
 }
+
+@Test @MainActor func fenceExitUsesRecorderBeforeDeadHomeRoute() async throws {
+    let session = Session(server: URL(string: "https://example.com")!, token: "fixture", needsPassword: false)
+    let dead = API(server: URL(string: "https://192.0.2.1")!, token: session.token,
+                   fingerprint: String(repeating: "a", count: 64), publicServer: session.server)
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var attempts: [URL] = []
+    var received: [PresenceReport] = []
+    let phone = PhonePresence(defaults: defaults, makeManager: { nil }, send: { api, report in
+        attempts.append(api.server)
+        if api == dead { throw URLError(.notConnectedToInternet) }
+        #expect(api.token == session.token)
+        if let report { received.append(report) }
+    }, direct: { _, _ in dead })
+    defer { phone.clear() }
+    let settings = NotificationSettings(quietWhenHome: true, night: nil, mutes: [], home: nil,
+                                        phoneState: .unknown, somebodyHome: nil)
+    phone.configure(settings, session: session)
+    await phone.sending?.value
+    #expect(received.first?.source == .app)
+    attempts.removeAll()
+    phone.report(.away, source: .fence)
+    #expect(phone.pending?.state == .away)
+    await phone.sending?.value
+    #expect(attempts == [session.server])
+    #expect(received.last?.state == .away && received.last?.source == .fence)
+    #expect(phone.pending == nil)
+}
+
+@Test @MainActor func presenceKeepsOwnershipAndFallsBackForUpdatesAndDeletion() async throws {
+    let session = Session(server: URL(string: "https://example.com")!, token: "fixture", needsPassword: false)
+    let local = API(server: URL(string: "https://192.0.2.1")!, token: session.token,
+                    fingerprint: String(repeating: "a", count: 64), publicServer: session.server)
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var attempts: [URL] = []
+    var delivered: [PresenceReport?] = []
+    let online = Mutex(false)
+    let phone = PhonePresence(defaults: defaults, makeManager: { nil }, send: { api, report in
+        attempts.append(api.server)
+        guard online.withLock({ $0 }) && api == local else { throw URLError(.timedOut) }
+        delivered.append(report)
+    }, direct: { _, _ in local })
+    defer { phone.clear() }
+    phone.configure(NotificationSettings(quietWhenHome: true, night: nil, mutes: [], home: nil,
+                                         phoneState: .unknown, somebodyHome: nil), session: session)
+    await phone.sending?.value
+    phone.report(.away, source: .fence)
+    await phone.sending?.value
+    #expect(phone.pending?.source == .app && phone.pending?.state == .away)
+    attempts.removeAll()
+    online.withLock { $0 = true }
+    phone.retry()
+    await phone.sending?.value
+    #expect(attempts == [session.server, local.server])
+    #expect(phone.pending == nil)
+    #expect(delivered.count == 1 && delivered[0]?.source == .app && delivered[0]?.state == .away)
+    attempts.removeAll()
+    phone.configure(NotificationSettings(quietWhenHome: false, night: nil, mutes: [], home: nil,
+                                         phoneState: .unknown, somebodyHome: nil), session: session)
+    await phone.sending?.value
+    #expect(attempts == [session.server, local.server])
+    #expect(delivered.count == 2 && delivered[1] == nil)
+}

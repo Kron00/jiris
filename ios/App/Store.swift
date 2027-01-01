@@ -548,6 +548,9 @@ final class LaunchBootstrap: @unchecked Sendable {
     // Local discovery runs alongside the first read. When a probe wins,
     // running video streams migrate to the home origin without going black.
     func selectRoute(_ saved: Session) async {
+        defer {
+            if !Task.isCancelled && session?.token == saved.token { PhonePresence.shared.retry() }
+        }
         guard saved.server.scheme == "https" else { return }
         let origin = API(server: saved.server, token: saved.token, fingerprint: saved.fingerprint)
         if saved.fingerprint != nil {
