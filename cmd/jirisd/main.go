@@ -26,6 +26,7 @@ import (
 	"github.com/Kron00/jiris/internal/archive"
 	"github.com/Kron00/jiris/internal/cameras"
 	"github.com/Kron00/jiris/internal/detect"
+	"github.com/Kron00/jiris/internal/display"
 	"github.com/Kron00/jiris/internal/export"
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/safefile"
@@ -45,8 +46,11 @@ func env(name, other string) string {
 }
 
 func main() {
-	if filepath.Base(os.Args[0]) == "jiris" { // the same file with another name
+	switch filepath.Base(os.Args[0]) { // the same file with another name
+	case "jiris":
 		os.Exit(agent.Command(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	case "jiris-display":
+		os.Exit(display.Command(context.Background(), os.Args[1:]))
 	}
 	if err := run(); err != nil {
 		slog.Error("jirisd stopped", "error", err)
@@ -351,7 +355,11 @@ func handOver(data string, s model.Settings) error {
 	}
 	return errors.Join(
 		writeJSON(filepath.Join(data, "update-policy.json"), s.Updates),
-		writeJSON(filepath.Join(data, "system.json"), map[string]any{"timezone": s.Timezone, "tunnel": tunnel{s.Remote.Enabled, s.Remote.TunnelToken}}))
+		writeJSON(filepath.Join(data, "system.json"), map[string]any{
+			"timezone": s.Timezone,
+			"tunnel":   tunnel{s.Remote.Enabled, s.Remote.TunnelToken},
+			"display":  s.Display,
+		}))
 }
 
 // writeJSON replaces a file at once, and only when it changes, because systemd watches it.

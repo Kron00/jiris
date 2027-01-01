@@ -200,6 +200,98 @@ class FileTests(unittest.TestCase):
                 groups = Path(tmp, "etc/group").read_text().splitlines()
                 self.assertTrue(any(line.startswith("jiris-display:") for line in groups), groups)
 
+    def test_the_display_service_and_bundle_and_console_hint(self):
+        """jiris-display.service is sandboxed, low priority, returns to tty1 on stop/crash,
+        is managed by jiris-update via units, and console adds the exact READY hint when enabled."""
+        unit = (ROOT / "etc/systemd/system/jiris-display.service").read_text()
+        for line in (
+            "PartOf=jirisd.service",
+            "After=jirisd.service",
+            "Type=notify",
+            "DynamicUser=yes",
+            "User=jiris-wall",
+            "SupplementaryGroups=video jiris-display",
+            "StandardInput=tty",
+            "TTYPath=/dev/tty8",
+            "ExecStart=/opt/jiris/current/bin/jiris-display",
+            "Environment=JIRIS_DISPLAY_SOCKET=/run/jiris-display/display.sock",
+            "Restart=on-failure",
+            "WatchdogSec=15",
+            "Nice=10",
+            "CPUWeight=20",
+            "MemoryMax=1.5G",
+            "OOMScoreAdjust=500",
+            "PrivateNetwork=yes",
+            "RestrictAddressFamilies=AF_UNIX",
+            "DevicePolicy=closed",
+            "DeviceAllow=char-fb rw",
+            "DeviceAllow=/dev/tty8 rw",
+            "SystemCallFilter=@system-service @sandbox",
+        ):
+            self.assertIn(f"\n{line}\n", unit)
+        self.assertRegex(unit, r"(?m)^WantedBy=.*\bjirisd\.service\b")
+        self.assertRegex(unit, r"(?m)^ExecStopPost=\+.*tty8.*chvt 1 </dev/tty8")
+        self.assertIn("jiris-display.service", (ROOT / "usr/local/lib/jiris/units").read_text().split())
+        self.assertIn('"bin/jiris-display": "jirisd"', (STICK.parent / "bin/bundle").read_text())
+
+        # Console script adds Gemini Neon's exact verbatim hint line on READY only when display.mode != off,
+        # and stays non-blocking/clean when jirisd is absent.
+        import http.server
+        import socketserver
+        import threading
+
+        hint = "  Cameras return automatically after 5 minutes idle, or press Ctrl+Alt+F8."
+        console = (ROOT / "usr/local/lib/jiris/console").read_text() \
+            .replace("/etc/issue.d", "issue.d").replace("/usr/local/lib/jiris/release", "echo test")
+
+        class UnixHTTPServer(socketserver.UnixStreamServer):
+            allow_reuse_address = True
+
+        mode_box = {"mode": "off"}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = f'{{"mode":"{mode_box["mode"]}"}}'.encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sock = os.path.join(tmp, "display.sock")
+            # Missing socket (jirisd not up yet): must succeed fast and omit hint.
+            subprocess.run(["bash", "-c", console, "console", "ready: ssh user@box"], cwd=tmp, check=True,
+                           env={**os.environ, "JIRIS_DISPLAY_SOCKET": sock}, timeout=5)
+            self.assertNotIn(hint, Path(tmp, "issue.d/jiris.issue").read_text())
+
+            srv = UnixHTTPServer(sock, Handler)
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+            for mode, status, want in (
+                ("off", "ready: ssh user@box", False),
+                ("wake", "ready: ssh user@box", True),
+                ("always", "ready: ssh user@box", True),
+                ("always", "ready: ssh user@box (Tailscale not joined: err)", False),
+                ("always", "incomplete, app failed: ssh user@box", False),
+            ):
+                with self.subTest(mode=mode, status=status):
+                    mode_box["mode"] = mode
+                    subprocess.run(["bash", "-c", console, "console", status], cwd=tmp, check=True,
+                                   env={**os.environ, "JIRIS_DISPLAY_SOCKET": sock}, timeout=5)
+                    issue = Path(tmp, "issue.d/jiris.issue").read_text()
+                    self.assertEqual(hint in issue, want, issue)
+                    if want:
+                        self.assertIn(
+                            "  Open JIris on your iPhone to watch your cameras and change settings.\n" + hint + "\n",
+                            issue,
+                        )
+
     def script(self, name, **programs):
         """Runs a script with stand-ins for programs, and gives what it called."""
         with tempfile.TemporaryDirectory() as tmp:

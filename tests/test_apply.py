@@ -54,6 +54,25 @@ class Apply(unittest.TestCase):
     def test_timezone(self):
         self.assertEqual(self.apply({"timezone": "America/Chicago"}), ["timedatectl set-timezone America/Chicago"])
 
+    def test_display_mode_updates_ready_issue_hint(self):
+        issue = self.root / "etc/issue.d/jiris.issue"
+        issue.parent.mkdir(parents=True)
+        base = (
+            "  You can unplug the monitor and keyboard.\n"
+            "  Open JIris on your iPhone to watch your cameras and change settings.\n\n"
+            "  jiris: ready: ssh user@box\n"
+        )
+        hint = "  Cameras return automatically after 5 minutes idle, or press Ctrl+Alt+F8.\n"
+        issue.write_text(base)
+        self.assertEqual(self.apply({"display": {"mode": "off"}}), [])
+        self.assertEqual(issue.read_text(), base)
+        self.assertEqual(self.apply({"display": {"mode": "wake"}}), ["agetty --reload"])
+        self.assertIn(hint, issue.read_text())
+        self.assertEqual(self.apply({"display": {"mode": "always"}}), [])
+        self.assertEqual(self.apply({"display": {"mode": "off"}}), ["agetty --reload"])
+        self.assertEqual(issue.read_text(), base)
+        self.assertEqual(self.apply({"display": {"mode": "bogus"}}), [])
+
     def test_a_link_to_another_file_is_not_read(self):
         secret = self.root / "secret"
         secret.write_text(json.dumps({"timezone": "America/Chicago"}))

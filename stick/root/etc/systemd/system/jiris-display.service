@@ -1,0 +1,68 @@
+[Unit]
+Description=JIris local camera wall
+# Start after jirisd so group jiris-display and /run/jiris-display exist. Recording never waits for this unit.
+After=jirisd.service
+PartOf=jirisd.service
+StartLimitIntervalSec=0
+ConditionPathExists=/opt/jiris/current/bin/jiris-display
+ConditionPathExists=/dev/tty8
+
+[Service]
+Type=notify
+NotifyAccess=main
+DynamicUser=yes
+# Explicit dynamic username: default "jiris-display" collides with static group jiris-display (217/USER).
+User=jiris-wall
+SupplementaryGroups=video jiris-display
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYPath=/dev/tty8
+ExecStart=/opt/jiris/current/bin/jiris-display
+Environment=JIRIS_DISPLAY_SOCKET=/run/jiris-display/display.sock
+# Always return to the tty1 login screen if the viewer dies or stops while tty8 is active.
+# Redirect /dev/tty8 onto stdin so chvt uses the allowed console device under DevicePolicy=closed.
+ExecStopPost=+/bin/sh -c '[ "$(cat /sys/class/tty/tty0/active 2>/dev/null)" != tty8 ] || /usr/bin/chvt 1 </dev/tty8'
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+WatchdogSec=15
+
+# Recording comes first.
+Nice=10
+CPUWeight=20
+IOWeight=20
+MemoryMax=1.5G
+OOMScoreAdjust=500
+TasksMax=256
+
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/srv/jiris -/etc/jiris -/run/jiris -/var/lib/jiris
+DevicePolicy=closed
+DeviceAllow=char-fb rw
+DeviceAllow=/dev/tty8 rw
+CapabilityBoundingSet=
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+# sandbox: jiris-display runs software ffmpeg inside internal/jail.
+SystemCallFilter=@system-service @sandbox
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target jirisd.service

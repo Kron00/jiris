@@ -7,6 +7,7 @@ What is in it, as jiris-update expects it:
   manifest.json     {"version", "commit", "stage"}, and "modified" when the checkout has changes
   bin/jirisd        the recorder, for amd64
   bin/jiris         a link to it. With this name it is the command for the API
+  bin/jiris-display a link to it. With this name it is the local screen camera wall
   detector/         what detector/build makes: the program, its libraries and models
   system/...        the files of stick/root, and the udev rules of the detector. An update writes
                     them to / on each PC
@@ -97,7 +98,7 @@ def main(version, out):
         for target, found in parts:
             for path, name in found:
                 files[f"{target}/{name}"] = path.read_bytes(), bool(path.stat().st_mode & 0o100)
-        links = {"bin/jiris": "jirisd"}
+        links = {"bin/jiris": "jirisd", "bin/jiris-display": "jirisd"}
         folders = {str(parent) for name in files for parent in Path(name).parents} - {"."}
         plain = Path(tmp, "app.tar")
         with tarfile.open(plain, "w", format=tarfile.PAX_FORMAT) as tar:
