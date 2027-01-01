@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -51,6 +52,9 @@ type Server struct {
 	Apply func(model.Settings) error
 	// Data is the folder of the small files that this program and the updater share.
 	Data string
+	// For tests. Nil uses the real clock and real local network interfaces.
+	Now          func() time.Time
+	LocalSubnets func() []netip.Prefix
 
 	refreshing sync.Mutex
 	applied    map[string]bool        // the cameras that run
@@ -95,6 +99,12 @@ func (a *Server) Handler() http.Handler {
 	viewer("PUT /api/v1/me/password", a.setPassword)
 	viewer("PUT /api/v1/me/push", a.setPush)
 	viewer("DELETE /api/v1/me/push", a.deletePush)
+	viewer("GET /api/v1/me/notifications", a.getNotifications)
+	viewer("PATCH /api/v1/me/notifications", a.updateNotifications)
+	viewer("PUT /api/v1/me/presence", a.setPresence)
+	viewer("DELETE /api/v1/me/presence", a.deletePresence)
+	viewer("PUT /api/v1/me/mutes/{id}", a.muteCamera)
+	viewer("DELETE /api/v1/me/mutes/{id}", a.unmuteCamera)
 	viewer("GET /api/v1/local", a.getLocal)
 	viewer("POST /api/v1/pairing-codes", a.createPairingCode)
 	admin("GET /api/v1/users", a.listUsers)
@@ -433,8 +443,15 @@ func (a *Server) login(w http.ResponseWriter, r *http.Request, _ *access.Session
 }
 
 func (a *Server) logout(w http.ResponseWriter, r *http.Request, s *access.Session) error {
+	hadPresence := false
+	if p, err := a.Store.Presence(r.Context(), s.User.ID); err == nil && p.TokenID == s.TokenID {
+		hadPresence = true
+	}
 	if err := a.Store.DeleteToken(r.Context(), s.TokenID); err != nil {
 		return err
+	}
+	if hadPresence && a.Alerts != nil {
+		a.Alerts.OnPresenceDelete(s.User.ID)
 	}
 	return none(w)
 }
@@ -479,6 +496,11 @@ func (a *Server) setPassword(w http.ResponseWriter, r *http.Request, s *access.S
 	if s.User.PasswordHash != "" { // whoever had the old one, or a lost phone, is out
 		if err := a.Store.SignOutOthers(r.Context(), s.User.ID, s.TokenID); err != nil {
 			return err
+		}
+		if a.Alerts != nil {
+			if _, err := a.Store.Presence(r.Context(), s.User.ID); errors.Is(err, store.ErrNotFound) {
+				a.Alerts.OnPresenceDelete(s.User.ID)
+			}
 		}
 	}
 	return none(w)
@@ -652,6 +674,12 @@ func (a *Server) deleteUser(w http.ResponseWriter, r *http.Request, s *access.Se
 	if err := a.Store.SignOut(r.Context(), id, ""); err != nil {
 		return err
 	}
+	if err := a.Store.ForgetUser(r.Context(), id); err != nil {
+		return err
+	}
+	if a.Alerts != nil {
+		a.Alerts.OnUserDeleted(id)
+	}
 	return none(w)
 }
 
@@ -665,6 +693,11 @@ func (a *Server) signOutUser(w http.ResponseWriter, r *http.Request, s *access.S
 	}
 	if err := a.Store.SignOut(r.Context(), id, s.TokenID); err != nil {
 		return err
+	}
+	if a.Alerts != nil {
+		if _, err := a.Store.Presence(r.Context(), id); errors.Is(err, store.ErrNotFound) {
+			a.Alerts.OnPresenceDelete(id)
+		}
 	}
 	return none(w)
 }
@@ -724,8 +757,15 @@ func (a *Server) createToken(w http.ResponseWriter, r *http.Request, s *access.S
 }
 
 func (a *Server) deleteToken(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
-	if err := a.Store.DeleteToken(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	tok, tokErr := a.Store.TokenByID(r.Context(), id)
+	if err := a.Store.DeleteToken(r.Context(), id); err != nil {
 		return err
+	}
+	if tokErr == nil && a.Alerts != nil {
+		if _, err := a.Store.Presence(r.Context(), tok.UserID); errors.Is(err, store.ErrNotFound) {
+			a.Alerts.OnPresenceDelete(tok.UserID)
+		}
 	}
 	return none(w)
 }
@@ -799,6 +839,9 @@ func (a *Server) updateCamera(w http.ResponseWriter, r *http.Request, s *access.
 func (a *Server) deleteCamera(w http.ResponseWriter, r *http.Request, s *access.Session) error {
 	id := r.PathValue("id")
 	if err := a.remove(r.Context(), s, "deleteCamera", store.Cameras, id); err != nil {
+		return err
+	}
+	if err := a.Store.ForgetCameraMutes(r.Context(), id); err != nil {
 		return err
 	}
 	if err := a.changed(r.Context(), store.Cameras, id); err != nil {
@@ -987,7 +1030,7 @@ func hide(data json.RawMessage) any {
 func hideIn(v map[string]any) {
 	for key, value := range v {
 		switch key {
-		case "password", "password_hash", "tunnel_token", "key":
+		case "password", "password_hash", "tunnel_token", "key", "latitude", "longitude":
 			v[key] = "(hidden)"
 		default:
 			if inner, ok := value.(map[string]any); ok {
@@ -997,7 +1040,7 @@ func hideIn(v map[string]any) {
 	}
 }
 
-func (a *Server) listChanges(w http.ResponseWriter, r *http.Request, _ *access.Session) error {
+func (a *Server) listChanges(w http.ResponseWriter, r *http.Request, s *access.Session) error {
 	cursor, _ := strconv.ParseInt(r.URL.Query().Get("cursor"), 10, 64)
 	changes, err := a.Store.Changes(r.Context(), cursor, 50)
 	if err != nil {
@@ -1016,8 +1059,13 @@ func (a *Server) listChanges(w http.ResponseWriter, r *http.Request, _ *access.S
 	}
 	list := []public{}
 	for _, c := range changes {
+		before, after := hide(c.Before), hide(c.After)
+		canUndo := c.Kind != store.Users
+		if c.Kind == store.Notifications && c.Target != s.User.ID {
+			before, after, canUndo = nil, nil, false
+		}
 		list = append(list, public{strconv.FormatInt(c.ID, 10), c.At, c.Actor.Name, c.Actor.Agent, c.Operation, c.Target,
-			hide(c.Before), hide(c.After), c.Kind != store.Users})
+			before, after, canUndo})
 	}
 	var next *string
 	if len(changes) == 50 {
@@ -1032,19 +1080,24 @@ func (a *Server) undoChange(w http.ResponseWriter, r *http.Request, s *access.Se
 	if err != nil {
 		return store.ErrNotFound
 	}
-	kind, err := a.Store.KindOfChange(r.Context(), id)
+	kind, target, err := a.Store.ChangeInfo(r.Context(), id)
 	if err != nil {
 		return err
 	}
 	if kind == store.Users { // it could bring back an old password or a deleted person
 		return fail(http.StatusConflict, "cannot_undo", "changes of users cannot be undone")
 	}
+	if kind == store.Notifications && target != s.User.ID {
+		return fail(http.StatusConflict, "cannot_undo", "changes of another user's notifications cannot be undone")
+	}
 	c, err := a.Store.Undo(r.Context(), s.Actor(), id)
 	if err != nil {
 		return err
 	}
-	if err := a.changed(r.Context(), c.Kind, c.Target); err != nil {
-		return err
+	if c.Kind != store.Notifications {
+		if err := a.changed(r.Context(), c.Kind, c.Target); err != nil {
+			return err
+		}
 	}
 	return none(w)
 }

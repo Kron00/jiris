@@ -21,7 +21,7 @@ import (
 const prefix = "/api/v1"
 
 // Not useful for an agent: they are for the player, the phone, or signing in.
-var skipped = []string{"pair", "login", "logout", "setPush", "deletePush", "createMediaToken", "getLocal", "startLive", "getLiveHls", "playRecording", "streamLive", "streamRecording", "getStrip", "openStream", "downloadExport"}
+var skipped = []string{"pair", "login", "logout", "setPush", "deletePush", "setPresence", "deletePresence", "createMediaToken", "getLocal", "startLive", "getLiveHls", "playRecording", "streamLive", "streamRecording", "getStrip", "openStream", "downloadExport"}
 
 type object = map[string]any
 

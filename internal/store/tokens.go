@@ -142,9 +142,12 @@ func (s *Store) SignOut(ctx context.Context, userID, keep string) error {
 	})
 }
 
-// forgetPush: a phone that signed out gets no more notifications.
+// forgetPush: a phone that signed out gets no more notifications and stops reporting presence.
 func forgetPush(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, "delete from push where token_id not in (select id from tokens)")
+	if _, err := tx.ExecContext(ctx, "delete from push where token_id not in (select id from tokens)"); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "delete from presence where token_id not in (select id from tokens)")
 	return err
 }
 

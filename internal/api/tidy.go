@@ -19,6 +19,7 @@ func (a *Server) Tidy(ctx context.Context) error {
 		return errors.Join(append(errs, err)...)
 	}
 	errs = append(errs, a.Cameras.Clean(ctx, settings.Storage.KeepFreePercent, settings.Storage.DefaultKeepDays, a.Cameras.Used), a.forgetEvents(ctx), a.reportProblems(ctx),
+		a.Store.PruneMutes(ctx, a.now()),
 		a.Strips.Clean(func(id string, from, to time.Time) (bool, error) { return a.Store.HasSegments(ctx, id, from, to) }))
 	return errors.Join(errs...)
 }

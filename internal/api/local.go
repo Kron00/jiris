@@ -77,16 +77,22 @@ func protected(r *http.Request) bool {
 	return ip.IsLoopback() || tailnet[0].Contains(ip) || tailnet[1].Contains(ip)
 }
 
+// localInterface says if card is a real local network interface (not loopback, down, or virtual).
+func localInterface(card net.Interface) bool {
+	for _, start := range []string{"tailscale", "docker", "br-", "veth", "virbr"} {
+		if strings.HasPrefix(card.Name, start) {
+			return false
+		}
+	}
+	return card.Flags&net.FlagUp != 0 && card.Flags&net.FlagLoopback == 0
+}
+
 // localAddresses are those that a phone in the same house can reach.
 func (a *Server) localAddresses() []string {
 	list := []string{}
 	cards, _ := net.Interfaces()
 	for _, card := range cards {
-		virtual := false
-		for _, start := range []string{"tailscale", "docker", "br-", "veth", "virbr"} {
-			virtual = virtual || strings.HasPrefix(card.Name, start)
-		}
-		if virtual || card.Flags&net.FlagUp == 0 || card.Flags&net.FlagLoopback != 0 {
+		if !localInterface(card) {
 			continue
 		}
 		addresses, _ := card.Addrs()
@@ -97,6 +103,92 @@ func (a *Server) localAddresses() []string {
 		}
 	}
 	return list
+}
+
+// realLocalSubnets returns the subnets of real local network interfaces, excluding loopback,
+// link-local, tailnet, and virtual interfaces.
+func realLocalSubnets() []netip.Prefix {
+	var prefixes []netip.Prefix
+	cards, _ := net.Interfaces()
+	for _, card := range cards {
+		if !localInterface(card) {
+			continue
+		}
+		addresses, _ := card.Addrs()
+		for _, addr := range addresses {
+			n, ok := addr.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			var (
+				ip         netip.Addr
+				ones, bits int
+			)
+			if ip4 := n.IP.To4(); ip4 != nil {
+				ip, ok = netip.AddrFromSlice(ip4)
+				if !ok {
+					continue
+				}
+				ones, bits = n.Mask.Size()
+				if bits == 128 && ones >= 96 {
+					ones -= 96
+					bits = 32
+				}
+				if bits != 32 || ones <= 0 {
+					continue
+				}
+			} else {
+				ip, ok = netip.AddrFromSlice(n.IP)
+				if !ok || !ip.Is6() {
+					continue
+				}
+				ones, bits = n.Mask.Size()
+				if bits != 128 || ones <= 0 {
+					continue
+				}
+			}
+			if ip.IsLoopback() || ip.IsLinkLocalUnicast() || tailnet[0].Contains(ip) || tailnet[1].Contains(ip) {
+				continue
+			}
+			prefixes = append(prefixes, netip.PrefixFrom(ip, ones).Masked())
+		}
+	}
+	return prefixes
+}
+
+// isLocalLAN returns true only when r arrived directly from a real local interface subnet
+// (never through the Cloudflare tunnel, local unix socket, loopback, or Tailscale).
+func (a *Server) isLocalLAN(r *http.Request) bool {
+	if fromInternet(r) || r.Context().Value(localKey{}) != nil {
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	if !ip.IsValid() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() {
+		return false
+	}
+	if tailnet[0].Contains(ip) || tailnet[1].Contains(ip) {
+		return false
+	}
+	var subnets []netip.Prefix
+	if a.LocalSubnets != nil {
+		subnets = a.LocalSubnets()
+	} else {
+		subnets = realLocalSubnets()
+	}
+	for _, prefix := range subnets {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Server) getLocal(w http.ResponseWriter, r *http.Request, _ *access.Session) error {

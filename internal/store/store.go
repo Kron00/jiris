@@ -26,11 +26,12 @@ var (
 
 // Kinds of objects.
 const (
-	Cameras    = "camera"
-	Users      = "user"
-	Profiles   = "profile"
-	AlertRules = "alert_rule"
-	Settings   = "settings"
+	Cameras       = "camera"
+	Users         = "user"
+	Profiles      = "profile"
+	AlertRules    = "alert_rule"
+	Settings      = "settings"
+	Notifications = "notifications"
 )
 
 var migrations = []string{`
@@ -60,6 +61,20 @@ create index segments_by_place on segments (archived, start_ms);
 alter table codes add column made_by text not null default ''; -- the token that asked for it
 `, `
 create index if not exists events_by_age_id on events (start_ms, id);
+`, `
+create table if not exists presence (
+  user_id text primary key,
+  token_id text not null,
+  state text not null,
+  phone_ms integer not null,
+  seen_ms integer not null
+);
+create table if not exists mutes (
+  user_id text not null,
+  camera_id text not null,
+  until_ms integer not null,
+  primary key (user_id, camera_id)
+) without rowid;
 `}
 
 // Store is the database. It is safe for several goroutines.
@@ -311,10 +326,15 @@ func (s *Store) Undo(ctx context.Context, by Actor, id int64) (Change, error) {
 
 // KindOfChange says which kind of object a change was about.
 func (s *Store) KindOfChange(ctx context.Context, id int64) (string, error) {
-	var kind string
-	err := s.db.QueryRowContext(ctx, "select kind from changes where id = ?", id).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
-	}
+	kind, _, err := s.ChangeInfo(ctx, id)
 	return kind, err
+}
+
+// ChangeInfo says which kind and target object a change was about.
+func (s *Store) ChangeInfo(ctx context.Context, id int64) (kind, target string, err error) {
+	err = s.db.QueryRowContext(ctx, "select kind, target from changes where id = ?", id).Scan(&kind, &target)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	return kind, target, err
 }
