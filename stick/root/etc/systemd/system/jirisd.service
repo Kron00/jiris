@@ -9,12 +9,19 @@ StartLimitIntervalSec=0
 User=jiris
 # ffmpeg uses graphics chips, so no PrivateDevices here. Only jiris-detect.service has a Coral.
 SupplementaryGroups=render video
+# Ensure the display socket group and setgid directory exist on fresh installs and live upgrades
+# before ExecStart enters ProtectSystem=strict. Recording still starts if this fails (-).
+ExecStartPre=-+/usr/bin/systemd-sysusers /etc/sysusers.d/jiris-display.conf
+ExecStartPre=-+/usr/bin/install -d -m 2750 -o jiris -g jiris-display /run/jiris-display
 ExecStart=/opt/jiris/current/bin/jirisd
 Environment=JIRIS_DATA=/srv/jiris/data JIRIS_RECORDINGS=/srv/jiris/recordings
 # cloudflared (jiris-tunnel.service) brings the phones that are not at home to this socket.
 Environment=JIRIS_TUNNEL_SOCKET=/run/jiris/tunnel.sock
 # The command jiris uses this one. Only root and the recorder can open it.
 Environment=JIRIS_LOCAL_SOCKET=/run/jiris/local.sock
+# Local camera wall (jiris-display.service) uses this restricted read-only socket, kept outside
+# /run/jiris so cloudflared and jiris-detect cannot reach it.
+Environment=JIRIS_DISPLAY_SOCKET=/run/jiris-display/display.sock
 RuntimeDirectory=jiris
 RuntimeDirectoryMode=0750
 # jiris-tunnel.service sees only this folder. A new one after each restart would be another folder.
@@ -28,7 +35,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/srv/jiris
+ReadWritePaths=/srv/jiris -/run/jiris-display
 # It answers strangers when the tunnel is on. No MemoryDenyWriteExecute: drivers of graphics
 # chips make code while they run.
 CapabilityBoundingSet=

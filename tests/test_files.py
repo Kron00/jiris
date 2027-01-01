@@ -172,6 +172,34 @@ class FileTests(unittest.TestCase):
         # Its folder stays the same one when the recorder restarts.
         self.assertIn("\nRuntimeDirectoryPreserve=yes\n", (ROOT / "etc/systemd/system/jirisd.service").read_text())
 
+    def test_the_display_socket_is_isolated_from_tunnel_and_detector(self):
+        """display.sock lives in /run/jiris-display (group jiris-display), never inside /run/jiris,
+        so cloudflared and jiris-detect cannot reach live video without logging in."""
+        jirisd = (ROOT / "etc/systemd/system/jirisd.service").read_text()
+        self.assertIn("\nEnvironment=JIRIS_DISPLAY_SOCKET=/run/jiris-display/display.sock\n", jirisd)
+        self.assertIn("\nExecStartPre=-+/usr/bin/systemd-sysusers /etc/sysusers.d/jiris-display.conf\n", jirisd)
+        self.assertIn("\nExecStartPre=-+/usr/bin/install -d -m 2750 -o jiris -g jiris-display /run/jiris-display\n", jirisd)
+        self.assertRegex(jirisd, r"(?m)^ReadWritePaths=.*\s-/run/jiris-display(\s|$)")
+
+        detect = (ROOT / "etc/systemd/system/jiris-detect.service").read_text()
+        self.assertRegex(detect, r"(?m)^InaccessiblePaths=.*\s-/run/jiris-display(\s|$)")
+        self.assertNotRegex(detect, r"(?m)^(Group|SupplementaryGroups)=.*\bjiris-display\b")
+
+        tunnel = (ROOT / "etc/systemd/system/jiris-tunnel.service").read_text()
+        self.assertIn("\nTemporaryFileSystem=/run:ro\n", tunnel)
+        self.assertIn("\nBindReadOnlyPaths=/run/jiris\n", tunnel)
+        self.assertNotRegex(tunnel, r"(?m)^Bind(ReadOnly)?Paths=.*jiris-display")
+        self.assertNotRegex(tunnel, r"(?m)^(Group|SupplementaryGroups)=.*\bjiris-display\b")
+
+        sysusers = ROOT / "etc/sysusers.d/jiris-display.conf"
+        self.assertTrue(sysusers.is_file())
+        if shutil.which("systemd-sysusers"):
+            with tempfile.TemporaryDirectory() as tmp:
+                subprocess.run(["systemd-sysusers", f"--root={tmp}", sysusers], check=True)
+                subprocess.run(["systemd-sysusers", f"--root={tmp}", sysusers], check=True)
+                groups = Path(tmp, "etc/group").read_text().splitlines()
+                self.assertTrue(any(line.startswith("jiris-display:") for line in groups), groups)
+
     def script(self, name, **programs):
         """Runs a script with stand-ins for programs, and gives what it called."""
         with tempfile.TemporaryDirectory() as tmp:

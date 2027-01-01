@@ -21,6 +21,9 @@ func (a *Server) Settings(ctx context.Context) (model.Settings, error) {
 	if errors.Is(err, store.ErrNotFound) {
 		err = nil
 	}
+	if s.Display.Mode == "" {
+		s.Display.Mode = "off"
+	}
 	return s, err
 }
 

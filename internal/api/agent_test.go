@@ -129,7 +129,7 @@ func TestTheCommandNeedsNoTokenOnTheBox(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		web := &http.Server{Handler: b.server.Handler(), ConnContext: Entrance(local)}
+		web := &http.Server{Handler: b.server.Handler(), ConnContext: Entrance(local, "")}
 		go web.Serve(socket)
 		defer web.Close()
 	}

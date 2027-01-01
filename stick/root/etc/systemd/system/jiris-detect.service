@@ -41,7 +41,7 @@ PrivateTmp=yes
 PrivateNetwork=yes
 # netlink: libusb hears there when a Coral comes back with its firmware.
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
-InaccessiblePaths=-/srv/jiris -/etc/jiris -/run/jiris -/var/lib/jiris
+InaccessiblePaths=-/srv/jiris -/etc/jiris -/run/jiris -/run/jiris-display -/var/lib/jiris
 DevicePolicy=closed
 DeviceAllow=char-usb_device rw
 DeviceAllow=char-apex rw

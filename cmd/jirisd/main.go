@@ -71,9 +71,16 @@ func run() error {
 			return err
 		}
 	}
-	manager := &cameras.Manager{Store: db, Folder: env("JIRIS_RECORDINGS", "/srv/jiris/recordings"), Changed: func(id string, s model.Status) {
-		events.Send("camera.status", id, map[string]any{"id": id, "status": s})
-	}}
+	manager := &cameras.Manager{
+		Store:  db,
+		Folder: env("JIRIS_RECORDINGS", "/srv/jiris/recordings"),
+		Changed: func(id string, s model.Status) {
+			events.Send("camera.status", id, map[string]any{"id": id, "status": s})
+		},
+		SubChanged: func(id string) {
+			events.SendDisplay("display.sub", id)
+		},
+	}
 	if err := manager.Start(ctx); err != nil {
 		return err
 	}
@@ -128,14 +135,20 @@ func run() error {
 		slog.Error("no WebRTC, the apps use HLS", "error", err)
 	}
 	local := os.Getenv("JIRIS_LOCAL_SOCKET")
-	web := &http.Server{Handler: server.Handler(), ConnContext: api.Entrance(local),
+	tunnel := os.Getenv("JIRIS_TUNNEL_SOCKET")
+	display, displayExplicit := displaySocketPath()
+	if display != "" && (display == local || display == tunnel) {
+		slog.Error("display socket cannot share a path with local or tunnel socket", "path", display)
+		display = ""
+	}
+	web := &http.Server{Handler: server.Handler(), ConnContext: api.Entrance(local, display),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	go everyMinute(ctx, server)
 	go manager.RunArchive(ctx, func(ctx context.Context) (model.StorageSettings, error) {
 		s, err := server.Settings(ctx)
 		return s.Storage, err
 	})
-	failed := make(chan error, 4)
+	failed := make(chan error, 5)
 	listen := net.ListenConfig{Control: shortQueue}
 	listener, err := listen.Listen(ctx, "tcp", address)
 	if err != nil {
@@ -151,13 +164,27 @@ func run() error {
 			failed <- web.Serve(tls.NewListener(secure, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}))
 		}()
 	}
-	for path, mode := range map[string]os.FileMode{os.Getenv("JIRIS_TUNNEL_SOCKET"): 0o660, local: 0o600} { // cloudflared is in the group
-		if path == "" {
+	type unixEndpoint struct {
+		path     string
+		mode     os.FileMode
+		optional bool
+	}
+	endpoints := []unixEndpoint{
+		{path: tunnel, mode: 0o660},                              // cloudflared is in group jiris
+		{path: local, mode: 0o600},                               // root and jiris only
+		{path: display, mode: 0o660, optional: !displayExplicit}, // jiris-display group via setgid /run/jiris-display
+	}
+	for _, ep := range endpoints {
+		if ep.path == "" {
 			continue
 		}
-		socket, err := listenUnix(path, mode)
+		socket, err := listenUnix(ep.path, ep.mode)
 		if err != nil {
-			slog.Error("no socket", "path", path, "error", err)
+			if ep.optional && errors.Is(err, os.ErrNotExist) {
+				slog.Debug("skipping default display socket", "path", ep.path, "error", err)
+			} else {
+				slog.Error("no socket", "path", ep.path, "error", err)
+			}
 			continue
 		}
 		go func() { failed <- web.Serve(socket) }()
@@ -187,6 +214,15 @@ func shortQueue(_, _ string, c syscall.RawConn) error {
 	return c.Control(func(fd uintptr) { setNotSent(int(fd), 128<<10) })
 }
 
+const defaultDisplaySocket = "/run/jiris-display/display.sock"
+
+func displaySocketPath() (path string, explicit bool) {
+	if v, ok := os.LookupEnv("JIRIS_DISPLAY_SOCKET"); ok {
+		return v, true
+	}
+	return defaultDisplaySocket, false
+}
+
 // listenUnix opens a socket that nobody else can use, not even for the moment before its mode is set.
 func listenUnix(path string, mode os.FileMode) (net.Listener, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -198,7 +234,11 @@ func listenUnix(path string, mode os.FileMode) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	return socket, os.Chmod(path, mode)
+	if err := os.Chmod(path, mode); err != nil {
+		socket.Close()
+		return nil, err
+	}
+	return socket, nil
 }
 
 // settingsBox serializes reads and updates of the cached box settings so overlapping
