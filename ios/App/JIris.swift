@@ -277,17 +277,16 @@ struct Home: View {
         // Reserve the bar's height in layout. A safe-area inset alone lets
         // the Timeline's geometry reader place playback controls behind it.
         VStack(spacing: 0) {
-            TabView(selection: $store.tab) {
+            // UIKit can paint a native bar before toolbar visibility takes
+            // effect. Keep only the navigation stacks the user has opened.
+            ZStack {
                 ForEach(tabs, id: \.rawValue) { tab in
-                    Tab(tab.title, systemImage: tab.icon, value: tab.rawValue) {
-                        Group {
-                            if mountedTabs.contains(tab.rawValue) || store.tab == tab.rawValue {
-                                tab.screen(reselection: reselections[tab, default: 0])
-                            } else {
-                                Iris.canvas.ignoresSafeArea()
-                            }
-                        }
-                        .toolbar(.hidden, for: .tabBar)
+                    let selected = store.tab == tab.rawValue
+                    if selected || mountedTabs.contains(tab.rawValue) {
+                        tab.screen(reselection: reselections[tab, default: 0])
+                            .opacity(selected ? 1 : 0)
+                            .allowsHitTesting(selected)
+                            .accessibilityHidden(!selected)
                     }
                 }
             }

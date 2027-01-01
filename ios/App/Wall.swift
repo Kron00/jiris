@@ -22,7 +22,7 @@ enum WallSize: Int {
 }
 
 /// Featherweight Frame 1 wall: draws every visible camera's pre-decoded still at
-/// full strength in exact `Wall` positions with zero TabView, NavigationStack,
+/// full strength in exact `Wall` positions with no NavigationStack,
 /// ScrollView, or decoder setup on the main thread before Frame 1 commits.
 struct LaunchWall: View {
     @Environment(Store.self) var store
@@ -278,6 +278,7 @@ struct WallTile: View {
 
     private struct Activity: Equatable {
         let active: Bool
+        let onWall: Bool
         let id: String
     }
 
@@ -321,13 +322,14 @@ struct WallTile: View {
                 stream = store.streams.acquire(api: store.api, camera: camera.id, main: false, lease: lease)
             }
         }
-        .task(id: Activity(active: active, id: camera.id)) {
+        .task(id: Activity(active: active, onWall: store.tab == 0, id: camera.id)) {
             guard active else {
                 // Keep visible wall streams alive for a few seconds when opening a single camera,
                 // stop off-screen wall tiles after 2 seconds, and release immediately when leaving the tab.
                 if phase != .background {
-                    let grace: Duration = focus != nil ? .seconds(5) : (store.tab != 0 ? .zero : .seconds(2))
+                    let grace: Duration = store.tab != 0 ? .zero : (focus != nil ? .seconds(5) : .seconds(2))
                     store.streams.release(camera: camera.id, main: false, lease: lease, grace: grace)
+                    if store.tab != 0 { stream = nil }
                 }
                 return
             }
