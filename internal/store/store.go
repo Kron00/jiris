@@ -58,6 +58,8 @@ alter table segments add column archived integer not null default 0; -- 1: the f
 create index segments_by_place on segments (archived, start_ms);
 `, `
 alter table codes add column made_by text not null default ''; -- the token that asked for it
+`, `
+create index if not exists events_by_age_id on events (start_ms, id);
 `}
 
 // Store is the database. It is safe for several goroutines.

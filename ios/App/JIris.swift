@@ -313,7 +313,7 @@ struct Home: View {
         let tabs = HomeTab.available(admin: store.admin)
         let warm = wallPlaying && phase == .active && store.tab == HomeTab.live.rawValue
             && !mountedTabs.contains(HomeTab.events.rawValue) && store.selectedEvent == nil && cardWidth > 0
-        let key = EventPreview.Key(api: store.api, revision: store.revision)
+        let key = EventPreview.Key(api: store.api, revision: store.eventsRevision)
         let request = warm ? key : nil
         let prepared = preview?.key == key && store.eventsCamera == nil ? preview : nil
         // Reserve the bar's height in layout. A safe-area inset alone lets
@@ -346,6 +346,14 @@ struct Home: View {
                     if store.tab == tab.rawValue {
                         reselections[tab, default: 0] += 1
                     } else {
+                        // Synchronously stop live wall streams before switching away so the
+                        // next tab immediately gets 100% of the link on slow connections.
+                        if store.tab == HomeTab.live.rawValue {
+                            store.streams.suspendAll(except: store.pipStreamKey)
+                        }
+                        if store.tab == HomeTab.events.rawValue || tab == .timeline {
+                            Frames.cancelBackgroundEventFetches()
+                        }
                         store.tab = tab.rawValue
                     }
                 }
@@ -354,7 +362,7 @@ struct Home: View {
         .onGeometryChange(for: CGFloat.self) { proxy in
             min(proxy.size.width, proxy.size.height) - 2 * Iris.inset
         } action: { cardWidth = $0 }
-        .task(id: request, priority: .background) {
+        .task(id: request, priority: .utility) {
             guard let request else { return }
             await EventPreview.load(request, previous: preview, points: cardWidth, scale: scale) { preview = $0 }
         }
@@ -365,7 +373,15 @@ struct Home: View {
         } action: { covered in
             keyboardVisible = covered
         }
-        .onChange(of: store.tab, initial: true) { _, next in
+        .onChange(of: store.tab, initial: true) { old, next in
+            if old == HomeTab.live.rawValue && next != HomeTab.live.rawValue {
+                store.streams.suspendAll(except: store.pipStreamKey)
+            }
+            if old == HomeTab.events.rawValue && next != HomeTab.events.rawValue
+                || next == HomeTab.timeline.rawValue
+            {
+                Frames.cancelBackgroundEventFetches()
+            }
             mountedTabs.insert(next)
         }
         .safeAreaInset(edge: .top, spacing: 0) {

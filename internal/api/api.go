@@ -60,6 +60,8 @@ type Server struct {
 	reported   map[string]bool // problems that somebody heard of
 	streaming  sync.Mutex
 	streams    map[string]int // how many direct streams each token has
+	thumbs     thumbCache
+	resizer    resizeLimiter
 }
 
 type problem struct {

@@ -129,6 +129,13 @@ func (a *Server) getStrip(w http.ResponseWriter, r *http.Request, s *access.Sess
 			return &model.Invalid{Code: "invalid", Field: "every", Message: "use 2 to 3600 seconds"}
 		}
 	}
+	width := 0
+	if text := r.URL.Query().Get("width"); text != "" {
+		if width, err = strconv.Atoi(text); err != nil || width < 64 || width > 480 {
+			return &model.Invalid{Code: "invalid", Field: "width", Message: "use a width from 64 to 480"}
+		}
+	}
+	bucket, quality := stripThumbWidth(width)
 	step := time.Duration(every) * time.Second
 	if to.Sub(from) > maxPictures*step {
 		return &model.Invalid{Code: "range_too_long", Field: "to", Message: "ask for 2000 pictures or less"}
@@ -147,8 +154,27 @@ func (a *Server) getStrip(w http.ResponseWriter, r *http.Request, s *access.Sess
 		i, _ := slices.BinarySearchFunc(recorded, at, func(one store.Range, at time.Time) int { return one.To.Add(time.Second).Compare(at) })
 		return i < len(recorded) && !recorded[i].From.Add(-time.Second).After(at)
 	}
+	sentCount := 0
 	err = a.Strips.Read(id, from, to, step, wanted, func(at time.Time, jpeg []byte) error {
-		return out.Put(direct.Small, direct.Key, at, jpeg)
+		if err := r.Context().Err(); err != nil {
+			return err
+		}
+		data := jpeg
+		if bucket > 0 {
+			if err := a.resizer.acquire(r.Context()); err != nil {
+				return err
+			}
+			data, _ = downscaleJPEG(jpeg, bucket, quality)
+			a.resizer.release()
+		}
+		if err := out.Put(direct.Small, direct.Key, at, data); err != nil {
+			return err
+		}
+		sentCount++
+		if sentCount == 1 || sentCount%4 == 0 {
+			return out.Flush()
+		}
+		return nil
 	})
 	if err == nil && !out.Begun() {
 		w.Header().Set("Content-Type", direct.Type)

@@ -1,6 +1,9 @@
 package api
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"net/http"
 	"os"
 	"slices"
@@ -97,13 +100,21 @@ func (a *Server) hasRecording(r *http.Request, e *model.Event) (err error) {
 	return err
 }
 
-func (a *Server) event(r *http.Request, s *access.Session) (model.Event, error) {
+func (a *Server) eventMeta(r *http.Request, s *access.Session) (model.Event, error) {
 	e, err := a.Store.Event(r.Context(), r.PathValue("id"))
 	if err != nil {
 		return e, err
 	}
 	if !s.Sees(e.CameraID) {
 		return e, store.ErrNotFound
+	}
+	return e, nil
+}
+
+func (a *Server) event(r *http.Request, s *access.Session) (model.Event, error) {
+	e, err := a.eventMeta(r, s)
+	if err != nil {
+		return e, err
 	}
 	return e, a.hasRecording(r, &e)
 }
@@ -155,26 +166,67 @@ func (a *Server) deleteEvent(w http.ResponseWriter, r *http.Request, s *access.S
 }
 
 func (a *Server) thumbnail(w http.ResponseWriter, r *http.Request, s *access.Session) error {
-	e, err := a.event(r, s)
+	e, err := a.eventMeta(r, s)
 	if err != nil {
 		return err
 	}
-	file, err := os.Open(a.Watcher.Picture(e.ID))
-	if err != nil {
-		return store.ErrNotFound
+	width := 0
+	if text := r.URL.Query().Get("width"); text != "" {
+		if width, err = strconv.Atoi(text); err != nil || width < 64 || width > 1920 {
+			return &model.Invalid{Code: "invalid", Field: "width", Message: "use a width from 64 to 1920"}
+		}
 	}
-	defer file.Close()
-	info, err := file.Stat()
+	path := a.Watcher.Picture(e.ID)
+	bucket, quality := eventThumbWidth(width)
+	if bucket == 0 {
+		file, err := os.Open(path)
+		if err != nil {
+			return store.ErrNotFound
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		if e.EndedAt != nil && time.Since(info.ModTime()) > time.Minute { // it does not get better any more
+			w.Header().Set("Cache-Control", "private, max-age=604800")
+		}
+		if box := watch.BoxOf(file); box != "" {
+			w.Header().Set("Jiris-Box", box)
+		}
+		http.ServeContent(w, r, "", info.ModTime(), file)
+		return nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return store.ErrNotFound
+		}
+		return err
+	}
+	key := thumbKey{id: e.ID, modNano: info.ModTime().UnixNano(), size: info.Size(), width: bucket}
+	data, box, err := a.thumbs.getOrLoad(r.Context(), key, &a.resizer, func(context.Context) ([]byte, string, error) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, "", store.ErrNotFound
+			}
+			return nil, "", err
+		}
+		out, _ := downscaleJPEG(raw, bucket, quality)
+		return out, watch.BoxOfBytes(raw), nil
+	})
 	if err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
-	if box := watch.BoxOf(file); box != "" {
-		w.Header().Set("Jiris-Box", box)
-	}
 	if e.EndedAt != nil && time.Since(info.ModTime()) > time.Minute { // it does not get better any more
 		w.Header().Set("Cache-Control", "private, max-age=604800")
 	}
-	http.ServeContent(w, r, "", info.ModTime(), file)
+	if box != "" {
+		w.Header().Set("Jiris-Box", box)
+	}
+	http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(data))
 	return nil
 }

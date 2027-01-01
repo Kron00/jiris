@@ -13,6 +13,8 @@ import UIKit
     private(set) var motion: [Span] = []
     private(set) var version = 0
     private var middle = Date.distantPast
+    private var loadedBounds: [Span] = []
+    private var todayStart = Date.distantFuture
     private let calendar = Calendar.current
 
     func reset() {
@@ -41,18 +43,53 @@ import UIKit
 
     /// Missing data (a day in flight or the seconds since the last tail update) is not a gap.
     func recording(at time: Date) -> Bool? {
-        guard let spans = rows[calendar.startOfDay(for: time)]?.recorded else { return nil }
-        if spans.contains(where: { $0.from <= time && time <= $0.to }) { return true }
-        if time >= last && calendar.isDateInToday(time) { return nil }
+        // Fast O(log N) binary search over merged recorded spans instead of calling
+        // Calendar.startOfDay + linear scan on every filmstrip tile during 120 Hz scrubbing.
+        var hasDay = false
+        for bound in loadedBounds where bound.from <= time && time < bound.to {
+            hasDay = true
+            break
+        }
+        guard hasDay else { return nil }
+        var low = 0
+        var high = recorded.count
+        while low < high {
+            let mid = (low + high) >> 1
+            if recorded[mid].to < time { low = mid + 1 } else { high = mid }
+        }
+        if low < recorded.count && recorded[low].from <= time && time <= recorded[low].to {
+            return true
+        }
+        if time >= last && time >= todayStart { return nil }
         return false
+    }
+
+    private static func mergeSpans(_ spans: [Span]) -> [Span] {
+        guard spans.count > 1 else { return spans }
+        let sorted = spans.sorted { $0.from < $1.from }
+        var out: [Span] = [sorted[0]]
+        for span in sorted.dropFirst() {
+            if span.from <= out[out.count - 1].to {
+                if span.to > out[out.count - 1].to {
+                    out[out.count - 1] = Span(from: out[out.count - 1].from, to: span.to)
+                }
+            } else {
+                out.append(span)
+            }
+        }
+        return out
     }
 
     private func rebuild() {
         let days = rows.keys.filter { abs($0.timeIntervalSince(middle)) < 26 * 3600 }.sorted()
         let active = days.compactMap { rows[$0] }
         marks = active.flatMap { $0.events ?? [] }.sorted { $0.from < $1.from }
-        recorded = active.flatMap { $0.recorded ?? [] }
-        motion = active.flatMap { $0.motion ?? [] }
+        recorded = Self.mergeSpans(active.flatMap { $0.recorded ?? [] })
+        motion = Self.mergeSpans(active.flatMap { $0.motion ?? [] })
+        loadedBounds = days.compactMap { day in
+            calendar.date(byAdding: .day, value: 1, to: day).map { Span(from: day, to: $0) }
+        }
+        todayStart = calendar.startOfDay(for: .now)
         version += 1
     }
 
@@ -138,8 +175,8 @@ import UIKit
     private let detail: Strips
 
     init(
-        overview: Strips = Strips(memoryLimitBytes: 8 * 1024 * 1024),
-        detail: Strips = Strips(memoryLimitBytes: 7 * 1024 * 1024)
+        overview: Strips = Strips(memoryLimitBytes: 16 * 1024 * 1024, decodeMaxPixels: 240),
+        detail: Strips = Strips(memoryLimitBytes: 28 * 1024 * 1024, decodeMaxPixels: 384)
     ) {
         self.overview = overview
         self.detail = detail
@@ -212,6 +249,7 @@ import UIKit
     @ObservationIgnored private var second = Int.min
     @ObservationIgnored private var lastRevision = -1
     @ObservationIgnored private var lastLoad = 0.0
+    @ObservationIgnored private var lastDragLoad = 0.0
     @ObservationIgnored private var lastWide = Date.distantPast
     @ObservationIgnored private var lastSpan = 0.0
     @ObservationIgnored private var lastFine = Date.distantPast
@@ -395,6 +433,9 @@ import UIKit
         awaiting = false
         lastAction = .now
         video.pause()
+        previews.focusOnScrub(camera: camera)
+        detail.suspendInFlight()
+        overview.suspendInFlight()
         moved(position)
     }
 
@@ -503,8 +544,20 @@ import UIKit
             playing = false
         }
         if changed || rail?.version != days.version { refresh() }
+        if moving {
+            // Stream compact viewport frames live while dragging into uncached regions so
+            // the preview keeps updating instead of freezing until the finger lifts.
+            if now - lastDragLoad > 0.35 {
+                lastDragLoad = now
+                previews.prepareWhileScrubbing(
+                    api, camera: camera, time: position, window: window, direction: direction,
+                    recorded: days.recording(at: position))
+                days.center(position, api: api, camera: camera, adjacent: false)
+            }
+            return
+        }
         let videoBusy = (awaiting && video.state == .connecting) || StreamPriority.shared.videoUrgent
-        if !moving && !videoBusy && now - lastLoad > 0.13 {
+        if !videoBusy && now - lastLoad > 0.13 {
             days.center(position, api: api, camera: camera)
             if let rail { previews.loadEvents(api, marks: rail.visibleMarks, at: position, window: window) }
             load()
@@ -538,13 +591,18 @@ import UIKit
         guard !moving, previews.revision > 0,
             force || abs(position.timeIntervalSince(lastFine)) >= 24 else { return }
         lastFine = position
-        let halfSpan: Double = constrained ? 24 : 48
+        let halfSpan: Double = constrained ? 16 : 48
         let from = position.addingTimeInterval(-halfSpan)
         let to = min(Date.now, position.addingTimeInterval(halfSpan))
-        detail.want(api, camera: camera, from: from, to: to, every: 2)
+        detail.want(api, camera: camera, from: from, to: to, every: 2, width: constrained ? 320 : 0)
         if !constrained {
+            // Persist a compact 1-hour overview block on disk on fast links so
+            // reopening Timeline or switching back to this camera restores strips instantly.
+            let ovFrom = position.addingTimeInterval(-1800)
+            let ovTo = min(Date.now, position.addingTimeInterval(1800))
+            overview.want(api, camera: camera, from: ovFrom, to: ovTo, every: 60, width: 0)
             for id in ids.prefix(6) where id != camera {
-                overview.want(api, camera: id, from: from, to: to, every: 6)
+                overview.want(api, camera: id, from: from, to: to, every: 6, width: 0)
             }
         }
     }
@@ -737,7 +795,7 @@ struct Review: View {
                 if !deck.video.muted { await PlaybackAudio.shared.configure(active: true) }
             }
             .onChange(of: reduceMotion, initial: true) { deck.reduceMotion = reduceMotion }
-            .onChange(of: store.revision) {
+            .onChange(of: store.eventsRevision) {
                 if active { deck.days.center(deck.position, api: store.api, camera: deck.camera, refresh: true) }
             }
             .onAppear {

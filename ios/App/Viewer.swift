@@ -271,8 +271,11 @@ private struct RecentEvents: View {
             if let rows {
                 if rows.isEmpty { Text(L.noEvents).foregroundStyle(.secondary).padding(.vertical) }
                 ForEach(rows) { item in
-                    EventLink(item: item) { image in
-                        event = EventSelection(event: item, rows: rows, preview: image)
+                    EventLink(item: item, widthHint: 132) { picture in
+                        event = EventSelection(
+                            event: item, rows: rows,
+                            preview: picture.map { UIImage(cgImage: $0.image) },
+                            boxBounds: picture?.boxBounds)
                     } content: { photo in
                         let layout =
                             type.isAccessibilitySize
@@ -299,7 +302,7 @@ private struct RecentEvents: View {
                     .padding(.vertical, 8).accessibilityHidden(true)
             }
         }
-        .task(id: store.revision) {
+        .task(id: store.eventsRevision) {
             do {
                 let page = try await store.api.send(
                     Route<EventPage>("events", query: EventFilter(camera: camera).query))
@@ -351,6 +354,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
     let prefix: String
     var offline = false
     var focus: CGRect?
+    var scrubCover = false
     @ViewBuilder let status: () -> Status
     @ViewBuilder let transport: (Bool, PlayerButton) -> Transport
     @ViewBuilder let details: () -> Details
@@ -367,7 +371,7 @@ struct PlayerFrame<Status: View, Transport: View, Details: View>: View {
                 if !full { header(false) }
                 ViewerPicture(
                     id: id, title: title, camera: camera, full: full, focus: focus, preview: preview, main: main,
-                    bridge: bridge, ready: main?.hasPicture == true,
+                    bridge: bridge, ready: main?.hasPicture == true && !scrubCover,
                     tap: { if full { reveal() } }, step: step, close: { dismiss() },
                     rotation: rotation, reduceMotion: reduceMotion
                 )

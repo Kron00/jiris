@@ -67,7 +67,7 @@ extension L {
 /// The bitmap already includes the mark. A late network reply or a subsequent event edit
 /// cannot apply its coordinates to a different still, a recording or a camera preview.
 struct DetectionPicture: Sendable {
-    enum Style { case tagged, outline, notification }
+    enum Style: Hashable, Sendable { case tagged, outline, notification }
 
     let image: CGImage
     let label: String?
@@ -77,6 +77,15 @@ struct DetectionPicture: Sendable {
     static func decode(
         _ source: CGImageSource, response: HTTPURLResponse, word: String?, maxPixels: Int, displayWidth: CGFloat,
         style: Style = .tagged
+    ) -> Self? {
+        decode(
+            source, boxHeader: response.value(forHTTPHeaderField: "Jiris-Box"), word: word,
+            maxPixels: maxPixels, displayWidth: displayWidth, style: style)
+    }
+
+    static func decode(
+        _ source: CGImageSource, boxHeader: String?, word: String?, maxPixels: Int, displayWidth: CGFloat,
+        style: Style
     ) -> Self? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -88,7 +97,7 @@ struct DetectionPicture: Sendable {
             return nil
         }
         guard let word, word != "motion",
-            let box = DetectionBox(response.value(forHTTPHeaderField: "Jiris-Box")),
+            let box = DetectionBox(boxHeader),
             let result = draw(image, box: box, word: word, displayWidth: displayWidth, style: style)
         else { return Self(image: image, label: nil, preview: nil) }
         return result

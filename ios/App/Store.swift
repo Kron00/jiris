@@ -117,6 +117,11 @@ final class LaunchBootstrap: @unchecked Sendable {
             DispatchQueue.global(qos: .userInitiated).async {
                 PrewarmedStreamHub.shared.prewarm(api: origin, cameras: visibleCameras)
             }
+            // Warm disk-cached Events list + top 3 thumbnails off the main thread so
+            // tapping the Events tab right after launch renders immediately.
+            DispatchQueue.global(qos: .utility).async {
+                Frames.warmEventsFromDisk(session.token)
+            }
             if session.server.scheme == "https", session.fingerprint == nil, let local = session.local {
                 Task.detached(priority: .userInitiated) {
                     if let home = await local.direct(for: origin) {
@@ -166,6 +171,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         }
     }
     func applyBootstrap(_ snapshot: LaunchSnapshot) {
+        if let token = snapshot.session?.token { Frames.activateToken(token) }
         session = snapshot.session
         bootstrapping = false
         guard let session = snapshot.session, !session.needsPassword else { return }
@@ -211,7 +217,28 @@ final class LaunchBootstrap: @unchecked Sendable {
     var user: User?
     var cameras: [Camera] = []
     var profiles: [Profile] = []
+    struct EventUpdate: Equatable, Sendable {
+        let event: Event
+        let preserveUserFlags: Bool
+    }
+
     var revision = 0
+    var eventsRevision = 0
+    private(set) var eventUpdateRevision = 0
+    private(set) var thumbnailGeneration: [String: Int] = [:]
+    @ObservationIgnored private(set) var recentEventUpdates: [(seq: Int, update: EventUpdate)] = []
+
+    func bumpThumbnailGeneration(_ id: String) {
+        thumbnailGeneration[id, default: 0] &+= 1
+    }
+
+    func recordEventUpdate(_ event: Event, preserveUserFlags: Bool) {
+        eventUpdateRevision &+= 1
+        recentEventUpdates.append((eventUpdateRevision, EventUpdate(event: event, preserveUserFlags: preserveUserFlags)))
+        if recentEventUpdates.count > 64 {
+            recentEventUpdates.removeFirst(recentEventUpdates.count - 64)
+        }
+    }
     var notice: String?
     var push: PushTarget?
     var recordingsCamera: String?
@@ -307,6 +334,7 @@ final class LaunchBootstrap: @unchecked Sendable {
                 server: server, token: grant.token, needsPassword: code != nil, fingerprint: fingerprint,
                 tokenID: grant.id)
             if !isolatedTest { try Vault.save(value) }
+            Frames.activateToken(value.token)
             session = value
         }
     }
@@ -349,8 +377,11 @@ final class LaunchBootstrap: @unchecked Sendable {
         let token = session?.token
         review?.forget(token: token)
         Strips.shared.clear(token: token)
+        Frames.cancelAllEventFetches()
+        recentEventUpdates.removeAll()
+        thumbnailGeneration.removeAll()
         if let token {
-            Frames.clearMemory(token)
+            Frames.revokeToken(token)
             Task { await Frames.clear(token) }
         }
         if !isolatedTest { Vault.clear() }
@@ -431,6 +462,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         if showingLaunchStill { showingLaunchStill = false }
         if offline { offline = false }
         revision += 1
+        eventsRevision += 1
         let token = saved.token
         Task {
             await Frames.saveCameras(token, cameras: list)
@@ -577,7 +609,26 @@ final class LaunchBootstrap: @unchecked Sendable {
                     if line.hasPrefix("event:") { event = line.dropFirst(6).trimmingCharacters(in: .whitespaces) }
                     if line.hasPrefix("data:") {
                         let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                        if event.hasPrefix("event.") || event.hasPrefix("system.") || event.hasPrefix("update.") {
+                        if event == "event.updated",
+                            let parsed = try? API.decoder.decode(Event.self, from: Data(payload.utf8))
+                        {
+                            if parsed.endedAt == nil {
+                                // Ongoing event may have a sharper thumbnail on the server.
+                                Frames.invalidateEvent(token: client.token, id: parsed.id)
+                                bumpThumbnailGeneration(parsed.id)
+                            }
+                            recordEventUpdate(parsed, preserveUserFlags: parsed.endedAt == nil)
+                            revision += 1
+                        } else if event.hasPrefix("event.") {
+                            if event == "event.ended",
+                                let parsed = try? API.decoder.decode(Event.self, from: Data(payload.utf8))
+                            {
+                                Frames.invalidateEvent(token: client.token, id: parsed.id)
+                                bumpThumbnailGeneration(parsed.id)
+                            }
+                            revision += 1
+                            eventsRevision += 1
+                        } else if event.hasPrefix("system.") || event.hasPrefix("update.") {
                             revision += 1
                         } else if event == "camera.status" && applyCameraStatus(payload) {
                             // Updated camera metadata in place without restarting working streams.
