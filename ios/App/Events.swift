@@ -17,16 +17,69 @@ struct EventFilter: Equatable {
         return items
     }
 }
+// One page scoped to this Home. Publish the list first so a tap during
+// prefetch can use every image already decoded and load the rest normally.
+struct EventPreview {
+    struct Key: Equatable {
+        let api: API
+        let revision: Int
+    }
+
+    let key: Key
+    let page: EventPage
+    var pictures: [String: DetectionPicture] = [:]
+
+    @MainActor static func load(
+        _ key: Key, previous: Self?, points: CGFloat, scale: CGFloat, publish: (Self) -> Void
+    ) async {
+        var preview: Self
+        if let previous, previous.key == key {
+            preview = previous
+        } else {
+            let route = Route<EventPage>("events", query: EventFilter().query)
+            guard let page = try? await key.api.send(route, background: true), !Task.isCancelled else { return }
+            preview = Self(key: key, page: page)
+            if let previous, previous.key.api == key.api {
+                for event in page.events.prefix(3) { preview.pictures[event.id] = previous.pictures[event.id] }
+            }
+            publish(preview)
+        }
+        // One speculative transfer at a time. Deferring these to the
+        // background service class leaves bandwidth for the wall.
+        for event in preview.page.events.prefix(3) where preview.pictures[event.id] == nil {
+            guard !Task.isCancelled else { return }
+            if let picture = try? await Frames.event(
+                key.api, id: event.id, label: event.label, points: points, scale: scale,
+                showTag: false, background: true
+            ), !Task.isCancelled {
+                preview.pictures[event.id] = picture
+                publish(preview)
+            }
+        }
+    }
+}
+
 struct EventsView: View {
+    let reselection: Int
+    @State private var scroll = ScrollPosition()
     @Environment(Store.self) var store
     @State private var filter = EventFilter()
     @State private var rows: [Event] = []
     @State private var next: String?
+    @State private var prepared: EventPreview?
     @State private var filtering = false
     @State private var loaded = false
     @State private var failure: String?
     @Environment(\.dynamicTypeSize) var type
     @Environment(\.verticalSizeClass) private var height
+    init(reselection: Int, preview: EventPreview?) {
+        self.reselection = reselection
+        _prepared = State(initialValue: preview)
+        _rows = State(initialValue: preview?.page.events ?? [])
+        _next = State(initialValue: preview?.page.next)
+        _loaded = State(initialValue: preview != nil)
+    }
+
     private static let dayName: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .long
@@ -39,7 +92,7 @@ struct EventsView: View {
     }
 
     private func card(_ event: Event) -> some View {
-        EventLink(item: event) { image in
+        EventLink(item: event, initial: prepared?.pictures[event.id]) { image in
             store.selectedEvent = EventSelection(event: event, rows: rows, preview: image)
         } content: { photo in
             VStack(alignment: .leading, spacing: 9) {
@@ -91,22 +144,43 @@ struct EventsView: View {
                 }.padding(.horizontal, Iris.inset).padding(.vertical, 8)
                 if let next { Button(L.more) { Task { await load(cursor: next) } } }
             }
+            .scrollPosition($scroll)
+            .onChange(of: reselection) { scroll.scrollTo(edge: .top) }
             .background(Iris.canvas).irisTitle(L.events)
+            .toolbarBackground(.black, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .scrollEdgeEffectHidden(true, for: .top)
             .overlay {
                 if rows.isEmpty {
                     if loaded {
                         EmptyScene(title: L.noEvents, symbol: "bell")
+                    } else if let failure {
+                        EmptyScene(title: failure, symbol: "exclamationmark.triangle")
                     } else {
-                        LoadingScene(failure: failure)
+                        Iris.eventPlaceholder.aspectRatio(16 / 9, contentMode: .fit)
+                            .clipShape(.rect(cornerRadius: Iris.radius))
+                            .padding(.horizontal, Iris.inset).padding(.top, 8)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .accessibilityHidden(true)
                     }
                 }
             }
             .toolbar {
-                Button(
-                    L.filters,
-                    systemImage: filter == EventFilter()
-                        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
-                ) { filtering = true }
+                ToolbarItem(placement: .topBarTrailing) {
+                    let active = filter != EventFilter()
+                    Button { filtering = true } label: {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .overlay(alignment: .topTrailing) {
+                                if active {
+                                    Circle().fill(.white).frame(width: 5, height: 5)
+                                        .offset(x: 5, y: -5)
+                                }
+                            }
+                    }
+                    .accessibilityLabel(L.filters)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .accessibilityIdentifier("events.filter")
+                }.sharedBackgroundVisibility(.hidden)
             }
             .sheet(isPresented: $filtering) {
                 NavigationStack {
@@ -132,7 +206,12 @@ struct EventsView: View {
                     store.eventsCamera = nil
                 }
             }
-            .task(id: filter.query + [.init(name: "revision", value: String(store.revision))]) { await load() }
+            .task(id: filter.query + [.init(name: "revision", value: String(store.revision))]) {
+                if filter == EventFilter(), prepared?.key == EventPreview.Key(api: store.api, revision: store.revision) {
+                    return
+                }
+                await load()
+            }
             .refreshable { await load() }
         }
     }
@@ -146,6 +225,7 @@ struct EventsView: View {
             if let cursor { query.append(.init(name: "cursor", value: cursor)) }
             let page = try await store.api.send(Route<EventPage>("events", query: query))
             try Task.checkCancellation()
+            if cursor == nil { prepared = nil }
             rows = cursor == nil ? page.events : rows + page.events
             loaded = true
             next = page.next
@@ -186,13 +266,24 @@ struct Thumbnail: View {
 }
 struct EventLink<Content: View>: View {
     let item: Event
+    @State private var initial: DetectionPicture?
     let open: (UIImage?) -> Void
     @ViewBuilder let content: (EventPhoto) -> Content
     @State private var picture: DetectionPicture?
 
+    init(
+        item: Event, initial: DetectionPicture? = nil, open: @escaping (UIImage?) -> Void,
+        @ViewBuilder content: @escaping (EventPhoto) -> Content
+    ) {
+        self.item = item
+        _initial = State(initialValue: initial)
+        self.open = open
+        self.content = content
+    }
+
     var body: some View {
-        Button { open(picture.map { UIImage(cgImage: $0.image) }) } label: {
-            content(EventPhoto(event: item, picture: $picture))
+        Button { open((picture ?? initial).map { UIImage(cgImage: $0.image) }) } label: {
+            content(EventPhoto(event: item, initial: initial, picture: $picture))
         }
         .buttonStyle(.plain).accessibilityIdentifier("event." + item.id)
     }
@@ -203,13 +294,14 @@ struct EventPhoto: View {
     @Environment(Store.self) private var store
     @Environment(\.displayScale) private var scale
     let event: Event
+    let initial: DetectionPicture?
     @State private var width: CGFloat = 0
     @Binding var picture: DetectionPicture?
     @State private var failed = false
 
     var body: some View {
         Color.black.overlay {
-            if let picture {
+            if let picture = picture ?? initial {
                 let still = Image(decorative: picture.image, scale: 1).resizable().scaledToFit()
                 if let label = picture.label {
                     still.accessibilityElement()
@@ -221,14 +313,14 @@ struct EventPhoto: View {
             } else if failed {
                 Image(systemName: "photo").foregroundStyle(.secondary).accessibilityHidden(true)
             } else {
-                ProgressView().tint(.white).accessibilityHidden(true)
+                Iris.eventPlaceholder.accessibilityHidden(true)
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.up) } action: { width = $0 }
-        .task(id: width) {
-            guard width > 0 else { return }
+        .task(id: initial == nil ? width : 0) {
+            guard initial == nil, width > 0 else { return }
             let result = try? await Frames.event(
-                store.api, id: event.id, label: event.label, points: width, scale: scale)
+                store.api, id: event.id, label: event.label, points: width, scale: scale, showTag: false)
             guard !Task.isCancelled else { return }
             picture = result
             failed = result == nil

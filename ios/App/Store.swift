@@ -1,66 +1,205 @@
 import Foundation
 import Network
 import Observation
+import Synchronization
 import UIKit
 import UserNotifications
 
-@MainActor @Observable final class Store {
-    static let shared = Store()
-    var session: Session? = {
+struct LaunchSnapshot: Sendable {
+    let session: Session?
+    let cameras: [Camera]
+    let ordered: [Camera]
+    let user: User?
+    let firstStill: UIImage?
+}
+
+/// Runs Keychain read, cached camera-list load, parallel still decoding, and
+/// raw HTTP live-stream prewarm off the main thread starting in `Entry.main()`.
+final class LaunchBootstrap: @unchecked Sendable {
+    static let shared = LaunchBootstrap()
+
+    private struct State {
+        var started = false
+        var snapshot: LaunchSnapshot?
+        var onReady: (@Sendable (LaunchSnapshot) -> Void)?
+    }
+
+    private let state = Mutex(State())
+
+    static func initialVisibleItems(
+        cameras: [Camera], defaults: UserDefaults = .standard
+    ) -> (ordered: [Camera], items: [(id: String, width: Int)]) {
+        let ordered = Store.orderedCameras(cameras, defaults: defaults)
+        let rawSize = defaults.object(forKey: "wall.size") as? Int
+        let size = rawSize.flatMap(WallSize.init(rawValue:)) ?? .large
+        let items: [(id: String, width: Int)]
+        switch size {
+        case .large:
+            items = ordered.prefix(4).map { ($0.id, 960) }
+        case .featured:
+            items = ordered.prefix(5).enumerated().map { index, cam in (cam.id, index == 0 ? 960 : 560) }
+        case .grid:
+            items = ordered.prefix(6).map { ($0.id, 560) }
+        }
+        return (ordered, items)
+    }
+
+    func start() {
+        let shouldStart = state.withLock { s -> Bool in
+            if s.started { return false }
+            s.started = true
+            return true
+        }
+        guard shouldStart else { return }
+
         #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.arguments.contains("-mock") {
-                if ProcessInfo.processInfo.arguments.contains("-measure-wall"),
-                    let url = Store.mockServerURL
-                {
-                    return Session(server: url, token: "admin", needsPassword: false)
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-mock") {
+                if !args.contains("-measure-wall") {
+                    publish(LaunchSnapshot(session: nil, cameras: [], ordered: [], user: nil, firstStill: nil))
+                    return
                 }
-                return nil
+                let mockSession = Store.mockServerURL.map {
+                    Session(server: $0, token: "admin", needsPassword: false)
+                }
+                DispatchQueue.global(qos: .userInteractive).async { [self] in
+                    self.runBackground(preloadedSession: mockSession)
+                }
+                return
             }
         #endif
-        #if JIRIS_METRICS && targetEnvironment(simulator)
-            Diagnostics.mark("keychain start")
-            defer { Diagnostics.mark("keychain end") }
-        #endif
-        return Vault.read()
-    }()
+
+        DispatchQueue.global(qos: .userInteractive).async { [self] in
+            self.runBackground(preloadedSession: nil)
+        }
+    }
+
+    func consume(_ onReady: @escaping @Sendable (LaunchSnapshot) -> Void) -> LaunchSnapshot? {
+        start()
+        return state.withLock { s in
+            if let snapshot = s.snapshot { return snapshot }
+            s.onReady = onReady
+            return nil
+        }
+    }
+
+    private func runBackground(preloadedSession: Session?) {
+        let session: Session?
+        if let preloadedSession {
+            session = preloadedSession
+        } else {
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("keychain start")
+            #endif
+            session = Vault.read()
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                Diagnostics.mark("keychain end")
+            #endif
+        }
+
+        guard let session, !session.needsPassword else {
+            publish(LaunchSnapshot(session: session, cameras: [], ordered: [], user: nil, firstStill: nil))
+            return
+        }
+
+        let origin = API(server: session.server, token: session.token, fingerprint: session.fingerprint)
+        let savedCameras = Frames.loadCamerasSync(session.token)
+        let savedUser = Frames.loadUserSync(session.token)
+        if !savedCameras.isEmpty {
+            let (ordered, items) = Self.initialVisibleItems(cameras: savedCameras)
+            let visibleCameras = Array(ordered.prefix(items.count))
+            // Decode all visible stills first so LaunchSnapshot is ready with zero contention.
+            Frames.preloadParallel(session.token, items: items)
+            publish(
+                LaunchSnapshot(
+                    session: session, cameras: savedCameras, ordered: ordered, user: savedUser, firstStill: nil))
+            // Immediately connect and pre-decode live sub streams off the main thread while UIKit finishes boot.
+            DispatchQueue.global(qos: .userInitiated).async {
+                PrewarmedStreamHub.shared.prewarm(api: origin, cameras: visibleCameras)
+            }
+            if session.server.scheme == "https", session.fingerprint == nil, let local = session.local {
+                Task.detached(priority: .userInitiated) {
+                    if let home = await local.direct(for: origin) {
+                        await MainActor.run { Store.shared.adoptDirect(home, for: session) }
+                    }
+                }
+            }
+        } else {
+            let firstStill = Frames.preloadFirstSync(session.token)
+            publish(
+                LaunchSnapshot(
+                    session: session, cameras: [], ordered: [], user: savedUser, firstStill: firstStill))
+        }
+    }
+
+    private func publish(_ snapshot: LaunchSnapshot) {
+        let callback: (@Sendable (LaunchSnapshot) -> Void)? = state.withLock { s in
+            s.snapshot = snapshot
+            let cb = s.onReady
+            s.onReady = nil
+            return cb
+        }
+        callback?(snapshot)
+    }
+}
+
+@MainActor @Observable final class Store {
+    static let shared = Store()
+    var session: Session?
+    var bootstrapping = false
+    var wallPresented = false
     @ObservationIgnored let streams = StreamPool()
     @ObservationIgnored var pipStreamKey: StreamKey?
     @ObservationIgnored weak var review: ReviewDeck?
     // Start decoding while SwiftUI builds the first scene. A new login must
     // never inherit a previous session's still.
     @ObservationIgnored private(set) var initialStill: LaunchStill?
+    @ObservationIgnored private(set) var launchOrdered: [Camera] = []
     var showingLaunchStill = false
     init() {
-        if let session, !session.needsPassword {
-            let origin = API(server: session.server, token: session.token, fingerprint: session.fingerprint)
-            let savedCameras = Frames.loadCamerasSync(session.token)
-            let savedUser = Frames.loadUserSync(session.token)
-            if !savedCameras.isEmpty {
-                cameras = savedCameras
-                user = savedUser
-                let ordered = Self.orderedCameras(savedCameras)
-                Frames.preload(origin, ids: Array(ordered.prefix(4).map(\.id)))
-                // Start live requests immediately in parallel with /me, /cameras, and route racing.
-                streams.prewarm(api: origin, cameras: ordered, limit: 4)
-                showingLaunchStill = false
-                if session.server.scheme == "https", session.fingerprint == nil, let local = session.local {
-                    Task { @MainActor [weak self] in
-                        if let home = await local.direct(for: origin), let self, self.session == session {
-                            self.setDirect(home)
-                        }
-                    }
-                }
-            } else {
-                initialStill = LaunchStill(api: origin)
-                showingLaunchStill = true
-            }
+        if let snapshot = LaunchBootstrap.shared.consume({ snapshot in
+            Task { @MainActor in Store.shared.applyBootstrap(snapshot) }
+        }) {
+            applyBootstrap(snapshot)
+        } else {
+            bootstrapping = true
         }
     }
-    static func orderedCameras(_ list: [Camera]) -> [Camera] {
-        let data = UserDefaults.standard.data(forKey: "wall.order") ?? Data()
-        let ids = (try? JSONDecoder().decode([String].self, from: data)) ?? []
+    func applyBootstrap(_ snapshot: LaunchSnapshot) {
+        session = snapshot.session
+        bootstrapping = false
+        guard let session = snapshot.session, !session.needsPassword else { return }
+        let origin = API(server: session.server, token: session.token, fingerprint: session.fingerprint)
+        if !snapshot.cameras.isEmpty {
+            cameras = snapshot.cameras
+            launchOrdered = snapshot.ordered.isEmpty ? snapshot.cameras : snapshot.ordered
+            user = snapshot.user
+            showingLaunchStill = false
+        } else {
+            if let firstStill = snapshot.firstStill {
+                initialStill = LaunchStill(preloaded: firstStill)
+            } else {
+                initialStill = LaunchStill(api: origin)
+            }
+            showingLaunchStill = true
+        }
+    }
+    func markWallPresented() {
+        guard !wallPresented else { return }
+        if session != nil { streams.adoptPrewarmed(api: api) }
+        wallPresented = true
+    }
+    func adoptDirect(_ home: API, for saved: Session) {
+        guard session == saved, direct == nil else { return }
+        setDirect(home)
+    }
+    nonisolated static func orderedCameras(_ list: [Camera], defaults: UserDefaults = .standard) -> [Camera] {
+        guard let data = defaults.data(forKey: "wall.order"), !data.isEmpty,
+            let ids = try? JSONDecoder().decode([String].self, from: data), !ids.isEmpty
+        else { return list }
         let byID = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
-        return ids.compactMap { byID[$0] } + list.filter { !ids.contains($0.id) }
+        let idSet = Set(ids)
+        return ids.compactMap { byID[$0] } + list.filter { !idSet.contains($0.id) }
     }
     var isolatedTest: Bool {
         #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
@@ -90,7 +229,7 @@ import UserNotifications
     var offline = false
     var busy = false
     #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
-        static var mockServerURL: URL? {
+        nonisolated static var mockServerURL: URL? {
             if let value = Bundle.main.object(forInfoDictionaryKey: "JIrisServer") as? String,
                 let url = URL(string: value), url.host == "localhost"
             {
@@ -116,6 +255,8 @@ import UserNotifications
     private func setDirect(_ next: API?) {
         guard direct != next else { return }
         direct = next
+        LinkQuality.shared.reset()
+        if next != nil { PrewarmedStreamHub.shared.cancelAll() }
         streams.switchAPI(api)
     }
     var api: API {
@@ -194,6 +335,7 @@ import UserNotifications
         session = saved
     }
     func clear() {
+        PrewarmedStreamHub.shared.cancelAll()
         streams.stopAll()
         pipStreamKey = nil
         UIApplication.shared.unregisterForRemoteNotifications()
@@ -242,7 +384,8 @@ import UserNotifications
     }
     func retryLogouts() async {
         guard !isolatedTest else { return }
-        for item in Vault.pending() where !revoking.contains(item) {
+        let items = await Vault.pendingAsync()
+        for item in items where !revoking.contains(item) {
             _ = await revoke(item)
         }
     }
@@ -298,7 +441,7 @@ import UserNotifications
             do { modes = try await client.send(Route<[Profile]>("profiles")) } catch let error as APIError
                 where error.status == 404
             { modes = [] }
-            if session == saved, controls { profiles = modes }
+            if session == saved, controls, profiles != modes { profiles = modes }
         }
     }
     private func raceOverview(tunnel: API, local: LocalAccess) async throws -> (API, User, [Camera]) {
@@ -365,7 +508,7 @@ import UserNotifications
             } catch { if session == saved && !Task.isCancelled { explain(error) } }
             return
         }
-        let persisted = isolatedTest ? nil : Vault.read()
+        let persisted = isolatedTest ? nil : await Vault.readAsync()
         let cached = persisted?.token == saved.token ? persisted?.local : saved.local
         if let cached, let home = await cached.direct(for: origin), !Task.isCancelled, session == saved {
             setDirect(home)
@@ -473,6 +616,8 @@ import UserNotifications
 }
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     private let monitor = NWPathMonitor()
+    private final class PathFlag: Sendable { let seen = Mutex(false) }
+    private let initialPath = PathFlag()
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil
@@ -481,9 +626,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             Diagnostics.mark("did finish")
         #endif
         UNUserNotificationCenter.current().delegate = self
-        monitor.pathUpdateHandler = { _ in Task { @MainActor in Store.shared.networkRevision += 1 } }
-        monitor.start(queue: DispatchQueue(label: "JIris.path"))
-        if Store.shared.notificationsEnabled { application.registerForRemoteNotifications() }
+        let flag = initialPath
+        monitor.pathUpdateHandler = { _ in
+            let isChange = flag.seen.withLock { seen -> Bool in
+                if !seen {
+                    seen = true
+                    return false
+                }
+                return true
+            }
+            guard isChange else { return }
+            Task { @MainActor in Store.shared.networkRevision += 1 }
+        }
+        let pathQueue = DispatchQueue(label: "JIris.path")
+        let pathMonitor = monitor
+        pathQueue.async { pathMonitor.start(queue: pathQueue) }
+        if UserDefaults.standard.bool(forKey: "notifications") { application.registerForRemoteNotifications() }
         return true
     }
     func application(

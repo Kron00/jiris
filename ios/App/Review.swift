@@ -26,13 +26,14 @@ import UIKit
         rebuild()
     }
 
-    func center(_ date: Date, api: API, camera: String, refresh: Bool = false) {
+    func center(_ date: Date, api: API, camera: String, refresh: Bool = false, adjacent: Bool = true) {
         let day = calendar.startOfDay(for: date)
         if day != middle {
             middle = day
             rebuild()
         }
-        for offset in [0, -1, 1] {
+        let offsets = adjacent ? [0, -1, 1] : [0]
+        for offset in offsets {
             guard let start = calendar.date(byAdding: .day, value: offset, to: day), start <= .now else { continue }
             request(start, api: api, camera: camera, refresh: refresh)
         }
@@ -148,6 +149,19 @@ import UIKit
     // A strip block can evict the thumbnail currently on screen. Keep the last
     // visible sample through rotation and while a replacement block is decoded.
     @ObservationIgnored private var displayed: [String: Preview] = [:]
+    @ObservationIgnored private var diskStills: [String: CGImage] = [:]
+    @ObservationIgnored private var diskStillTask: Task<Void, Never>?
+
+    func cachedStill(_ id: String) -> CGImage? {
+        if let loaded = diskStills[id] { return loaded }
+        if let mem = Frames.preloaded(api?.token, id: id)?.cgImage {
+            diskStills[id] = mem
+            return mem
+        }
+        return nil
+    }
+
+    var needsCover: Bool { !video.hasPicture || awaiting || !playing || moving }
 
     func nearest(_ id: String, _ at: Date, retain: Bool = false) -> Preview? {
         var choice = displayed[id]
@@ -215,10 +229,14 @@ import UIKit
         return format
     }()
 
-    func activate(_ api: API, ids: [String]) {
+    func activate(_ api: API, ids: [String], forceSeek: Bool = false) {
+        let alreadyActive = active && self.api == api && self.ids == ids && ids.contains(camera)
         if self.api != api {
             days.reset()
             displayed.removeAll()
+            diskStillTask?.cancel()
+            diskStillTask = nil
+            diskStills.removeAll()
             previews.clear()
             overview.clear()
             detail.clear()
@@ -236,12 +254,59 @@ import UIKit
             days.reset()
             selection = nil
         }
+        if alreadyActive && !forceSeek {
+            return
+        }
+        loadDiskStills(api)
+        rail?.start()
         seek(live ? .now : position, play: playing)
     }
 
+    private func loadDiskStills(_ api: API) {
+        diskStillTask?.cancel()
+        var ordered: [String] = []
+        if !camera.isEmpty { ordered.append(camera) }
+        for id in ids.prefix(12) where id != camera { ordered.append(id) }
+        var missing: [String] = []
+        for id in ordered {
+            if diskStills[id] != nil { continue }
+            if let mem = Frames.preloaded(api.token, id: id)?.cgImage {
+                diskStills[id] = mem
+            } else {
+                missing.append(id)
+            }
+        }
+        guard !missing.isEmpty else { return }
+        let token = api.token
+        diskStillTask = Task { [weak self] in
+            for id in missing {
+                if Task.isCancelled { return }
+                guard let image = await Frames.cached(api, id: id, width: 640)?.cgImage else { continue }
+                guard let self, !Task.isCancelled, self.api?.token == token else { return }
+                self.diskStills[id] = image
+                if id == self.camera && self.needsCover && self.cover?.image == nil {
+                    let at = self.trimTarget ?? self.position
+                    if self.live || self.days.recording(at: at) != false {
+                        self.cover?.show(image)
+                    }
+                }
+                for miniature in self.miniatures.allObjects where miniature.id == id && miniature.image == nil {
+                    miniature.show(image)
+                }
+                if id == self.camera { self.rail?.paint() }
+            }
+        }
+    }
+
     func stop() {
+        guard active || moving || video.state != .idle || video.hasPicture else { return }
+        let wasActive = active
         active = false
         moving = false
+        previews.pauseBackground()
+        detail.suspendInFlight()
+        overview.suspendInFlight()
+        if wasActive && !ids.isEmpty { updatePreview() }
         video.stop()
         rail?.suspend()
     }
@@ -253,6 +318,9 @@ import UIKit
         api = nil
         days.reset()
         displayed.removeAll()
+        diskStillTask?.cancel()
+        diskStillTask = nil
+        diskStills.removeAll()
         cover?.clear()
         for miniature in miniatures.allObjects { miniature.clear() }
         previews.clear()
@@ -264,6 +332,7 @@ import UIKit
         guard camera != id else { return }
         camera = id
         days.reset()
+        if let api, diskStills[id] == nil { loadDiskStills(api) }
         seek(position, play: playing)
     }
 
@@ -282,22 +351,27 @@ import UIKit
         live = play && now.timeIntervalSince(target) < 0.65
         position = live ? now : min(now, target)
         lastAction = now
-        rail?.resetScroll()
-        days.center(position, api: api, camera: camera)
+        // Stop background strip downloads before starting the interactive video stream
+        // so play/live requests always get the full link first.
+        previews.pauseBackground()
+        detail.suspendInFlight()
+        overview.suspendInFlight()
         updatePreview()
         awaiting = true
         #if JIRIS_METRICS && targetEnvironment(simulator)
             Diagnostics.mark("review seek")
         #endif
         if live {
-            video.live(api, camera: camera, main: true)
+            video.live(api, camera: camera, main: true, clearDisplayedImage: true)
         } else if play {
-            video.play(api, camera: camera, from: position, speed: speed)
+            video.play(api, camera: camera, from: position, speed: speed, clearDisplayedImage: true)
         } else {
-            video.still(api, camera: camera, at: position)
+            video.still(api, camera: camera, at: position, clearDisplayedImage: true)
         }
+        rail?.resetScroll()
+        days.center(position, api: api, camera: camera, adjacent: false)
         refresh()
-        load(force: true)
+        if previews.first { load(force: true) }
     }
 
     func toggle() {
@@ -369,16 +443,19 @@ import UIKit
     }
 
     @discardableResult func updatePreview() -> Bool {
-        if let nearest = nearest(camera, trimTarget ?? position, retain: true) {
+        let at = trimTarget ?? position
+        if let nearest = nearest(camera, at, retain: true) {
             cover?.show(nearest.image)
             previousCamera = camera
             return true
-        } else if previousCamera != camera {
-            if live, let cached = Frames.preloaded(api?.token, id: camera)?.cgImage {
-                cover?.show(cached)
-            } else {
-                cover?.clear()
-            }
+        }
+        if (live || days.recording(at: at) != false), let cached = cachedStill(camera) {
+            cover?.show(cached)
+            previousCamera = camera
+            return false
+        }
+        if previousCamera != camera {
+            cover?.clear()
         }
         previousCamera = camera
         return false
@@ -390,11 +467,15 @@ import UIKit
         let changed = lastRevision != revision
         lastRevision = revision
         let now = CACurrentMediaTime()
+        if awaiting && !video.hasPicture {
+            video.refreshDisplayReadiness()
+        }
         let time = video.time
         if awaiting, time != nil, video.hasPicture,
             video.state == (playing ? .playing : .idle)
         {
             awaiting = false
+            lastLoad = 0
             cover?.reveal(animated: !reduceMotion)
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 Diagnostics.mark("review frame")
@@ -422,7 +503,8 @@ import UIKit
             playing = false
         }
         if changed || rail?.version != days.version { refresh() }
-        if !moving && now - lastLoad > 0.13 {
+        let videoBusy = (awaiting && video.state == .connecting) || StreamPriority.shared.videoUrgent
+        if !moving && !videoBusy && now - lastLoad > 0.13 {
             days.center(position, api: api, camera: camera)
             if let rail { previews.loadEvents(api, marks: rail.visibleMarks, at: position, window: window) }
             load()
@@ -432,8 +514,18 @@ import UIKit
     private func load(force: Bool = false) {
         guard let api else { return }
         lastLoad = CACurrentMediaTime()
-        if force || abs(position.timeIntervalSince(lastWide)) > window * 0.13 || abs(lastSpan - window) > window * 0.18 {
-            lastWide = previews.first ? .distantPast : position
+        if previews.first {
+            previews.retain(Set(ids.prefix(6)).union([camera]))
+            previews.prepare(api, camera: camera, primary: true, time: position, window: window, direction: direction)
+            return
+        }
+        guard !StreamPriority.shared.videoUrgent else { return }
+        let constrained = LinkQuality.shared.isConstrained
+        if force || StreamPriority.shared.canStartStrip()
+            || abs(position.timeIntervalSince(lastWide)) > window * 0.13
+            || abs(lastSpan - window) > window * 0.18
+        {
+            lastWide = position
             lastSpan = window
             previews.retain(Set(ids.prefix(6)).union([camera]))
             previews.prepare(api, camera: camera, primary: true, time: position, window: window, direction: direction)
@@ -442,15 +534,18 @@ import UIKit
             }
         }
         // All drag reads are synchronous lookups. Only issue the larger, disk-backed
-        // engine requests once the gesture has settled and the coarse pass arrived.
+        // engine requests once the gesture has settled and the visible pass arrived.
         guard !moving, previews.revision > 0,
             force || abs(position.timeIntervalSince(lastFine)) >= 24 else { return }
         lastFine = position
-        let from = position.addingTimeInterval(-48)
-        let to = min(Date.now, position.addingTimeInterval(48))
+        let halfSpan: Double = constrained ? 24 : 48
+        let from = position.addingTimeInterval(-halfSpan)
+        let to = min(Date.now, position.addingTimeInterval(halfSpan))
         detail.want(api, camera: camera, from: from, to: to, every: 2)
-        for id in ids.prefix(6) where id != camera {
-            overview.want(api, camera: id, from: from, to: to, every: 6)
+        if !constrained {
+            for id in ids.prefix(6) where id != camera {
+                overview.want(api, camera: id, from: from, to: to, every: 6)
+            }
         }
     }
 
@@ -490,7 +585,9 @@ final class ReviewImage: UIView {
     }
     func clear() {
         image = nil
+        layer.removeAllAnimations()
         layer.contents = nil
+        alpha = 1
     }
     func reveal(animated: Bool) {
         if animated { UIView.animate(withDuration: 0.13) { self.alpha = 0 } } else { alpha = 0 }
@@ -508,12 +605,12 @@ private struct Still: UIViewRepresentable {
             deck.miniatures.add(view)
             if let result = deck.nearest(id, deck.position) {
                 view.show(result.image)
-            } else if deck.live, let cached = Frames.preloaded(deck.api?.token, id: id)?.cgImage {
+            } else if let cached = deck.cachedStill(id) {
                 view.show(cached)
             }
         } else {
             deck.cover = view
-            if !deck.playing || deck.moving { deck.updatePreview() }
+            if deck.needsCover { deck.updatePreview() }
         }
         return view
     }
@@ -630,21 +727,10 @@ struct Review: View {
             }
             .background(landscape ? Color.black : Iris.canvas)
             .toolbar(.hidden, for: .navigationBar)
-            .toolbar(landscape && (vertical == .compact || hidden) ? .hidden : .visible, for: .tabBar)
             .statusBarHidden(landscape && hidden)
             .onChange(of: Session(api: store.api, active: active, ids: ids), initial: true) { _, value in
                 if value.active {
-                    if let id = store.recordingsCamera {
-                        deck.choose(id)
-                        if let time = store.recordingsTime {
-                            deck.live = false
-                            deck.position = time
-                            deck.playing = true
-                            store.recordingsTime = nil
-                        }
-                        store.recordingsCamera = nil
-                    }
-                    deck.activate(value.api, ids: value.ids)
+                    activateReview(value.api, ids: value.ids)
                 } else { deck.stop() }
             }
             .task(id: deck.video.muted) {
@@ -656,7 +742,7 @@ struct Review: View {
             }
             .onAppear {
                 store.review = deck
-                if active && !deck.active { deck.activate(store.api, ids: ids) }
+                if active { activateReview(store.api, ids: ids) }
             }
             .onDisappear { deck.stop() }
             .task(id: deck.lastAction) {
@@ -692,6 +778,28 @@ struct Review: View {
             }
             .sheet(item: $clip) { ClipShare(clip: $0) }
         }
+    }
+
+    private func activateReview(_ api: API, ids: [String]) {
+        // End Wall or single-camera live streams before Timeline's recording
+        // request starts so they never share the link on a tab switch.
+        store.streams.suspendAll(except: store.pipStreamKey)
+        var jumped = false
+        if let id = store.recordingsCamera {
+            if deck.camera != id {
+                deck.camera = id
+                deck.days.reset()
+            }
+            if let time = store.recordingsTime {
+                deck.live = false
+                deck.position = time
+                deck.playing = true
+                store.recordingsTime = nil
+            }
+            store.recordingsCamera = nil
+            jumped = true
+        }
+        deck.activate(api, ids: ids, forceSeek: jumped)
     }
 
     private var sensorAspect: CGFloat {

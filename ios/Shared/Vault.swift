@@ -22,6 +22,7 @@ enum Vault {
         return try? JSONDecoder().decode(type, from: data)
     }
     static func read() -> Session? { read(Session.self, from: key) }
+    @concurrent static func readAsync() async -> Session? { read() }
     static func save(_ session: Session) throws { try save(session, to: key) }
     private static func save(_ session: some Encodable, to key: [String: Any]) throws {
         let fields: [String: Any] = [
@@ -41,6 +42,9 @@ enum Vault {
     }
     static func pending(account: String = "pending-logouts") -> [PendingLogout] {
         read([PendingLogout].self, from: pendingKey(account)) ?? []
+    }
+    @concurrent static func pendingAsync(account: String = "pending-logouts") async -> [PendingLogout] {
+        pending(account: account)
     }
     static func savePending(_ items: [PendingLogout], account: String = "pending-logouts") throws {
         let query = pendingKey(account)

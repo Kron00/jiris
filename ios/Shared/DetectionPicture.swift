@@ -60,7 +60,8 @@ struct DetectionPicture: Sendable {
     var boxBounds: CGRect?
 
     static func decode(
-        _ source: CGImageSource, response: HTTPURLResponse, word: String?, maxPixels: Int, displayWidth: CGFloat
+        _ source: CGImageSource, response: HTTPURLResponse, word: String?, maxPixels: Int, displayWidth: CGFloat,
+        showTag: Bool = true
     ) -> Self? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -73,12 +74,15 @@ struct DetectionPicture: Sendable {
         }
         guard let word, word != "motion",
             let box = DetectionBox(response.value(forHTTPHeaderField: "Jiris-Box")),
-            let result = draw(image, box: box, label: L.boxLabel(word), displayWidth: displayWidth)
+            let result = draw(image, box: box, label: L.boxLabel(word), displayWidth: displayWidth,
+                showTag: showTag && displayWidth >= 200)
         else { return Self(image: image, label: nil, preview: nil) }
         return result
     }
 
-    private static func draw(_ image: CGImage, box: DetectionBox, label: String, displayWidth: CGFloat) -> Self? {
+    private static func draw(
+        _ image: CGImage, box: DetectionBox, label: String, displayWidth: CGFloat, showTag: Bool
+    ) -> Self? {
         let size = CGSize(width: image.width, height: image.height)
         guard min(size.width, size.height) >= 48,
             let context = CGContext(
@@ -89,11 +93,27 @@ struct DetectionPicture: Sendable {
         let frame = CGRect(origin: .zero, size: size)
         context.draw(image, in: frame)
         let scale = max(0.5, size.width / min(350, max(120, displayWidth)))
-        let stroke = max(2, scale * (displayWidth < 220 ? 1.6 : 2.4))
+        let stroke = max(2, scale * (showTag && displayWidth >= 220 ? 2.4 : 1.6))
+        let orange = CGColor(red: 1, green: 0.46, blue: 0.16, alpha: 1)
+        let rect = box.pixels(in: size)
+        context.saveGState()
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        context.setLineJoin(.round)
+        context.setStrokeColor(CGColor(gray: 0, alpha: 0.68))
+        context.stroke(rect, width: stroke * 1.6)
+        context.setStrokeColor(orange)
+        context.stroke(rect, width: stroke)
+        // Keep the accessible label even when a tag would obscure the subject.
+        if !showTag {
+            context.restoreGState()
+            guard let marked = context.makeImage() else { return nil }
+            return Self(image: marked, label: label, preview: box.preview(in: size, including: rect), boxBounds: box.bounds)
+        }
+
         let fontSize = min(size.height / 7, scale * (displayWidth < 220 ? 9 : 12))
         guard let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, fontSize, nil) else { return nil }
         let dark = CGColor(gray: 0.035, alpha: 1)
-        let orange = CGColor(red: 1, green: 0.46, blue: 0.16, alpha: 1)
         let attributes: [NSAttributedString.Key: Any] = [
             .init(kCTFontAttributeName as String): font,
             .init(kCTForegroundColorAttributeName as String): dark,
@@ -105,7 +125,6 @@ struct DetectionPicture: Sendable {
         let tagHeight = ceil(fontSize * 1.5)
         guard tagWidth < size.width - 2 * stroke else { return nil }
 
-        let rect = box.pixels(in: size)
         let x = max(stroke, min(rect.minX - stroke / 2, size.width - tagWidth - stroke))
         let y: CGFloat
         if rect.minY >= tagHeight + stroke {
@@ -116,20 +135,6 @@ struct DetectionPicture: Sendable {
             y = max(stroke, min(rect.maxY - tagHeight, size.height - tagHeight - stroke))
         }
         let tag = CGRect(x: x, y: y, width: tagWidth, height: tagHeight)
-        context.saveGState()
-        context.translateBy(x: 0, y: size.height)
-        context.scaleBy(x: 1, y: -1)
-        context.setLineJoin(.round)
-        context.setStrokeColor(CGColor(gray: 0, alpha: 0.68))
-        context.stroke(rect, width: stroke * 1.6)
-        context.setStrokeColor(orange)
-        context.stroke(rect, width: stroke)
-        // Keep the accessible label even when a tag would obscure the subject.
-        if displayWidth < 200 {
-            context.restoreGState()
-            guard let marked = context.makeImage() else { return nil }
-            return Self(image: marked, label: label, preview: box.preview(in: size, including: rect), boxBounds: box.bounds)
-        }
         context.setFillColor(orange)
         let radius = fontSize * 0.3
         context.addPath(CGPath(roundedRect: tag, cornerWidth: radius, cornerHeight: radius, transform: nil))

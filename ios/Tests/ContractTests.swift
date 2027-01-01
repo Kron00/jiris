@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import SwiftUI
 import Testing
+import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
@@ -574,11 +575,13 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     try #require(CGImageDestinationFinalize(encoder))
     let source = try #require(CGImageSourceCreateWithData(bytes, nil))
     let url = try #require(URL(string: "https://jiris.example.com/api/v1/events/1/thumbnail"))
-    func decode(_ word: String, _ header: String?, width: CGFloat = 150) throws -> DetectionPicture {
+    func decode(
+        _ word: String, _ header: String?, width: CGFloat = 150, showTag: Bool = true
+    ) throws -> DetectionPicture {
         let response = try #require(HTTPURLResponse(
             url: url, statusCode: 200, httpVersion: nil, headerFields: header.map { ["jiris-box": $0] }))
         return try #require(DetectionPicture.decode(
-            source, response: response, word: word, maxPixels: 320, displayWidth: width))
+            source, response: response, word: word, maxPixels: 320, displayWidth: width, showTag: showTag))
     }
     let valid = "0.2,0.3,0.1,0.25"
     let marked = try decode("person", valid)
@@ -594,6 +597,13 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(try pixels(marked) == pixels(other))
     #expect(try pixels(marked) != pixels(decode("person", nil)))
     #expect(try pixels(decode("person", valid, width: 240)) != pixels(decode("car", valid, width: 240)))
+    // The list already prints the event type below the picture, even at full phone width.
+    let wide = try decode("person", valid, width: 370, showTag: false)
+    #expect(wide.label == marked.label)
+    #expect(wide.boxBounds == marked.boxBounds)
+    #expect(try pixels(wide) == pixels(decode("car", valid, width: 370, showTag: false)))
+    #expect(try pixels(wide) != pixels(decode("person", nil, width: 370)))
+    #expect(try pixels(wide) != pixels(decode("person", valid, width: 370)))
     #expect(try decode("unknown", valid).label == L.boxLabel("other"))
     for plain in [try decode("motion", valid), try decode("person", nil), try decode("person", "broken")] {
         #expect(plain.label == nil)
@@ -802,4 +812,408 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 536, height: 402)) == 1)
     #expect(ViewerZoom.fill(viewport: screen, fit: CGSize(width: 226, height: 402)) == 1)
     #expect(ViewerZoom.fill(viewport: CGSize(width: 900, height: 400), fit: CGSize(width: 600, height: 400)) == 1.5)
+}
+
+@Test func launchBootstrapVisibleItemsRespectSizeAndOrderAndParallelPreload() throws {
+    let suite = "LaunchBootstrap-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let cameras = (0..<8).map { idx in
+        Camera(
+            id: "\(idx)", name: "Cam \(idx)",
+            status: Camera.Status(state: "online", recording: true, problem: nil, width: 1280, height: 720),
+            can: Camera.Ability(audio: false), enabled: true, audio: false,
+            main: nil, sub: nil, onvifUrl: nil, username: nil, record: nil, motion: nil, detect: nil, zones: nil)
+    }
+
+    // Default (unset) is Large: 4 tiles at 960 px.
+    let large = LaunchBootstrap.initialVisibleItems(cameras: cameras, defaults: defaults)
+    #expect(large.items.map(\.id) == ["0", "1", "2", "3"])
+    #expect(large.items.allSatisfy { $0.width == 960 })
+
+    // Custom order + Featured: hero 960 px, next 4 at 560 px.
+    defaults.set(WallSize.featured.rawValue, forKey: "wall.size")
+    defaults.set(try JSONEncoder().encode(["5", "2"]), forKey: "wall.order")
+    let featured = LaunchBootstrap.initialVisibleItems(cameras: cameras, defaults: defaults)
+    #expect(featured.items.map(\.id) == ["5", "2", "0", "1", "3"])
+    #expect(featured.items.map(\.width) == [960, 560, 560, 560, 560])
+
+    // Grid: 6 tiles at 560 px.
+    defaults.set(WallSize.grid.rawValue, forKey: "wall.size")
+    let grid = LaunchBootstrap.initialVisibleItems(cameras: cameras, defaults: defaults)
+    #expect(grid.items.count == 6)
+    #expect(grid.items.allSatisfy { $0.width == 560 })
+
+    // Parallel preload decodes multiple protected JPEGs into memory.
+    let token = "launch-test-\(UUID().uuidString)"
+    let dir = Frames.directory(token)
+    defer {
+        Frames.clearMemory(token)
+        try? FileManager.default.removeItem(at: dir)
+    }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let jpeg = try #require(UIImage(cgImage: makeTestImage(width: 64, height: 36, shade: 140)).jpegData(compressionQuality: 0.8))
+    for id in ["0", "1", "2"] {
+        try jpeg.write(to: dir.appending(path: id))
+    }
+    Frames.preloadParallel(token, items: [("0", 64), ("1", 64), ("2", 64)])
+    #expect(Frames.preloaded(token, id: "0") != nil)
+    #expect(Frames.preloaded(token, id: "1") != nil)
+    #expect(Frames.preloaded(token, id: "2") != nil)
+}
+
+@Test func linkQualityDetectsConstrainedLatencyThroughputAndMainCooldown() {
+    let quality = LinkQuality(constrainedRTTThreshold: 0.080, constrainedMbpsThreshold: 7.5, mainCooldownSeconds: 45)
+    let t0 = 1000.0
+    #expect(!quality.isConstrained(now: t0))
+    #expect(quality.canProbeMain(now: t0))
+
+    // Fast home LAN stays unconstrained.
+    quality.recordResponse(ttfb: 0.012, now: t0)
+    quality.recordThroughput(bytes: 200_000, elapsed: 0.020, now: t0) // 80 Mbit/s
+    #expect(!quality.isConstrained(now: t0))
+
+    // Slow 100 ms / 5 Mbit/s link marks constrained immediately on RTT/throughput.
+    let slow = LinkQuality(constrainedRTTThreshold: 0.080, constrainedMbpsThreshold: 7.5, mainCooldownSeconds: 45)
+    slow.recordResponse(ttfb: 0.110, now: t0)
+    #expect(slow.isConstrained(now: t0))
+    slow.recordThroughput(bytes: 100_000, elapsed: 0.160, now: t0) // 5.0 Mbit/s
+    #expect(slow.isConstrained(now: t0))
+    #expect(slow.canProbeMain(now: t0))
+
+    // Main-stream difficulty activates cooldown and pauses probes until it expires or resets.
+    slow.recordMainDifficulty(now: t0)
+    #expect(!slow.canProbeMain(now: t0 + 10))
+    #expect(slow.canProbeMain(now: t0 + 50))
+    slow.recordMainDifficulty(now: t0 + 50)
+    slow.recordMainHealthy()
+    #expect(slow.canProbeMain(now: t0 + 51))
+    slow.reset()
+    #expect(!slow.isConstrained(now: t0 + 51))
+}
+
+@MainActor @Test func streamPrioritySuspendsStripsAndCapsGlobalConcurrency() {
+    let priority = StreamPriority.shared
+    let savedQuality = LinkQuality.shared
+    priority.resetForTesting()
+    savedQuality.reset()
+    defer {
+        priority.resetForTesting()
+        savedQuality.reset()
+    }
+
+    var observed: [Bool] = []
+    let listener = UUID()
+    priority.registerListener(id: listener) { urgent in observed.append(urgent) }
+    defer { priority.removeListener(listener) }
+
+    #expect(!priority.videoUrgent)
+    #expect(priority.maxGlobalStripRequests == 3)
+
+    // Starting an urgent video pauses strip slots immediately.
+    let videoID = UUID()
+    priority.beginUrgentVideo(videoID, timeout: .seconds(5))
+    #expect(priority.videoUrgent)
+    #expect(!priority.canStartStrip())
+    #expect(!priority.acquireStripSlot())
+    #expect(observed == [true])
+
+    // Ending urgent video on an unconstrained link resumes immediately.
+    priority.endUrgentVideo(videoID, settle: true)
+    #expect(!priority.videoUrgent)
+    #expect(priority.canStartStrip())
+    #expect(observed == [true, false])
+
+    // On a constrained link, global strip concurrency caps at 1.
+    savedQuality.recordResponse(ttfb: 0.120)
+    #expect(priority.maxGlobalStripRequests == 1)
+    #expect(priority.acquireStripSlot())
+    #expect(!priority.acquireStripSlot())
+    priority.releaseStripSlot()
+    #expect(priority.canStartStrip())
+}
+
+@MainActor @Test func reviewDeckFallsBackToDiskStillAndClearsOnSignOut() async throws {
+    let token = "review-disk-\(UUID().uuidString)"
+    let dir = Frames.directory(token)
+    defer {
+        Frames.clearMemory(token)
+        try? FileManager.default.removeItem(at: dir)
+    }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let jpeg = try #require(
+        UIImage(cgImage: makeTestImage(width: 64, height: 36, shade: 180)).jpegData(compressionQuality: 0.8))
+    try jpeg.write(to: dir.appending(path: "0"))
+    // Memory cache is empty (wall never ran).
+    #expect(Frames.preloaded(token, id: "0") == nil)
+
+    let server = try #require(URL(string: "http://192.0.2.1:8799"))
+    let api = API(server: server, token: token)
+    let loaded = await Frames.cached(api, id: "0", width: 640)
+    #expect(loaded != nil)
+
+    let deck = ReviewDeck()
+    deck.api = api
+    #expect(deck.cachedStill("0") != nil)
+    deck.forget(token: token)
+    #expect(deck.cachedStill("0") == nil)
+}
+
+@MainActor @Test func reviewCameraSwitchRemovesOldLayerAndWaitsForDecodedNewFrame() throws {
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "switch-test")
+    let overview = Strips()
+    let detail = Strips()
+    let deck = ReviewDeck(overview: overview, detail: detail)
+    deck.reduceMotion = true
+    defer { deck.forget(token: nil) }
+
+    // Distinct previews for camera 0 (old) and camera 1 (new).
+    // Bind api before inserting test strips so activate() does not clear them as a login change.
+    deck.api = api
+    let cam0Img = try makeTestImage(width: 64, height: 36, shade: 40)
+    let cam1Img = try makeTestImage(width: 64, height: 36, shade: 200)
+    let past = Date.now.addingTimeInterval(-600)
+    overview.insertForTesting(camera: "0", time: past, image: cam0Img)
+    overview.insertForTesting(camera: "1", time: past, image: cam1Img)
+
+    let surface = VideoSurface.Surface(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+    surface.bind(deck.video)
+    let cover = ReviewImage(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+    deck.cover = cover
+
+    // Control display readiness deterministically per AVSampleBufferDisplayLayer instance.
+    var readyLayers = Set<ObjectIdentifier>()
+    deck.video.displayReadinessOverride = { layer in readyLayers.contains(ObjectIdentifier(layer)) }
+
+    // Start playing a recording on camera 0.
+    deck.live = false
+    deck.position = past
+    deck.playing = true
+    deck.activate(api, ids: ["0", "1"])
+
+    let layer0 = deck.video.layer
+    let token0 = deck.video.currentRequestTokenForTesting
+    #expect(layer0.superlayer === surface.layer)
+    #expect(cover.alpha == 1)
+    #expect(cover.image === cam0Img)
+
+    // Enqueueing camera 0's frame before VideoToolbox finishes decoding must NOT fade cover.
+    deck.video.deliverWorkerEventForTesting(token: token0, state: .playing, hasPicture: true, time: past)
+    deck.frame()
+    #expect(!deck.video.hasPicture)
+    #expect(cover.alpha == 1)
+
+    // Once camera 0's layer actually reports readyForDisplay, cover fades cleanly.
+    readyLayers.insert(ObjectIdentifier(layer0))
+    deck.video.refreshDisplayReadiness()
+    deck.frame()
+    #expect(deck.video.hasPicture)
+    #expect(cover.alpha == 0)
+
+    // Switch to camera 1 while camera 0's recording is playing.
+    deck.choose("1")
+    let layer1 = deck.video.layer
+    let token1 = deck.video.currentRequestTokenForTesting
+
+    // Old camera 0 layer must be removed immediately and replaced synchronously on the surface.
+    #expect(layer1 !== layer0)
+    #expect(layer0.superlayer == nil)
+    #expect(layer1.superlayer === surface.layer)
+    #expect(!deck.video.hasPicture)
+    #expect(deck.video.time == nil)
+    #expect(cover.alpha == 1)
+    #expect(cover.image === cam1Img)
+
+    // Stale callbacks from camera 0's request must be ignored and must never fade cover.
+    deck.video.deliverWorkerEventForTesting(token: token0, state: .playing, hasPicture: true, time: past.addingTimeInterval(1))
+    deck.frame()
+    #expect(!deck.video.hasPicture)
+    #expect(deck.video.time == nil)
+    #expect(cover.alpha == 1)
+
+    // Camera 1's first frame arrives and is enqueued, but VideoToolbox has not decoded it yet:
+    // cover MUST stay opaque so nothing underneath is revealed prematurely.
+    deck.video.deliverWorkerEventForTesting(token: token1, state: .playing, hasPicture: true, time: past)
+    deck.frame()
+    #expect(!deck.video.hasPicture)
+    #expect(cover.alpha == 1)
+
+    // VideoToolbox finishes decoding camera 1's frame and the new layer becomes readyForDisplay:
+    // only now may cover reveal.
+    readyLayers.insert(ObjectIdentifier(layer1))
+    deck.video.refreshDisplayReadiness()
+    deck.frame()
+    #expect(deck.video.hasPicture)
+    #expect(cover.alpha == 0)
+}
+
+@MainActor @Test func reviewJumpsEventsLiveAndPausedTransitionsClearOldDisplayBeforeReveal() throws {
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "transitions-test")
+    let overview = Strips()
+    let detail = Strips()
+    let deck = ReviewDeck(overview: overview, detail: detail)
+    deck.reduceMotion = true
+    defer { deck.forget(token: nil) }
+
+    deck.api = api
+    let now = Date.now
+    let past1 = now.addingTimeInterval(-3600)
+    let past2 = now.addingTimeInterval(-7200)
+    let eventTime = now.addingTimeInterval(-1800)
+    let img0 = try makeTestImage(width: 64, height: 36, shade: 80)
+    let img1 = try makeTestImage(width: 64, height: 36, shade: 180)
+    overview.insertForTesting(camera: "0", time: past1, image: img0)
+    overview.insertForTesting(camera: "1", time: past1, image: img1)
+
+    let surface = VideoSurface.Surface(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+    surface.bind(deck.video)
+    let cover = ReviewImage(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+    deck.cover = cover
+
+    var readyLayers = Set<ObjectIdentifier>()
+    deck.video.displayReadinessOverride = { layer in readyLayers.contains(ObjectIdentifier(layer)) }
+
+    func finishDecode(state: VideoStream.State, at date: Date) {
+        let token = deck.video.currentRequestTokenForTesting
+        let layer = deck.video.layer
+        deck.video.deliverWorkerEventForTesting(token: token, state: state, hasPicture: true, time: date)
+        deck.frame()
+        #expect(!deck.video.hasPicture)
+        #expect(cover.alpha == 1)
+        readyLayers.insert(ObjectIdentifier(layer))
+        deck.video.refreshDisplayReadiness()
+        deck.frame()
+        #expect(deck.video.hasPicture)
+        #expect(cover.alpha == 0)
+    }
+
+    // 1. Start playing a recording at past1.
+    deck.live = false
+    deck.position = past1
+    deck.playing = true
+    deck.activate(api, ids: ["0", "1"])
+    finishDecode(state: .playing, at: past1)
+
+    // 2. Jump far away on the same camera.
+    let beforeJump = deck.video.layer
+    deck.seek(past2, play: true)
+    #expect(deck.video.layer !== beforeJump)
+    #expect(beforeJump.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: past2)
+
+    // 3. Jump to an event (next / previous event).
+    let beforeEvent = deck.video.layer
+    let mark = Timeline.Mark(id: "ev1", label: "person", from: eventTime, to: eventTime.addingTimeInterval(6))
+    deck.jumpEvent(mark)
+    #expect(deck.video.layer !== beforeEvent)
+    #expect(beforeEvent.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: eventTime.addingTimeInterval(-3))
+
+    // 4. Recording -> Live.
+    let beforeLive = deck.video.layer
+    deck.seek(.now)
+    #expect(deck.live)
+    #expect(deck.video.layer !== beforeLive)
+    #expect(beforeLive.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: .now)
+
+    // 5. Live -> Recording.
+    let beforeRec = deck.video.layer
+    deck.seek(past1, play: true)
+    #expect(!deck.live)
+    #expect(deck.video.layer !== beforeRec)
+    #expect(beforeRec.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: past1)
+
+    // 6. Paused camera switch (still mode).
+    deck.toggle()
+    #expect(!deck.playing)
+    let beforeStill = deck.video.layer
+    deck.choose("1")
+    #expect(deck.video.layer !== beforeStill)
+    #expect(beforeStill.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .idle, at: past1)
+
+    // 7. Rapid switch camera 1 -> camera 0 -> camera 1 drops intermediate callbacks.
+    deck.seek(past1, play: true)
+    finishDecode(state: .playing, at: past1)
+    deck.choose("0")
+    let midToken = deck.video.currentRequestTokenForTesting
+    let midLayer = deck.video.layer
+    deck.choose("1")
+    let finalLayer = deck.video.layer
+    #expect(midLayer.superlayer == nil && finalLayer.superlayer === surface.layer)
+    readyLayers.insert(ObjectIdentifier(midLayer))
+    deck.video.deliverWorkerEventForTesting(token: midToken, state: .playing, hasPicture: true, time: past1)
+    deck.frame()
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: past1)
+}
+
+@MainActor @Test func videoStreamAutoResetsOnCameraOrModeChangeAndKeepsSameCameraStillScrub() throws {
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "vs-mode-test")
+    let stream = VideoStream()
+    defer { stream.stop() }
+    var readyLayers = Set<ObjectIdentifier>()
+    stream.displayReadinessOverride = { layer in readyLayers.contains(ObjectIdentifier(layer)) }
+
+    let t0 = Date.now.addingTimeInterval(-300)
+    stream.play(api, camera: "0", from: t0)
+    let recLayer = stream.layer
+    readyLayers.insert(ObjectIdentifier(recLayer))
+    stream.deliverWorkerEventForTesting(
+        token: stream.currentRequestTokenForTesting, state: .playing, hasPicture: true, time: t0)
+    #expect(stream.hasPicture)
+
+    // Same-camera scrub still (e.g. EventView slider) keeps the existing layer without black flash.
+    stream.pause()
+    stream.still(api, camera: "0", at: t0.addingTimeInterval(2))
+    #expect(stream.layer === recLayer)
+
+    // Switching camera automatically replaces the display layer even with default clearDisplayedImage=false.
+    stream.play(api, camera: "1", from: t0)
+    let cam1Layer = stream.layer
+    #expect(cam1Layer !== recLayer)
+    #expect(!stream.hasPicture)
+    #expect(stream.time == nil)
+
+    // Switching from recording to live on the same camera also automatically replaces the layer.
+    stream.live(api, camera: "1", main: true)
+    #expect(stream.layer !== cam1Layer)
+    #expect(!stream.hasPicture)
+}
+
+@MainActor @Test func reviewActivateIsIdempotentSoTabReturnIssuesOnlyOneRequest() throws {
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "tab-return-test")
+    let deck = ReviewDeck()
+    defer { deck.forget(token: nil) }
+
+    let past = Date.now.addingTimeInterval(-300)
+    deck.live = false
+    deck.position = past
+    deck.playing = true
+
+    // Simulates onAppear followed immediately by onChange(of: Session) on tab return.
+    deck.activate(api, ids: ["0", "1"])
+    let firstToken = deck.video.currentRequestTokenForTesting
+    let firstLayer = deck.video.layer
+
+    deck.activate(api, ids: ["0", "1"])
+    #expect(deck.video.currentRequestTokenForTesting == firstToken)
+    #expect(deck.video.layer === firstLayer)
+
+    // Leaving the tab and coming back starts exactly one new request.
+    deck.stop()
+    #expect(!deck.active)
+    deck.activate(api, ids: ["0", "1"])
+    let resumedToken = deck.video.currentRequestTokenForTesting
+    #expect(resumedToken > firstToken)
+    deck.activate(api, ids: ["0", "1"])
+    #expect(deck.video.currentRequestTokenForTesting == resumedToken)
 }

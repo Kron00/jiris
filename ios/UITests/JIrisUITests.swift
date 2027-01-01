@@ -23,18 +23,63 @@ final class JIrisUITests: XCTestCase {
 
     @MainActor
     private func selectTab(_ index: Int, in app: XCUIApplication) {
-        let tab = app.tabBars.buttons.element(boundBy: index)
+        let tab = app.buttons["home.tab.\(index)"]
         XCTAssertTrue(tab.waitForExistence(timeout: 8))
-        let point = app.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: tab.frame.midX, dy: tab.frame.midY))
-        point.tap()
-        if !tab.wait(for: \.isSelected, toEqual: true, timeout: 2) { point.tap() }
+        XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        tab.tap()
+        XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 2))
+    }
+
+    @MainActor
+    func testOnlySelectedTabStreamsAndEventsReuseWallPrefetch() async throws {
+        struct Activity: Decodable {
+            let streams, pictures, firstThree, pages: Int
+        }
+        func activity() async throws -> Activity {
+            let url = try XCTUnwrap(URL(string: "http://localhost:8799/mock/activity"))
+            let (data, _) = try await URLSession.shared.data(from: url)
+            return try JSONDecoder().decode(Activity.self, from: data)
+        }
+        func waitFor(_ condition: (Activity) -> Bool) async throws -> Activity {
+            let deadline = ContinuousClock.now + .seconds(8)
+            var value = try await activity()
+            while !condition(value), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+                value = try await activity()
+            }
+            XCTAssertTrue(condition(value))
+            return value
+        }
+
+        let before = try await activity()
+        let app = login("admin")
+        let wall = try await waitFor { $0.streams > 0 && $0.firstThree >= before.firstThree + 3 }
+        XCTAssertEqual(wall.pictures - before.pictures, 3)
+        XCTAssertEqual(wall.pages - before.pages, 1)
+        XCTAssertFalse(app.buttons["event.0"].exists)
+
+        selectTab(1, in: app)
+        XCTAssertTrue(app.buttons["event.0"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["camera.0"].exists)
+        let events = try await waitFor { $0.streams == 0 }
+        XCTAssertEqual(events.firstThree, wall.firstThree)
+        XCTAssertEqual(events.pages, wall.pages)
+
+        selectTab(2, in: app)
+        _ = try await waitFor { $0.streams > 0 }
+        selectTab(3, in: app)
+        _ = try await waitFor { $0.streams == 0 }
+        XCTAssertFalse(app.buttons["review.playing"].exists)
+        selectTab(0, in: app)
+        _ = try await waitFor { $0.streams > 0 }
+        XCTAssertFalse(app.descendants(matching: .any)["admin.settings"].exists)
     }
 
     @MainActor
     func testViewerOnlySeesThreeTabs() {
         let app = login("viewer")
-        XCTAssertEqual(app.tabBars.buttons.count, 3)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home.tab.'")).count, 3)
+        XCTAssertFalse(app.buttons["home.tab.3"].exists)
         selectTab(1, in: app)
         let event = app.buttons["event.0"]
         XCTAssertTrue(event.waitForExistence(timeout: 8))
@@ -61,13 +106,86 @@ final class JIrisUITests: XCTestCase {
     @MainActor
     func testAdminPlaybackAndSettings() {
         let app = login("admin")
-        XCTAssertEqual(app.tabBars.buttons.count, 4)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home.tab.'")).count, 4)
         selectTab(2, in: app)
-        XCTAssertTrue(app.buttons["review.playing"].waitForExistence(timeout: 18))
+        let playback = app.buttons["review.playing"]
+        XCTAssertTrue(playback.waitForExistence(timeout: 18))
+        XCTAssertLessThanOrEqual(playback.frame.maxY, app.buttons["home.tab.2"].frame.minY)
         selectTab(3, in: app)
         XCTAssertTrue(app.descendants(matching: .any)["admin.settings"].waitForExistence(timeout: 5))
         app.descendants(matching: .any)["admin.settings"].tap()
         XCTAssertTrue(app.textFields["settings.name"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testRecorderKeyboardCoversTabsAndDismissalRestoresThem() {
+        let app = login("admin")
+        selectTab(3, in: app)
+        let settings = app.descendants(matching: .any)["admin.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let field = app.textFields["settings.name"]
+        XCTAssertTrue(field.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        let live = app.buttons["home.tab.0"]
+        XCTAssertTrue(live.isHittable)
+        let bottom = live.frame.maxY
+
+        field.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertTrue(live.waitForNonExistence(timeout: 2))
+        XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY)
+
+        field.typeText("\n")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(live.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(live.frame.maxY, bottom, accuracy: 1)
+    }
+
+    @MainActor
+    func testTabsKeepPushedScreensUntilReselected() {
+        let app = login("admin")
+        app.buttons["wall.menu"].tap()
+        let account = app.descendants(matching: .any)["wall.account"]
+        XCTAssertTrue(account.waitForExistence(timeout: 4))
+        account.tap()
+        let password = app.descendants(matching: .any)["account.password"]
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+
+        selectTab(3, in: app)
+        let settings = app.descendants(matching: .any)["admin.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        let field = app.textFields["settings.name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+
+        selectTab(0, in: app)
+        XCTAssertTrue(password.waitForExistence(timeout: 5))
+        selectTab(0, in: app)
+        XCTAssertTrue(app.buttons["camera.0"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(password.exists)
+
+        selectTab(3, in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        selectTab(3, in: app)
+        XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(field.exists)
+    }
+
+    @MainActor
+    func testReselectingLiveAndEventsScrollsToTop() {
+        let app = login("viewer")
+        for (index, id) in ["camera.0", "event.0"].enumerated() {
+            if index != 0 { selectTab(index, in: app) }
+            let first = app.buttons[id]
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            let top = first.frame.minY
+            app.scrollViews.firstMatch.swipeUp()
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: false, timeout: 4))
+            selectTab(index, in: app)
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            XCTAssertEqual(first.frame.minY, top, accuracy: 2)
+        }
     }
 
     @MainActor
@@ -185,6 +303,8 @@ extension JIrisUITests {
         XCTAssertTrue(picture.wait(for: \.label, toEqual: first, timeout: 10))
         picture.swipeDown()
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        selectTab(1, in: app)
+        XCTAssertTrue(app.buttons["event.0"].waitForExistence(timeout: 8))
     }
 }
 
