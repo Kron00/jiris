@@ -809,6 +809,278 @@ func TestAPNsPrematureCloseUsesExponentialBackoff(t *testing.T) {
 	}
 }
 
+// Regression test: when Apple responds slower than the first-attempt timeout (e.g. 4 s vs 3 s)
+// and overlapping alerts arrive, retiring a pool must not abort healthy in-flight retries or
+// drop any alert.
+func TestAPNsSlowServerOverlappingAlertsNeverDrop(t *testing.T) {
+	var delivered atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/" {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = io.WriteString(w, `{"reason":"MethodNotAllowed"}`)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		// Slower than apnsFirstTimeout (120ms), mirroring 4s Apple response vs 3s first-attempt timeout.
+		select {
+		case <-time.After(220 * time.Millisecond):
+		case <-r.Context().Done():
+			return
+		}
+		delivered.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+
+	db, err := store.Open(filepath.Join(t.TempDir(), "slow.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	who := access.New(db)
+	by := store.Actor{Name: "test"}
+	cam := model.NewCamera("door")
+	cam.Name = "Front door"
+	_ = db.Create(t.Context(), by, "x", store.Cameras, "door", cam)
+	u := model.User{ID: "u0", Username: "owner", Role: "admin"}
+	_ = db.Create(t.Context(), by, "x", store.Users, "u0", u)
+	_, sess, _ := who.NewToken(t.Context(), u, "phone", "admin", false)
+	_ = db.SetPush(t.Context(), store.Push{
+		TokenID: sess.TokenID, Kind: "apns", Address: strings.Repeat("a", 64), Environment: "production",
+	})
+	rule := model.NewAlertRule("r1")
+	rule.Name, rule.CooldownSeconds, rule.Actions = "People", 0, []model.Action{{Kind: "push"}}
+	_ = db.Create(t.Context(), by, "x", store.AlertRules, rule.ID, rule)
+	settings := model.NewSettings("House")
+	settings.Push = makeTestPushSettings(t)
+
+	a := &Alerts{
+		Store:            db,
+		Access:           who,
+		Settings:         func(context.Context) (model.Settings, error) { return settings, nil },
+		Profile:          func() string { return "" },
+		Picture:          func(id string) string { return filepath.Join(t.TempDir(), id+".jpg") },
+		APNs:             srv.URL,
+		apnsTLS:          &tls.Config{RootCAs: srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs},
+		apnsFirstTimeout: 120 * time.Millisecond,
+		apnsRetryTimeout: 5 * time.Second,
+		apnsRetryStep:    20 * time.Millisecond,
+	}
+	a.Init()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done; db.Close() })
+
+	a.Prewarm()
+	time.Sleep(40 * time.Millisecond)
+
+	// Send 3 overlapping alerts staggered across the first-attempt timeout boundary (like 3.2s vs 3s/4s).
+	const total = 3
+	errs := make([]error, total)
+	var wg sync.WaitGroup
+	for i := range total {
+		if i > 0 {
+			time.Sleep(130 * time.Millisecond)
+		}
+		wg.Go(func() {
+			results, err := a.Test(ctx, rule, "door")
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			if len(results) != 1 || !results[0].OK {
+				errs[i] = fmt.Errorf("alert %d failed: %+v", i, results)
+			}
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("alert %d dropped against slow server: %v", i, err)
+		}
+	}
+	if got := delivered.Load(); got != total {
+		t.Fatalf("expected %d delivered alerts, got %d", total, got)
+	}
+}
+
+type outageListener struct {
+	net.Listener
+	down    atomic.Bool
+	mu      sync.Mutex
+	conns   []*outageConn
+	accepts atomic.Int64
+}
+
+type outageConn struct {
+	net.Conn
+	down   *atomic.Bool
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (c *outageConn) Read(p []byte) (int, error) {
+	if c.down.Load() {
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Read(p)
+}
+
+func (c *outageConn) Write(p []byte) (int, error) {
+	if c.down.Load() {
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *outageConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+func (l *outageListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	l.accepts.Add(1)
+	if l.down.Load() {
+		_ = c.Close()
+		return &outageConn{Conn: c, down: &l.down, closed: make(chan struct{})}, nil
+	}
+	oc := &outageConn{Conn: c, down: &l.down, closed: make(chan struct{})}
+	l.mu.Lock()
+	l.conns = append(l.conns, oc)
+	l.mu.Unlock()
+	return oc, nil
+}
+
+func (l *outageListener) dropOpen() {
+	l.mu.Lock()
+	list := l.conns
+	l.conns = nil
+	l.mu.Unlock()
+	for _, c := range list {
+		_ = c.Close()
+	}
+}
+
+// Regression test: alerts sent during a multi-retry outage (both overlapping alerts and a
+// long single-alert outage) keep retrying until the retry deadline and deliver 0-loss once
+// connectivity returns.
+func TestAPNsOutageRecoveryDeliversAllAlerts(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ol := &outageListener{Listener: ln}
+	var warmed atomic.Int64
+	var delivered atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/" {
+			warmed.Add(1)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = io.WriteString(w, `{"reason":"MethodNotAllowed"}`)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		delivered.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.Listener = ol
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	defer ol.dropOpen()
+
+	db, err := store.Open(filepath.Join(t.TempDir(), "outage.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	who := access.New(db)
+	by := store.Actor{Name: "test"}
+	cam := model.NewCamera("door")
+	cam.Name = "Front door"
+	_ = db.Create(t.Context(), by, "x", store.Cameras, "door", cam)
+	u := model.User{ID: "u0", Username: "owner", Role: "admin"}
+	_ = db.Create(t.Context(), by, "x", store.Users, "u0", u)
+	_, sess, _ := who.NewToken(t.Context(), u, "phone", "admin", false)
+	_ = db.SetPush(t.Context(), store.Push{
+		TokenID: sess.TokenID, Kind: "apns", Address: strings.Repeat("a", 64), Environment: "production",
+	})
+	rule := model.NewAlertRule("r1")
+	rule.Name, rule.CooldownSeconds, rule.Actions = "People", 0, []model.Action{{Kind: "push"}}
+	_ = db.Create(t.Context(), by, "x", store.AlertRules, rule.ID, rule)
+	settings := model.NewSettings("House")
+	settings.Push = makeTestPushSettings(t)
+
+	a := &Alerts{
+		Store:            db,
+		Access:           who,
+		Settings:         func(context.Context) (model.Settings, error) { return settings, nil },
+		Profile:          func() string { return "" },
+		Picture:          func(id string) string { return filepath.Join(t.TempDir(), id+".jpg") },
+		APNs:             srv.URL,
+		apnsTLS:          &tls.Config{RootCAs: srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs},
+		apnsFirstTimeout: 120 * time.Millisecond,
+		apnsRetryTimeout: 5 * time.Second,
+		apnsRetryStep:    30 * time.Millisecond,
+		apnsMinBackoff:   50 * time.Millisecond,
+	}
+	a.Init()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); ol.dropOpen(); <-done; db.Close() })
+
+	a.Prewarm()
+	deadline := time.Now().Add(3 * time.Second)
+	for warmed.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("prewarm did not complete")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Start a full outage (drop existing socket + reject all new connections for 700ms).
+	ol.down.Store(true)
+	ol.dropOpen()
+	go func() {
+		time.Sleep(700 * time.Millisecond)
+		ol.down.Store(false)
+	}()
+
+	const total = 4
+	errs := make([]error, total)
+	var wg sync.WaitGroup
+	for i := range total {
+		if i > 0 {
+			time.Sleep(140 * time.Millisecond)
+		}
+		wg.Go(func() {
+			results, err := a.Test(ctx, rule, "door")
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			if len(results) != 1 || !results[0].OK {
+				errs[i] = fmt.Errorf("alert %d failed during outage: %+v", i, results)
+			}
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("alert %d lost during recoverable outage: %v", i, err)
+		}
+	}
+	if got := delivered.Load(); got != total {
+		t.Fatalf("expected %d delivered alerts after outage recovery, got %d", total, got)
+	}
+}
+
 func TestPushConcurrentFanoutAndActionIsolation(t *testing.T) {
 	h := build(t)
 	// Give user "b" access to "door" too so both phones receive pushes for "door".

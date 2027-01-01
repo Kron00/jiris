@@ -53,6 +53,8 @@ type Alerts struct {
 	apnsPingInterval time.Duration
 	apnsPingTimeout  time.Duration
 	apnsFirstTimeout time.Duration
+	apnsRetryTimeout time.Duration
+	apnsRetryStep    time.Duration
 	apnsSustainedAge time.Duration
 	apnsMinBackoff   time.Duration
 
@@ -81,6 +83,7 @@ type Alerts struct {
 	customClient     bool
 	apnsMu           sync.RWMutex
 	pool             *apnsPool
+	retiredPools     []*apnsPool
 	warmMu           sync.Mutex
 	pendingClose     bool
 	pendingSustained bool
@@ -181,12 +184,28 @@ func (p *apnsPool) hasOpenConn(addr string) bool {
 	return !p.retired && p.byAddr[addr] > 0
 }
 
-func (p *apnsPool) retireAndClose() {
+func (p *apnsPool) hasAnyOpenConn() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.conns) > 0
+}
+
+// retire stops idle connection reuse on p without forcibly aborting healthy in-flight
+// streams (such as a slow-but-succeeding retry while another alert's first-attempt
+// timeout rotates the pool).
+func (p *apnsPool) retire() {
 	p.mu.Lock()
 	if p.retired {
 		p.mu.Unlock()
 		return
 	}
+	p.retired = true
+	p.mu.Unlock()
+	p.transport.CloseIdleConnections()
+}
+
+func (p *apnsPool) retireAndClose() {
+	p.mu.Lock()
 	p.retired = true
 	open := make([]*trackedConn, 0, len(p.conns))
 	for tc := range p.conns {
@@ -209,9 +228,14 @@ func (a *Alerts) Run(ctx context.Context) {
 		a.apnsMu.Lock()
 		p := a.pool
 		a.pool = nil
+		retired := a.retiredPools
+		a.retiredPools = nil
 		a.apnsMu.Unlock()
 		if p != nil {
 			p.retireAndClose()
+		}
+		for _, old := range retired {
+			old.retireAndClose()
 		}
 	}()
 	for {
@@ -249,6 +273,20 @@ func (a *Alerts) firstAttemptTimeout() time.Duration {
 		return a.apnsFirstTimeout
 	}
 	return 3 * time.Second
+}
+
+func (a *Alerts) retryWindow() time.Duration {
+	if a.apnsRetryTimeout > 0 {
+		return a.apnsRetryTimeout
+	}
+	return 40 * time.Second
+}
+
+func (a *Alerts) retryStep() time.Duration {
+	if a.apnsRetryStep > 0 {
+		return a.apnsRetryStep
+	}
+	return 100 * time.Millisecond
 }
 
 func (a *Alerts) sustainedConnAge() time.Duration {
@@ -331,9 +369,9 @@ func (a *Alerts) currentAPNsClient() (*apnsPool, *http.Client) {
 	return nil, a.Client
 }
 
-// replaceAPNsPool swaps out a dead/broken pool for a fresh HTTP/2 transport exactly once
-// across concurrent push goroutines, closing the retired pool's connections to unblock any
-// sibling sends waiting on the same dead socket.
+// replaceAPNsPool swaps out a stale/broken pool for a fresh HTTP/2 transport once across
+// concurrent push goroutines. It retires idle connections on the old pool without killing
+// healthy in-flight retries that may still be waiting on a slow APNs response.
 func (a *Alerts) replaceAPNsPool(failed *apnsPool) *apnsPool {
 	a.apnsMu.Lock()
 	if a.pool == nil {
@@ -347,9 +385,25 @@ func (a *Alerts) replaceAPNsPool(failed *apnsPool) *apnsPool {
 	}
 	fresh := a.newAPNsPool()
 	a.pool = fresh
+	// Prune already-drained retired pools so shutdown only needs to close live leftovers.
+	kept := a.retiredPools[:0]
+	for _, old := range a.retiredPools {
+		if old.hasAnyOpenConn() {
+			kept = append(kept, old)
+		}
+	}
+	a.retiredPools = append(kept, failed)
 	a.apnsMu.Unlock()
-	failed.retireAndClose()
+	failed.retire()
 	return fresh
+}
+
+// scheduleWarmRetry asks maintainAPNs to schedule a backed-off background warm-up when a
+// fresh-pool push fails (e.g. during a transient WAN outage), so the next alert after the
+// outage recovers hits a warm connection.
+func (a *Alerts) scheduleWarmRetry() {
+	a.apnsActive.Store(true)
+	a.onAPNsConnClosed(0, false)
 }
 
 func (a *Alerts) onAPNsConnClosed(lifetime time.Duration, hadPush bool) {
@@ -938,15 +992,48 @@ func (a *Alerts) apns(ctx context.Context, pushSettings *model.PushSettings, bea
 	endpoint := host + "/3/device/" + target.Address
 	topic := pushSettings.Topic
 
-	var retriedConn, retriedToken bool
-	for {
+	deadline := time.Now().Add(a.retryWindow())
+	step := a.retryStep()
+	maxPause := max(step*10, time.Second)
+	pause := time.Duration(0)
+	var retriedToken bool
+
+	waitRetry := func() bool {
+		if pause == 0 {
+			pause = step
+			return ctx.Err() == nil && time.Now().Before(deadline)
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false
+		}
+		delay := min(pause, remaining)
+		pause = min(pause*2, maxPause)
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return time.Now().Before(deadline)
+		}
+	}
+
+	for attempt := 0; ; attempt++ {
 		pool, client := a.currentAPNsClient()
 		reqCtx := ctx
 		var cancelAttempt context.CancelFunc
-		if !retriedConn && pool != nil {
-			// Fail fast if a pooled HTTP/2 connection went silently dead (no TCP RST),
-			// then retry immediately on a fresh transport.
+		if attempt == 0 && pool != nil {
+			// Cap only the first attempt on a pooled connection so a silently dead H2 socket
+			// fails over at ~3 s, while retries allow slow Apple responses (> 3 s) to complete.
 			reqCtx, cancelAttempt = context.WithTimeout(ctx, a.firstAttemptTimeout())
+		} else if rem := time.Until(deadline); rem > 0 {
+			reqCtx, cancelAttempt = context.WithTimeout(ctx, rem)
+		} else {
+			if attempt > 0 && ctx.Err() == nil {
+				a.scheduleWarmRetry()
+			}
+			return errors.New("cannot reach Apple: retry deadline exceeded")
 		}
 		r, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(data))
 		if err != nil {
@@ -968,12 +1055,16 @@ func (a *Alerts) apns(ctx context.Context, pushSettings *model.PushSettings, bea
 			if cancelAttempt != nil {
 				cancelAttempt()
 			}
-			if !retriedConn && ctx.Err() == nil && (attemptTimedOut || (pool != nil && pool.isRetired()) || retryableAPNsError(err)) {
-				retriedConn = true
-				if pool != nil {
+			if attempt > 0 && ctx.Err() == nil {
+				a.scheduleWarmRetry()
+			}
+			if ctx.Err() == nil && (attemptTimedOut || (pool != nil && pool.isRetired()) || retryableAPNsError(err)) {
+				if pool != nil && (attempt == 0 || pool.hasAnyOpenConn()) {
 					a.replaceAPNsPool(pool)
 				}
-				continue
+				if waitRetry() {
+					continue
+				}
 			}
 			return fmt.Errorf("cannot reach Apple: %w", err)
 		}
@@ -996,12 +1087,13 @@ func (a *Alerts) apns(ctx context.Context, pushSettings *model.PushSettings, bea
 		if cancelAttempt != nil {
 			cancelAttempt()
 		}
-		if !retriedConn && ctx.Err() == nil && w.StatusCode == http.StatusBadRequest && why.Reason == "IdleTimeout" {
-			retriedConn = true
+		if ctx.Err() == nil && w.StatusCode == http.StatusBadRequest && why.Reason == "IdleTimeout" {
 			if pool != nil {
 				a.replaceAPNsPool(pool)
 			}
-			continue
+			if waitRetry() {
+				continue
+			}
 		}
 		if !retriedToken && ctx.Err() == nil && w.StatusCode == http.StatusForbidden && why.Reason == "ExpiredProviderToken" {
 			retriedToken = true
@@ -1020,6 +1112,14 @@ func (a *Alerts) apns(ctx context.Context, pushSettings *model.PushSettings, bea
 
 func retryableAPNsError(err error) bool {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return true
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
 		return true
 	}
 	var netErr net.Error
