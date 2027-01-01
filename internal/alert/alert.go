@@ -116,10 +116,12 @@ type apnsPool struct {
 	client    *http.Client
 	pushSeq   atomic.Int64
 
-	mu      sync.Mutex
-	retired bool
-	conns   map[*trackedConn]struct{}
-	byAddr  map[string]int
+	mu        sync.Mutex
+	retired   bool
+	closed    bool
+	reapTimer *time.Timer
+	conns     map[*trackedConn]struct{}
+	byAddr    map[string]int
 }
 
 type trackedConn struct {
@@ -191,15 +193,18 @@ func (p *apnsPool) hasAnyOpenConn() bool {
 }
 
 // retire stops idle connection reuse on p without forcibly aborting healthy in-flight
-// streams (such as a slow-but-succeeding retry while another alert's first-attempt
-// timeout rotates the pool).
-func (p *apnsPool) retire() {
+// streams, then reaps any remaining connections once reapAfter elapses so retired pools
+// do not leak idle HTTP/2 sockets forever.
+func (p *apnsPool) retire(reapAfter time.Duration) {
 	p.mu.Lock()
 	if p.retired {
 		p.mu.Unlock()
 		return
 	}
 	p.retired = true
+	if reapAfter > 0 {
+		p.reapTimer = time.AfterFunc(reapAfter, p.retireAndClose)
+	}
 	p.mu.Unlock()
 	p.transport.CloseIdleConnections()
 }
@@ -207,6 +212,15 @@ func (p *apnsPool) retire() {
 func (p *apnsPool) retireAndClose() {
 	p.mu.Lock()
 	p.retired = true
+	if p.reapTimer != nil {
+		p.reapTimer.Stop()
+		p.reapTimer = nil
+	}
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.closed = true
 	open := make([]*trackedConn, 0, len(p.conns))
 	for tc := range p.conns {
 		open = append(open, tc)
@@ -394,7 +408,7 @@ func (a *Alerts) replaceAPNsPool(failed *apnsPool) *apnsPool {
 	}
 	a.retiredPools = append(kept, failed)
 	a.apnsMu.Unlock()
-	failed.retire()
+	failed.retire(a.retryWindow() + time.Second)
 	return fresh
 }
 

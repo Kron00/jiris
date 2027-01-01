@@ -1081,6 +1081,146 @@ func TestAPNsOutageRecoveryDeliversAllAlerts(t *testing.T) {
 	}
 }
 
+type activeConnListener struct {
+	net.Listener
+	accepts atomic.Int64
+	active  atomic.Int64
+}
+
+type activeTrackedConn struct {
+	net.Conn
+	active *atomic.Int64
+	once   sync.Once
+}
+
+func (c *activeTrackedConn) Close() error {
+	c.once.Do(func() { c.active.Add(-1) })
+	return c.Conn.Close()
+}
+
+func (l *activeConnListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	l.accepts.Add(1)
+	l.active.Add(1)
+	return &activeTrackedConn{Conn: c, active: &l.active}, nil
+}
+
+// Regression test: when slow APNs responses (> first-attempt timeout) rotate pools across
+// several alerts, retired pools must be reaped after the retry window so open connections
+// return to 1 instead of leaking indefinitely.
+func TestAPNsSlowServerReapsRetiredPools(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	al := &activeConnListener{Listener: ln}
+	var delivered atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/" {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = io.WriteString(w, `{"reason":"MethodNotAllowed"}`)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-time.After(140 * time.Millisecond):
+		case <-r.Context().Done():
+			return
+		}
+		delivered.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.Listener = al
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+
+	db, err := store.Open(filepath.Join(t.TempDir(), "reap.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	who := access.New(db)
+	by := store.Actor{Name: "test"}
+	cam := model.NewCamera("door")
+	cam.Name = "Front door"
+	_ = db.Create(t.Context(), by, "x", store.Cameras, "door", cam)
+	u := model.User{ID: "u0", Username: "owner", Role: "admin"}
+	_ = db.Create(t.Context(), by, "x", store.Users, "u0", u)
+	_, sess, _ := who.NewToken(t.Context(), u, "phone", "admin", false)
+	_ = db.SetPush(t.Context(), store.Push{
+		TokenID: sess.TokenID, Kind: "apns", Address: strings.Repeat("a", 64), Environment: "production",
+	})
+	rule := model.NewAlertRule("r1")
+	rule.Name, rule.CooldownSeconds, rule.Actions = "People", 0, []model.Action{{Kind: "push"}}
+	_ = db.Create(t.Context(), by, "x", store.AlertRules, rule.ID, rule)
+	settings := model.NewSettings("House")
+	settings.Push = makeTestPushSettings(t)
+
+	a := &Alerts{
+		Store:            db,
+		Access:           who,
+		Settings:         func(context.Context) (model.Settings, error) { return settings, nil },
+		Profile:          func() string { return "" },
+		Picture:          func(id string) string { return filepath.Join(t.TempDir(), id+".jpg") },
+		APNs:             srv.URL,
+		apnsTLS:          &tls.Config{RootCAs: srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs},
+		apnsFirstTimeout: 80 * time.Millisecond,
+		apnsRetryTimeout: 400 * time.Millisecond,
+		apnsRetryStep:    15 * time.Millisecond,
+	}
+	a.Init()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done; db.Close() })
+
+	a.Prewarm()
+	time.Sleep(30 * time.Millisecond)
+
+	const total = 6
+	errs := make([]error, total)
+	var wg sync.WaitGroup
+	for i := range total {
+		if i > 0 {
+			time.Sleep(90 * time.Millisecond)
+		}
+		wg.Go(func() {
+			results, err := a.Test(ctx, rule, "door")
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			if len(results) != 1 || !results[0].OK {
+				errs[i] = fmt.Errorf("alert %d failed: %+v", i, results)
+			}
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("alert %d failed: %v", i, err)
+		}
+	}
+	if got := delivered.Load(); got != total {
+		t.Fatalf("expected %d delivered alerts, got %d", total, got)
+	}
+	if accepts := al.accepts.Load(); accepts < 2 {
+		t.Fatalf("expected slow responses to rotate pools (>= 2 accepts), got %d", accepts)
+	}
+
+	// Wait past retryWindow (400ms) + 1s reap grace and verify retired pools' connections close back to 1.
+	deadline := time.Now().Add(3 * time.Second)
+	for al.active.Load() != 1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("retired pools leaked connections: active=%d total_accepts=%d", al.active.Load(), al.accepts.Load())
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
 func TestPushConcurrentFanoutAndActionIsolation(t *testing.T) {
 	h := build(t)
 	// Give user "b" access to "door" too so both phones receive pushes for "door".
