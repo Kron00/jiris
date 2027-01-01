@@ -216,8 +216,10 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 			args, files.Graphics = append(args, "-hwaccel", "vaapi", "-hwaccel_device", graphics), graphics
 		}
 	}
-	// Output full-range BT.601 YUV420p (1.5 bytes/px instead of 3): skips YUV->RGB in ffmpeg on
-	// every idle frame, feeds pure luma directly to motion detection, and matches JFIF/cropYUVToRGB.
+	// Output full-range BT.601 YUV420p (1.5 bytes/px instead of 3): keeps native aspect ratio up to
+	// 1280x720, feeds pure luma directly to motion detection, and matches JFIF/cropYUVToRGB colors.
+	// On BT.709 HD streams the matrix conversion adds ~0.3 ms/frame vs unmatrixed scaling in exchange
+	// for accurate colors matching RGB24.
 	vf := fmt.Sprintf("scale=%d:%d:flags=area:out_color_matrix=bt601:out_range=pc,format=yuvj420p", width, height)
 	args = append(args, "-threads", "1", "-flags", "low_delay", "-fflags", "nobuffer", "-probesize", "65536", "-analyzeduration", "0", "-use_wallclock_as_timestamps", "1",
 		"-f", format, "-i", "pipe:0", "-an", "-fps_mode", "passthrough", "-vf", vf,

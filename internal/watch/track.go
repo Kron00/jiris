@@ -136,6 +136,11 @@ func (k *tracker) addDetections(dets []detection, now time.Time) (live, ended []
 			if group(d.Label) != t.group {
 				continue
 			}
+			// Crop vehicle boxes may only keep an already-live moving vehicle event alive;
+			// they never touch parked/unconfirmed vehicle tracks.
+			if d.clipped && needsMove(d.Label) && t.event == nil {
+				continue
+			}
 			// Match against both last position and velocity-predicted position so sudden stops
 			// and fast sprints both stay linked.
 			o := max(overlap(t.box, d.Box.Box), overlap(pred, d.Box.Box))
@@ -163,7 +168,7 @@ func (k *tracker) addDetections(dets []detection, now time.Time) (live, ended []
 		p.t.see(dets[p.i], now, k.zones)
 	}
 	for i, d := range dets {
-		if used[i] {
+		if used[i] || (d.clipped && needsMove(d.Label)) {
 			continue
 		}
 		t := &track{group: group(d.Label), votes: map[string]float64{}, box: d.Box.Box, start: d.Box.Box, first: now, still: now, stillBox: d.Box.Box, entered: map[string]time.Time{}}
@@ -198,10 +203,16 @@ func (k *tracker) addDetections(dets []detection, now time.Time) (live, ended []
 }
 
 // isCandidate says whether a newly forming, unconfirmed track should keep burst detection active.
-// Bounded to 2 seconds from first sighting and excluded for known parked objects so stationary
-// vehicles cannot keep the detector spinning after motion stops.
+// Bounded to 2 seconds from first sighting and excluded for known parked objects and crop-only
+// vehicle sightings so stationary vehicles cannot keep the detector spinning after motion stops.
 func isCandidate(t *track, now time.Time) bool {
-	return t.event == nil && !t.known && now.Sub(t.last) < time.Second && now.Sub(t.first) < 2*time.Second
+	if t.event != nil || t.known || now.Sub(t.last) >= time.Second || now.Sub(t.first) >= 2*time.Second {
+		return false
+	}
+	if needsMove(t.label()) && t.unclippedHits == 0 {
+		return false
+	}
+	return true
 }
 
 // hasCandidate says whether an unconfirmed track is actively forming (keeps burst FPS on).

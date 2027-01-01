@@ -383,6 +383,76 @@ func TestWalkerPastParkedCarNoFalseCarEvent(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("neighboring_fixed_cars_fluctuating_crop_scores", func(t *testing.T) {
+		// Two neighbouring stationary cars whose unclipped crop detections fluctuate across
+		// min_score=0.60 as the sliding crop passes, while one weak full-frame car hovers at 0.58.
+		// Crop vehicle boxes must neither transfer score to lift 0.58 over 0.60 nor move/start tracks.
+		k := &tracker{}
+		now := time.Now()
+		weakFullCarA := detect.Box{Label: "car", Score: 0.58, Box: [4]float64{0.18, 0.42, 0.16, 0.22}}
+		for i := range 20 {
+			now = now.Add(150 * time.Millisecond)
+			x0 := 100 + i*24
+			roi := image.Rect(x0, 180, x0+440, 620)
+			// Unclipped crop boxes (well inside the 5% margin) for two adjacent parked cars
+			// whose scores oscillate above and below min_score=0.60.
+			var cropBoxes []detect.Box
+			if i%2 == 0 {
+				cropBoxes = append(cropBoxes, detect.Box{Label: "car", Score: 0.74, Box: [4]float64{0.18, 0.26, 0.36, 0.36}})
+				cropBoxes = append(cropBoxes, detect.Box{Label: "car", Score: 0.54, Box: [4]float64{0.46, 0.28, 0.34, 0.34}})
+			} else {
+				cropBoxes = append(cropBoxes, detect.Box{Label: "car", Score: 0.52, Box: [4]float64{0.18, 0.26, 0.36, 0.36}})
+				cropBoxes = append(cropBoxes, detect.Box{Label: "car", Score: 0.78, Box: [4]float64{0.46, 0.28, 0.34, 0.34}})
+			}
+			dets := remapAndMerge([]detect.Box{weakFullCarA}, []roiDetections{{roi: roi, boxes: cropBoxes}}, 1280, 720)
+			// Apply default min_score=0.60 filter just like look.found().
+			filtered := dets[:0]
+			for _, d := range dets {
+				if d.Score >= 0.60 {
+					filtered = append(filtered, d)
+				}
+			}
+			live, _ := k.addDetections(filtered, now)
+			for _, tr := range live {
+				if tr.label() == "car" {
+					t.Fatalf("frame %d: fluctuating crop vehicle scores fired false car event: %+v", i, tr)
+				}
+			}
+		}
+	})
+
+	t.Run("overlapping_fixed_full_frame_cars_swapping_scores", func(t *testing.T) {
+		// Two overlapping stationary full-frame cars (one nested >85% inside a larger rear/side car
+		// with IoU < 0.55) whose scores swap 0.72/0.70 <-> 0.71/0.74 must NOT collapse into one
+		// jumping box that triggers a false moving-car event.
+		k := &tracker{}
+		now := time.Now()
+		bigCar := [4]float64{0.20, 0.35, 0.30, 0.30}   // area 0.090
+		innerCar := [4]float64{0.22, 0.42, 0.20, 0.20} // area 0.040, IoU 0.44, containment 1.0
+		roi := image.Rect(640, 180, 1000, 540)         // unrelated motion ROI on the right
+		for i := range 20 {
+			now = now.Add(150 * time.Millisecond)
+			sBig, sInner := 0.72, 0.70
+			if i%2 == 1 {
+				sBig, sInner = 0.71, 0.74
+			}
+			full := []detect.Box{
+				{Label: "car", Score: sBig, Box: bigCar},
+				{Label: "car", Score: sInner, Box: innerCar},
+			}
+			dets := remapAndMerge(full, []roiDetections{{roi: roi, boxes: nil}}, 1280, 720)
+			if len(dets) != 2 {
+				t.Fatalf("frame %d: overlapping full-frame cars collapsed to %d: %+v", i, len(dets), dets)
+			}
+			live, _ := k.addDetections(dets, now)
+			for _, tr := range live {
+				if tr.label() == "car" {
+					t.Fatalf("frame %d: swapping full-frame car scores fired false car event: %+v", i, tr)
+				}
+			}
+		}
+	})
 }
 
 // fixedCarDetector returns one stationary parked car on every full-frame request and counts all calls.

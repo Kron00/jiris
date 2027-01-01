@@ -75,8 +75,8 @@ For agents. Update it when you finish a part.
   at 15 FPS on new motion with a latest-frame slot and 2-hit fast confirmation (>= 120 ms) for clear sightings, and
   publishes YCbCr thumbnails atomically before syncing durability in the background. On 16:9 distant-person
   scenes (`detector/evaluate.py --distant`), `mobiledet-320` person AP50 jumped from 0.16 to 0.39 day
-  (0.12 to 0.30 night) and `dfine-n-640` from 0.33 to 0.56 day (0.25 to 0.38 night); first-person
-  frame-to-event latency dropped from 614 ms to 148 ms.
+  (0.12 to 0.30 night) and `dfine-n-640` from 0.33 to 0.55 day (0.25 to 0.38 night); first-person
+  frame-to-event latency dropped from 614 ms to 150 ms.
 
 ## Next
 

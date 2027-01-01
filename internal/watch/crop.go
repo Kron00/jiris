@@ -240,12 +240,13 @@ type roiDetections struct {
 
 // remapAndMerge maps crop-space detections back to full-frame [0,1] coordinates and merges
 // them with full-frame detections:
-//   - Clipped crop fragments touching an interior crop border are unconditionally dropped whenever
-//     a full-frame detection of the same group overlaps or contains them (regardless of score),
-//     transferring any higher crop score to the unclipped full-frame box.
-//   - Surviving clipped crop detections keep clipped=true so the tracker never treats crop-edge
-//     sliding as object motion.
-//   - Nested same-group detections (e.g. a tight torso box inside a full-body box) are collapsed.
+//   - For needsMove labels (vehicles), every ROI crop box is marked clipped=true so only
+//     full-frame detections can set vehicle position/movement or start vehicle events, full-frame
+//     boxes sort ahead of crop boxes, and crop scores are never transferred onto full-frame vehicles.
+//   - Clipped crop fragments touching an interior crop border (within 5%) are unconditionally
+//     dropped whenever a full-frame detection of the same group overlaps or contains them.
+//   - Nested same-group detections are collapsed only when at least one box came from a crop,
+//     preserving distinct overlapping full-frame detections (such as adjacent parked cars).
 func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []detection {
 	type candidate struct {
 		box     detect.Box
@@ -276,10 +277,12 @@ func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []de
 		cutRight := rd.roi.Max.X < srcW
 		cutBottom := rd.roi.Max.Y < srcH
 		for _, b := range rd.boxes {
-			clipped := (cutLeft && b.Box[0] < 0.02) ||
-				(cutTop && b.Box[1] < 0.02) ||
-				(cutRight && b.Box[0]+b.Box[2] > 0.98) ||
-				(cutBottom && b.Box[1]+b.Box[3] > 0.98)
+			vehicle := needsMove(b.Label)
+			clipped := vehicle ||
+				(cutLeft && b.Box[0] < 0.05) ||
+				(cutTop && b.Box[1] < 0.05) ||
+				(cutRight && b.Box[0]+b.Box[2] > 0.95) ||
+				(cutBottom && b.Box[1]+b.Box[3] > 0.95)
 			mapped := [4]float64{
 				rx + b.Box[0]*rw,
 				ry + b.Box[1]*rh,
@@ -292,8 +295,9 @@ func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []de
 			}
 			b.Box = t
 			if clipped {
-				// Drop clipped crop fragments whenever any full-frame box of the same group
-				// overlaps or contains them, regardless of whether the crop scored higher.
+				// Drop clipped crop fragments (and all crop vehicle boxes overlapping a
+				// full-frame vehicle) unconditionally, regardless of whether the crop scored
+				// higher. Never transfer crop scores onto full-frame vehicles.
 				g := group(b.Label)
 				suppressed := false
 				for i := range fullList {
@@ -302,7 +306,7 @@ func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []de
 						continue
 					}
 					if overlap(b.Box, f.box.Box) > 0.45 || containment(b.Box, f.box.Box) > 0.65 {
-						if b.Score > f.box.Score && b.Label == f.box.Label {
+						if !vehicle && b.Score > f.box.Score && b.Label == f.box.Label {
 							f.box.Score = b.Score
 						}
 						suppressed = true
@@ -319,18 +323,19 @@ func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []de
 	all := make([]candidate, 0, len(fullList)+len(roiList))
 	all = append(all, fullList...)
 	all = append(all, roiList...)
-	// Prefer unclipped boxes first when scores are similar, otherwise highest score first.
+	// Strict weak ordering: unclipped boxes (all full-frame + unclipped non-vehicle crops)
+	// always sort ahead of clipped boxes (edge-clipped crops + all vehicle crops), then by score.
 	slices.SortFunc(all, func(a, b candidate) int {
-		sa, sb := a.box.Score, b.box.Score
-		if a.clipped && !b.clipped {
-			sa -= 0.15
-		} else if b.clipped && !a.clipped {
-			sb -= 0.15
+		if a.clipped != b.clipped {
+			if !a.clipped {
+				return -1
+			}
+			return 1
 		}
-		if sa > sb {
+		if a.box.Score > b.box.Score {
 			return -1
 		}
-		if sa < sb {
+		if a.box.Score < b.box.Score {
 			return 1
 		}
 		return 0
@@ -338,6 +343,7 @@ func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []de
 	kept := make([]candidate, 0, len(all))
 	for _, c := range all {
 		g := group(c.box.Label)
+		vehicle := needsMove(c.box.Label)
 		areaC := c.box.Box[2] * c.box.Box[3]
 		dup := false
 		for i := range kept {
@@ -346,24 +352,26 @@ func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []de
 				continue
 			}
 			if overlap(k.box.Box, c.box.Box) > 0.55 {
-				if c.box.Score > k.box.Score && c.box.Label == k.box.Label {
+				if !(vehicle && c.fromROI && !k.fromROI) && c.box.Score > k.box.Score && c.box.Label == k.box.Label {
 					k.box.Score = c.box.Score
 				}
 				dup = true
 				break
 			}
-			// Collapse nested boxes on the same object (e.g. tight torso/body box nested inside
-			// a looser full-body box) while keeping distinct small people in front of large ones.
-			areaK := k.box.Box[2] * k.box.Box[3]
-			if areaC > 0 && areaK > 0 {
-				nested := max(containment(c.box.Box, k.box.Box), containment(k.box.Box, c.box.Box))
-				ratio := min(areaC, areaK) / max(areaC, areaK)
-				if nested > 0.85 && ratio >= 0.20 {
-					if c.box.Score > k.box.Score && c.box.Label == k.box.Label {
-						k.box.Score = c.box.Score
+			// Collapse nested boxes only when at least one box came from a crop, so two
+			// overlapping stationary full-frame cars do not swap and trigger false motion.
+			if (c.fromROI || k.fromROI) && areaC > 0 {
+				areaK := k.box.Box[2] * k.box.Box[3]
+				if areaK > 0 {
+					nested := max(containment(c.box.Box, k.box.Box), containment(k.box.Box, c.box.Box))
+					ratio := min(areaC, areaK) / max(areaC, areaK)
+					if nested > 0.85 && ratio >= 0.20 {
+						if !(vehicle && c.fromROI && !k.fromROI) && c.box.Score > k.box.Score && c.box.Label == k.box.Label {
+							k.box.Score = c.box.Score
+						}
+						dup = true
+						break
 					}
-					dup = true
-					break
 				}
 			}
 		}

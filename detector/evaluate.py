@@ -108,52 +108,62 @@ def _containment(a, b):
     return (iw * ih) / area_a if area_a > 0 else 0.0
 
 
+def _needs_move(label):
+    return label in ("car", "truck", "bus", "bicycle", "motorcycle", "boat")
+
+
 def _merge(full, crop_items):
-    """Same remap/merge logic as internal/watch/crop.go: clipped crop fragments are dropped
-    unconditionally when overlapping a full-frame box, and nested same-group boxes collapse."""
+    """Same remap/merge logic as internal/watch/crop.go: clipped crop fragments (and crop
+    vehicles overlapping full-frame vehicles) are dropped unconditionally, crop scores are never
+    transferred onto full-frame vehicles, and nested boxes only collapse when at least one box
+    came from a crop."""
     full_list = [dict(b) for b in full]
     roi_list = []
     for box, clipped in crop_items:
-        if clipped:
+        vehicle = _needs_move(box["label"])
+        eff_clipped = vehicle or clipped
+        if eff_clipped:
             g = _group(box["label"])
             suppressed = False
             for fb in full_list:
                 if _group(fb["label"]) != g or fb["score"] < 0.25:
                     continue
                 if overlap(box["box"], fb["box"]) > 0.45 or _containment(box["box"], fb["box"]) > 0.65:
-                    if box["score"] > fb["score"] and box["label"] == fb["label"]:
+                    if not vehicle and box["score"] > fb["score"] and box["label"] == fb["label"]:
                         fb["score"] = box["score"]
                     suppressed = True
                     break
             if suppressed:
                 continue
-        roi_list.append((dict(box), clipped))
-    merged = [(b, False) for b in full_list] + roi_list
-    merged.sort(key=lambda item: -(item[0]["score"] - (0.15 if item[1] else 0.0)))
+        roi_list.append((dict(box), True, eff_clipped))
+    merged = [(b, False, False) for b in full_list] + roi_list
+    merged.sort(key=lambda item: (1 if item[2] else 0, -item[0]["score"]))
     kept = []
-    for box, clipped in merged:
+    for box, from_roi, clipped in merged:
         g = _group(box["label"])
+        vehicle = _needs_move(box["label"])
         area_c = box["box"][2] * box["box"][3]
         dup = False
-        for kbox, _ in kept:
+        for kbox, k_roi, _ in kept:
             if _group(kbox["label"]) != g:
                 continue
             if overlap(kbox["box"], box["box"]) > 0.55:
-                if box["score"] > kbox["score"] and box["label"] == kbox["label"]:
+                if not (vehicle and from_roi and not k_roi) and box["score"] > kbox["score"] and box["label"] == kbox["label"]:
                     kbox["score"] = box["score"]
                 dup = True
                 break
-            area_k = kbox["box"][2] * kbox["box"][3]
-            if area_c > 0 and area_k > 0:
-                nested = max(_containment(box["box"], kbox["box"]), _containment(kbox["box"], box["box"]))
-                ratio = min(area_c, area_k) / max(area_c, area_k)
-                if nested > 0.85 and ratio >= 0.20:
-                    if box["score"] > kbox["score"] and box["label"] == kbox["label"]:
-                        kbox["score"] = box["score"]
-                    dup = True
-                    break
+            if (from_roi or k_roi) and area_c > 0:
+                area_k = kbox["box"][2] * kbox["box"][3]
+                if area_k > 0:
+                    nested = max(_containment(box["box"], kbox["box"]), _containment(kbox["box"], box["box"]))
+                    ratio = min(area_c, area_k) / max(area_c, area_k)
+                    if nested > 0.85 and ratio >= 0.20:
+                        if not (vehicle and from_roi and not k_roi) and box["score"] > kbox["score"] and box["label"] == kbox["label"]:
+                            kbox["score"] = box["score"]
+                        dup = True
+                        break
         if not dup:
-            kept.append((box, clipped))
+            kept.append((box, from_roi, clipped))
     return [k[0] for k in kept]
 
 
@@ -191,8 +201,8 @@ def _infer_with_rois(engine, image, blobs, size):
         elapsed += (time.perf_counter() - t1) * 1000
         for cb in raw:
             bx, by, bw, bh = cb["box"]
-            clipped = ((x0 > 0 and bx < 0.02) or (y0 > 0 and by < 0.02)
-                       or (x1 < w and bx + bw > 0.98) or (y1 < h and by + bh > 0.98))
+            clipped = ((x0 > 0 and bx < 0.05) or (y0 > 0 and by < 0.05)
+                       or (x1 < w and bx + bw > 0.95) or (y1 < h and by + bh > 0.95))
             crop_items.append(({
                 "label": cb["label"],
                 "score": cb["score"],
