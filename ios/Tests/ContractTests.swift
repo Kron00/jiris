@@ -507,6 +507,45 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(EventFilter(label: "horse").query.contains(URLQueryItem(name: "label", value: "horse")))
 }
 
+@Test func detectionAlertsLeadWithTheCameraEvenWithoutAPicture() {
+    for word in L.labels + ["other"] {
+        let content = UNMutableNotificationContent()
+        content.userInfo = [
+            "camera_id": "porch", "event_id": "101",
+            "aps": ["alert": [
+                "title-loc-key": "push.\(word).title", "loc-key": "push.\(word).body", "loc-args": ["Porch"],
+            ] as [String: Any]],
+        ]
+        #expect(PushInfo.prepare(content) == word)
+        #expect(content.title == "Porch")
+        #expect(content.body == L.boxLabel(word))
+        #expect(content.threadIdentifier == "porch")
+    }
+}
+
+@Test func notificationLayoutRespectsRecorderFallbacks() {
+    let content = UNMutableNotificationContent()
+    content.title = L.activity
+    content.body = L.person
+    content.threadIdentifier = "existing"
+    content.userInfo = ["camera_id": "porch", "aps": ["alert": ["loc-key": "push.person.body"]]]
+    #expect(PushInfo.prepare(content) == "person")
+    #expect(content.threadIdentifier == "existing")
+    #expect(content.title == L.activity && content.body == L.person)
+
+    content.title = L.cameraOffline
+    content.body = "Garden"
+    content.userInfo = ["aps": ["alert": [
+        "loc-key": "push.camera_offline.body", "loc-args": ["Garden"],
+    ] as [String: Any]]]
+    #expect(PushInfo.prepare(content) == nil)
+    #expect(content.title == L.cameraOffline && content.body == "Garden")
+
+    content.userInfo = ["aps": ["alert": ["loc-key": "push.person.body", "title-loc-key": "push.car.title"]]]
+    #expect(PushInfo.prepare(content) == nil)
+    #expect(content.title == L.activity && content.body == L.alertFallback)
+}
+
 @Test func thumbnailGeometryIsValidatedBeforeClipping() throws {
     let good = try #require(DetectionBox(" 0.4895, 0.0921,0.3062,0.9052 "))
     #expect(good.bounds == CGRect(x: 0.4895, y: 0.0921, width: 0.3062, height: 0.9052))
@@ -544,6 +583,28 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(crop.applying(CGAffineTransform(scaleX: size.width, y: size.height)).contains(tag))
 }
 
+@Test func notificationCropFramesTheUpperBodyInASquare() throws {
+    let frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+    for size in [CGSize(width: 1024, height: 576), CGSize(width: 360, height: 640), CGSize(width: 80, height: 80)] {
+        for header in ["0,0,1,1", "0.95,0.97,0.05,0.03", "0.1,0,0.15,1", "0.3,0.3,0.5,0.2"] {
+            let box = try #require(DetectionBox(header))
+            for person in [true, false] {
+                let crop = box.notificationPreview(in: size, person: person)
+                #expect(frame.insetBy(dx: -1e-6, dy: -1e-6).contains(crop))
+                #expect(abs(crop.width * size.width - crop.height * size.height) < 1e-6)
+                #expect(crop.intersects(box.bounds))
+            }
+        }
+    }
+    let size = CGSize(width: 1000, height: 600)
+    let box = try #require(DetectionBox("0.4,0.2,0.12,0.6"))
+    let crop = box.notificationPreview(in: size, person: true)
+    #expect(abs(crop.midX - box.bounds.midX) < 0.001)
+    #expect(crop.minY < box.bounds.minY && crop.maxY > box.bounds.midY)
+    #expect(crop.maxY < box.bounds.maxY)
+    #expect(box.notificationPreview(in: size, person: false).contains(box.bounds))
+}
+
 @Test func damagedPhotoStillDeliversTheAlertExactlyOnce() throws {
     let original = UNMutableNotificationContent()
     original.title = L.person
@@ -576,12 +637,12 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     let source = try #require(CGImageSourceCreateWithData(bytes, nil))
     let url = try #require(URL(string: "https://jiris.example.com/api/v1/events/1/thumbnail"))
     func decode(
-        _ word: String, _ header: String?, width: CGFloat = 150, showTag: Bool = true
+        _ word: String, _ header: String?, width: CGFloat = 150, style: DetectionPicture.Style = .tagged
     ) throws -> DetectionPicture {
         let response = try #require(HTTPURLResponse(
             url: url, statusCode: 200, httpVersion: nil, headerFields: header.map { ["jiris-box": $0] }))
         return try #require(DetectionPicture.decode(
-            source, response: response, word: word, maxPixels: 320, displayWidth: width, showTag: showTag))
+            source, response: response, word: word, maxPixels: 320, displayWidth: width, style: style))
     }
     let valid = "0.2,0.3,0.1,0.25"
     let marked = try decode("person", valid)
@@ -598,12 +659,18 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(try pixels(marked) != pixels(decode("person", nil)))
     #expect(try pixels(decode("person", valid, width: 240)) != pixels(decode("car", valid, width: 240)))
     // The list already prints the event type below the picture, even at full phone width.
-    let wide = try decode("person", valid, width: 370, showTag: false)
+    let wide = try decode("person", valid, width: 370, style: .outline)
     #expect(wide.label == marked.label)
     #expect(wide.boxBounds == marked.boxBounds)
-    #expect(try pixels(wide) == pixels(decode("car", valid, width: 370, showTag: false)))
+    #expect(try pixels(wide) == pixels(decode("car", valid, width: 370, style: .outline)))
     #expect(try pixels(wide) != pixels(decode("person", nil, width: 370)))
     #expect(try pixels(wide) != pixels(decode("person", valid, width: 370)))
+    // The notification keeps the full still, with no class name baked into the JPEG.
+    let alert = try decode("person", valid, width: 350, style: .notification)
+    #expect(alert.label == marked.label && alert.boxBounds == marked.boxBounds)
+    #expect(alert.image.width == 320 && alert.image.height == 180)
+    #expect(try pixels(alert) == pixels(decode("car", valid, width: 350, style: .notification)))
+    #expect(try pixels(alert) != pixels(decode("person", nil, width: 350, style: .notification)))
     #expect(try decode("unknown", valid).label == L.boxLabel("other"))
     for plain in [try decode("motion", valid), try decode("person", nil), try decode("person", "broken")] {
         #expect(plain.label == nil)

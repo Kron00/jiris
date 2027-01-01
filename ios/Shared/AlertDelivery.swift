@@ -52,7 +52,7 @@ final class AlertDelivery: Sendable {
         guard let source = CGImageSourceCreateWithURL(input as CFURL, options),
             CGImageSourceGetType(source) as String? == UTType.jpeg.identifier,
             let picture = DetectionPicture.decode(
-                source, response: response, word: word, maxPixels: 1024, displayWidth: 350)
+                source, response: response, word: word, maxPixels: 1024, displayWidth: 350, style: .notification)
         else { throw APIError("response") }
 
         if let preview = picture.preview,

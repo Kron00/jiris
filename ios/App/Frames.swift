@@ -204,7 +204,7 @@ enum Frames {
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
         return DetectionPicture.decode(
             source, response: response, word: label, maxPixels: min(1600, Int(points * scale)), displayWidth: points,
-            showTag: showTag)
+            style: showTag ? .tagged : .outline)
     }
 
     @concurrent static func thumbnail(_ api: API, path: String, width: Int) async throws -> UIImage? {

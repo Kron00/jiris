@@ -3278,7 +3278,7 @@
       }
     },
     "push.bear.body": {
-      "comment": "APNs alert body. Camera reporting bear. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting bear. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3290,19 +3290,19 @@
       }
     },
     "push.bear.title": {
-      "comment": "APNs alert title. Detected bear. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected bear. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bear detected"
+            "value": "Bear"
           }
         }
       }
     },
     "push.bicycle.body": {
-      "comment": "APNs alert body. Camera reporting bicycle. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting bicycle. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3314,19 +3314,19 @@
       }
     },
     "push.bicycle.title": {
-      "comment": "APNs alert title. Detected bicycle. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected bicycle. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bicycle detected"
+            "value": "Bicycle"
           }
         }
       }
     },
     "push.bird.body": {
-      "comment": "APNs alert body. Camera reporting bird. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting bird. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3338,19 +3338,19 @@
       }
     },
     "push.bird.title": {
-      "comment": "APNs alert title. Detected bird. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected bird. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bird detected"
+            "value": "Bird"
           }
         }
       }
     },
     "push.bus.body": {
-      "comment": "APNs alert body. Camera reporting bus. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting bus. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3362,13 +3362,13 @@
       }
     },
     "push.bus.title": {
-      "comment": "APNs alert title. Detected bus. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected bus. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bus detected"
+            "value": "Bus"
           }
         }
       }
@@ -3386,7 +3386,7 @@
       }
     },
     "push.car.body": {
-      "comment": "APNs alert body. Camera reporting car. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting car. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3398,19 +3398,19 @@
       }
     },
     "push.car.title": {
-      "comment": "APNs alert title. Detected car. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected car. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Car detected"
+            "value": "Car"
           }
         }
       }
     },
     "push.cat.body": {
-      "comment": "APNs alert body. Camera reporting cat. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting cat. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3422,13 +3422,13 @@
       }
     },
     "push.cat.title": {
-      "comment": "APNs alert title. Detected cat. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected cat. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cat detected"
+            "value": "Cat"
           }
         }
       }
@@ -3446,7 +3446,7 @@
       }
     },
     "push.cow.body": {
-      "comment": "APNs alert body. Camera reporting cow. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting cow. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3458,19 +3458,19 @@
       }
     },
     "push.cow.title": {
-      "comment": "APNs alert title. Detected cow. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected cow. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cow detected"
+            "value": "Cow"
           }
         }
       }
     },
     "push.dog.body": {
-      "comment": "APNs alert body. Camera reporting dog. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting dog. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3482,19 +3482,19 @@
       }
     },
     "push.dog.title": {
-      "comment": "APNs alert title. Detected dog. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected dog. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dog detected"
+            "value": "Dog"
           }
         }
       }
     },
     "push.horse.body": {
-      "comment": "APNs alert body. Camera reporting horse. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting horse. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3506,19 +3506,19 @@
       }
     },
     "push.horse.title": {
-      "comment": "APNs alert title. Detected horse. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected horse. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Horse detected"
+            "value": "Horse"
           }
         }
       }
     },
     "push.motion.body": {
-      "comment": "APNs alert body. Camera reporting motion. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting motion. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3530,19 +3530,19 @@
       }
     },
     "push.motion.title": {
-      "comment": "APNs alert title. Detected motion. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected motion. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Motion detected"
+            "value": "Motion"
           }
         }
       }
     },
     "push.motorcycle.body": {
-      "comment": "APNs alert body. Camera reporting motorcycle. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting motorcycle. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3554,19 +3554,19 @@
       }
     },
     "push.motorcycle.title": {
-      "comment": "APNs alert title. Detected motorcycle. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected motorcycle. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Motorcycle detected"
+            "value": "Motorcycle"
           }
         }
       }
     },
     "push.other.body": {
-      "comment": "APNs alert body. Camera reporting an unrecognized object. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting an unrecognized object. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3578,19 +3578,19 @@
       }
     },
     "push.other.title": {
-      "comment": "APNs alert title. Detected an unrecognized object. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected an unrecognized object. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Object detected"
+            "value": "Object"
           }
         }
       }
     },
     "push.package.body": {
-      "comment": "APNs alert body. Camera reporting package. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting package. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3602,19 +3602,19 @@
       }
     },
     "push.package.title": {
-      "comment": "APNs alert title. Detected package. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected package. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Package detected"
+            "value": "Package"
           }
         }
       }
     },
     "push.person.body": {
-      "comment": "APNs alert body. Camera reporting person. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting person. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3626,19 +3626,19 @@
       }
     },
     "push.person.title": {
-      "comment": "APNs alert title. Detected person. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected person. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Person detected"
+            "value": "Person"
           }
         }
       }
     },
     "push.sheep.body": {
-      "comment": "APNs alert body. Camera reporting sheep. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting sheep. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3650,19 +3650,19 @@
       }
     },
     "push.sheep.title": {
-      "comment": "APNs alert title. Detected sheep. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected sheep. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sheep detected"
+            "value": "Sheep"
           }
         }
       }
     },
     "push.truck.body": {
-      "comment": "APNs alert body. Camera reporting truck. Maximum 90 characters. One %@ camera name",
+      "comment": "Camera title, APNs fallback body. Camera reporting truck. Maximum 90 characters. One %@ camera name",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3674,13 +3674,13 @@
       }
     },
     "push.truck.title": {
-      "comment": "APNs alert title. Detected truck. Maximum 35 characters. No arguments.",
+      "comment": "Detection line, APNs fallback title. Detected truck. Maximum 16 characters. No arguments.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Truck detected"
+            "value": "Truck"
           }
         }
       }

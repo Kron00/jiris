@@ -12,14 +12,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
             handler(request.content)
             return
         }
-        let aps = content.userInfo["aps"] as? [String: Any]
-        let alert = aps?["alert"] as? [String: Any]
-        let key = alert?["loc-key"] as? String
-        if let key, !PushInfo.known(key, title: alert?["title-loc-key"] as? String) {
-            content.title = L.activity
-            content.body = L.alertFallback
-        }
-        let word = (L.labels + ["other"]).first { key == "push.\($0).body" }
+        let word = PushInfo.prepare(content)
         let delivery = AlertDelivery(content: content, send: handler)
         pending.withLock { $0 = delivery }
         guard let id = content.userInfo["event_id"] as? String, id.isIdentifier,
