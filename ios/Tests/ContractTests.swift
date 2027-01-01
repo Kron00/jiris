@@ -2021,3 +2021,22 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(attempts == [session.server, local.server])
     #expect(delivered.count == 2 && delivered[1] == nil)
 }
+
+@Test func legacyRecorderOmitsDisplay() throws {
+    let settings = try API.decoder.decode(Settings.self, from: Data(#"{"name":"Cedar","timezone":"UTC"}"#.utf8))
+    #expect(settings.display == nil)
+}
+
+@Test(arguments: ["off", "wake", "always"])
+func recorderDisplayPatchOnlyChangesMode(_ value: String) throws {
+    let raw = Data(#"{"name":"Cedar","display":{"mode":"\#(value)"}}"#.utf8)
+    let settings = try API.decoder.decode(Settings.self, from: raw)
+    let display = try #require(settings.display)
+    #expect(display.mode.rawValue == value)
+    let route = try Route<Settings>.display(display.mode)
+    #expect(route.path == "settings")
+    #expect(route.method == "PATCH")
+    let body = try #require(route.body)
+    let patch = try JSONSerialization.jsonObject(with: body) as? [String: [String: String]]
+    #expect(patch == ["display": ["mode": value]])
+}

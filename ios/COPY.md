@@ -11,6 +11,13 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
+| `jiris.display` | Recorder, Display | Display | 30 | — |
+| `jiris.displayWake` | Recorder, Display | Wake on activity | 30 | — |
+| `jiris.displayAlways` | Recorder, Display | Always on | 30 | — |
+| `jiris.displayOffNote` | Recorder, Display | Shows only the login prompt. | 60 | — |
+| `jiris.displayWakeNote` | Recorder, Display | Sleeps after 10 minutes. Wakes on a key press or when a person, car, or animal is detected. | 120 | — |
+| `jiris.displayAlwaysNote` | Recorder, Display | Stays on continuously. | 60 | — |
+| `jiris.displayNote` | Recorder, Display | Shows live camera video on a monitor plugged into the recorder PC. View-only, with no settings or recordings. Press Esc on the PC keyboard to return to the login prompt. | 200 | — |
 | `jiris.notifications` | Notifications | Notifications | 30 | — |
 | `jiris.notificationsThisPhone` | Notifications | Notifications on this phone | 35 | — |
 | `jiris.quietWhenHome` | Notifications | Quiet when someone is home | 35 | — |

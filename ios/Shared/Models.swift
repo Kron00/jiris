@@ -369,3 +369,21 @@ struct NotificationSettings: Decodable {
         }
     }
 }
+
+// Only the settings used by the Recorder menu. A missing display means an older recorder.
+struct Settings: Decodable {
+    let display: DisplaySettings?
+}
+
+struct DisplaySettings: Codable {
+    enum Mode: String, Codable, CaseIterable {
+        case off, wake, always
+    }
+    let mode: Mode
+}
+
+extension Route where Result == Settings {
+    static func display(_ mode: DisplaySettings.Mode) throws -> Self {
+        try .init("settings", "PATCH", ["display": DisplaySettings(mode: mode)])
+    }
+}
