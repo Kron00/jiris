@@ -11,6 +11,27 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 
 | Key | Screen and place | Facts or intent | Max | Arguments |
 |---|---|---|---:|---|
+| `jiris.notifications` | Notifications | Notifications | 30 | — |
+| `jiris.notificationsThisPhone` | Notifications | Notifications on this phone | 35 | — |
+| `jiris.quietWhenHome` | Notifications | Quiet when someone is home | 35 | — |
+| `jiris.quietWhenHomeNote` | Notifications | Daytime camera alerts arrive quietly in Notification Center while anyone is home. Night and away alerts still sound and vibrate. No events are missed. | 180 | — |
+| `jiris.nightLoud` | Notifications | Loud at night | 30 | — |
+| `jiris.from` | Notifications | From | 15 | — |
+| `jiris.to` | Notifications | To | 15 | — |
+| `jiris.mutedCameras` | Notifications | Muted cameras | 30 | — |
+| `jiris.mutedUntil` | Notifications | Muted until %@ | 40 | %@ time |
+| `jiris.unmute` | Notifications | Unmute | 20 | — |
+| `jiris.muteCamera30Min` | Notifications | Mute this camera for 30 min | 32 | — |
+| `jiris.muteCamera2Hours` | Notifications | Mute this camera for 2 hours | 32 | — |
+| `jiris.muteFailedTitle` | Notifications | Camera alerts | 30 | — |
+| `jiris.muteFailedBody` | Notifications | Couldn’t mute this camera. Alerts are still on. | 80 | — |
+| `jiris.locationAlwaysNote` | Notifications | Alerts still quiet on home Wi-Fi. Set Location to Always in iPhone Settings so this phone updates when you leave or return. | 160 | — |
+| `jiris.openSettings` | Notifications | Open Settings | 30 | — |
+| `jiris.locationPreciseNote` | Notifications | Alerts still quiet on home Wi-Fi. Approximate location can’t reliably tell when you leave or return. Turn on Precise Location in iPhone Settings. | 180 | — |
+| `jiris.homeLocationFinishNote` | Notifications | Open this screen at home on Wi-Fi to finish saving your home location. | 100 | — |
+| `jiris.homeLocationPendingNote` | Notifications | Quiet alerts already work on home Wi-Fi. Once an admin saves the home location, this phone also updates when you leave or return. | 160 | — |
+| `NSLocationWhenInUseUsageDescription` | Notifications | JIris uses your location to set your home area and check whether you are home so daytime notifications stay quiet. Coordinates stay on your recorder and family phones. Nothing is sent to a cloud. | 200 | — |
+| `NSLocationAlwaysAndWhenInUseUsageDescription` | Notifications | JIris uses location in the background only to notice when you leave or return home. Daytime notifications stay quiet while someone is home, but sound and vibrate when everyone is away. | 200 | — |
 | `jiris.fullScreen` | Single camera viewer | Full screen | 30 | — |
 | `jiris.exitFullScreen` | Single camera viewer | Exit full screen | 30 | — |
 | `jiris.otherCameras` | Single camera viewer | Other cameras | 30 | — |
@@ -121,7 +142,6 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.deleteUser` | Change history operation | Delete user | 30 | — |
 | `jiris.detection` | Recorder menu, Rules, detection and profiles, Camera setup | Detection | 30 | — |
 | `jiris.devices` | Users and tokens | Devices | 30 | — |
-| `jiris.disableNotifications` | Account notifications | Disable notifications | 64 | — |
 | `jiris.disabled` | API status or error | Disabled | 30 | — |
 | `jiris.discover` | Camera setup | Discover | 30 | — |
 | `jiris.diskProblem` | System problem | Recording disk problem | 40 | No arguments |
@@ -196,7 +216,6 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `jiris.noRoute` | API status or error | Camera unreachable | 30 | — |
 | `jiris.notLive` | Live wall and camera | Warning replacing a stale or offline picture, no live frames arriving | 14 | — |
 | `jiris.notes` | Health, updates and history | Notes | 30 | — |
-| `jiris.notifications` | Sign-in and account | Enable notifications | 30 | — |
 | `jiris.notificationsOff` | Sign-in and account | Allow notifications in Settings | 64 | — |
 | `jiris.notify` | Recorder settings | Notify only | 30 | — |
 | `jiris.nvidia` | API status or error | NVIDIA | 30 | — |

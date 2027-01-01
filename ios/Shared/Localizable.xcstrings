@@ -1021,18 +1021,6 @@
         }
       }
     },
-    "jiris.disableNotifications": {
-      "comment": "Account notifications. Disable notifications. Maximum 64 characters. No arguments.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn off notifications"
-          }
-        }
-      }
-    },
     "jiris.disabled": {
       "comment": "API status or error. Disabled. Maximum 30 characters. No arguments.",
       "extractionState": "manual",
@@ -1874,13 +1862,13 @@
       }
     },
     "jiris.notifications": {
-      "comment": "Sign-in and account. Enable notifications. Maximum 30 characters. No arguments.",
+      "comment": "Notifications. Maximum 30 characters.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn on notifications"
+            "value": "Notifications"
           }
         }
       }
@@ -4125,6 +4113,222 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sends the password in readable text. Turn on only for an old camera that cannot sign in another way, and only when no strangers use the network."
+          }
+        }
+      }
+    },
+    "jiris.notificationsThisPhone": {
+      "comment": "Notifications. Maximum 35 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications on this phone"
+          }
+        }
+      }
+    },
+    "jiris.quietWhenHome": {
+      "comment": "Notifications. Maximum 35 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet when someone is home"
+          }
+        }
+      }
+    },
+    "jiris.quietWhenHomeNote": {
+      "comment": "Notifications. Maximum 180 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daytime camera alerts arrive quietly in Notification Center while anyone is home. Night and away alerts still sound and vibrate. No events are missed."
+          }
+        }
+      }
+    },
+    "jiris.nightLoud": {
+      "comment": "Notifications. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loud at night"
+          }
+        }
+      }
+    },
+    "jiris.from": {
+      "comment": "Notifications. Maximum 15 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From"
+          }
+        }
+      }
+    },
+    "jiris.to": {
+      "comment": "Notifications. Maximum 15 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To"
+          }
+        }
+      }
+    },
+    "jiris.mutedCameras": {
+      "comment": "Notifications. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muted cameras"
+          }
+        }
+      }
+    },
+    "jiris.mutedUntil": {
+      "comment": "Notifications. Maximum 40 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muted until %@"
+          }
+        }
+      }
+    },
+    "jiris.unmute": {
+      "comment": "Notifications. Maximum 20 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unmute"
+          }
+        }
+      }
+    },
+    "jiris.muteCamera30Min": {
+      "comment": "Notifications. Maximum 32 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mute this camera for 30 min"
+          }
+        }
+      }
+    },
+    "jiris.muteCamera2Hours": {
+      "comment": "Notifications. Maximum 32 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mute this camera for 2 hours"
+          }
+        }
+      }
+    },
+    "jiris.muteFailedTitle": {
+      "comment": "Notifications. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera alerts"
+          }
+        }
+      }
+    },
+    "jiris.muteFailedBody": {
+      "comment": "Notifications. Maximum 80 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t mute this camera. Alerts are still on."
+          }
+        }
+      }
+    },
+    "jiris.locationAlwaysNote": {
+      "comment": "Notifications. Maximum 160 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alerts still quiet on home Wi-Fi. Set Location to Always in iPhone Settings so this phone updates when you leave or return."
+          }
+        }
+      }
+    },
+    "jiris.openSettings": {
+      "comment": "Notifications. Maximum 30 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        }
+      }
+    },
+    "jiris.locationPreciseNote": {
+      "comment": "Notifications. Maximum 180 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alerts still quiet on home Wi-Fi. Approximate location can’t reliably tell when you leave or return. Turn on Precise Location in iPhone Settings."
+          }
+        }
+      }
+    },
+    "jiris.homeLocationFinishNote": {
+      "comment": "Notifications. Maximum 100 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open this screen at home on Wi-Fi to finish saving your home location."
+          }
+        }
+      }
+    },
+    "jiris.homeLocationPendingNote": {
+      "comment": "Notifications. Maximum 160 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet alerts already work on home Wi-Fi. Once an admin saves the home location, this phone also updates when you leave or return."
           }
         }
       }

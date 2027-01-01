@@ -189,3 +189,55 @@ final class NoRedirect: NSObject, URLSessionDataDelegate, Sendable {
         return true
     }
 }
+
+/// Never send a LAN assertion via the public origin, even if the public route is faster.
+enum HomeNetwork {
+    typealias Load = @Sendable (API, URLRequest) async throws -> (Data, HTTPURLResponse)
+
+    static func check(_ session: Session, load: @escaping Load = { try await $0.data($1) }) async -> Bool {
+        let deadline = ContinuousClock.now + .milliseconds(850)
+        let servers: [URL]
+        let pin: String
+        if let paired = session.fingerprint {
+            servers = [session.server]
+            pin = paired
+        } else if let local = session.local {
+            servers = local.addresses.prefix(4).compactMap { API.address("https://" + $0) }
+            pin = local.fingerprint
+        } else { return false }
+        guard !servers.isEmpty, LocalAccess.valid(pin), session.server.scheme == "https" else { return false }
+
+        // The extension cannot wait for a cancelled DNS or TLS operation to unwind.
+        let (results, continuation) = AsyncStream<Bool>.makeStream()
+        let timeout = Task {
+            try? await Task.sleep(until: deadline, tolerance: .zero, clock: .continuous)
+            continuation.finish()
+        }
+        let report = PresenceReport(state: .home, source: .lan)
+        let requests = servers.map { server in
+            Task {
+                do {
+                    let api = API(server: server, token: session.token, fingerprint: pin)
+                    let route = try Route<Presence>("me/presence", "PUT", report)
+                    var request = try api.request(api.url(route.path), route.method)
+                    request.httpBody = route.body
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.allowsCellularAccess = false
+                    request.timeoutInterval = 1
+                    let (data, response) = try await load(api, request)
+                    continuation.yield(response.statusCode == 200 &&
+                        (try? API.decoder.decode(Presence.self, from: data))?.state == .home)
+                } catch { continuation.yield(false) }
+            }
+        }
+        defer {
+            timeout.cancel()
+            continuation.finish()
+            for request in requests { request.cancel() }
+        }
+        for await success in results.prefix(servers.count) where success {
+            return !Task.isCancelled && ContinuousClock.now < deadline
+        }
+        return false
+    }
+}

@@ -15,6 +15,12 @@ class Probe(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b'{}')
 
+    def do_PUT(self):
+        self.server.requests.append((self.path, self.headers.get('Authorization')))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"state":"home","at":"2027-01-01T00:00:00Z","seen_at":"2027-01-01T00:00:00Z"}')
+
     def log_message(self, *_):
         pass
 
@@ -43,11 +49,17 @@ import Foundation
         let route = LocalAccess(addresses:[host],fingerprint:CommandLine.arguments[2])
         guard let local = await route.direct(for:remote) else { throw APIError("probe") }
         _ = try await local.send(Route<Empty>("me"))
+        var session = Session(server: remote.server, token: "fixture", needsPassword: false, local: mismatch)
+        let wrong = await HomeNetwork.check(session)
+        precondition(!wrong)
+        session.local = route
+        let verified = await HomeNetwork.check(session)
+        precondition(verified)
     }
 }
 ''')
         subprocess.run(['xcrun', 'swiftc', '-swift-version', '6', '-parse-as-library',
-                        shared / 'API.swift', shared / 'LocalAccess.swift', shared / 'Models.swift',
+                        shared / 'API.swift', shared / 'LocalAccess.swift', shared / 'Models.swift', shared / 'Identifiers.swift',
                         client, '-o', root / 'client'], check=True)
         with ThreadingHTTPServer(('localhost', 0), Probe) as server:
             server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -55,7 +67,8 @@ import Foundation
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
                 subprocess.run([root / 'client', str(server.server_port), fingerprint], check=True, timeout=10)
-                assert server.requests == [('/api/v1/health', None), ('/api/v1/me', 'Bearer fixture')], server.requests
+                assert server.requests == [('/api/v1/health', None), ('/api/v1/me', 'Bearer fixture'),
+                                           ('/api/v1/me/presence', 'Bearer fixture')], server.requests
             finally:
                 server.shutdown()
         print('TLS pin check passed. Wrong leaf blocked, anonymous health probe, authorized request.')

@@ -276,6 +276,7 @@ final class AlertDelivery: Sendable {
     private static let jpegQuality = 0.85
 
     private struct Pending: @unchecked Sendable {
+        var quiet = false
         let content: UNMutableNotificationContent
         let send: (UNNotificationContent) -> Void
     }
@@ -285,7 +286,14 @@ final class AlertDelivery: Sendable {
         pending = Mutex(Pending(content: content, send: send))
     }
 
-    func finish(_ image: UNNotificationAttachment? = nil) {
+    func checkHome(session: Session,
+                   load: @escaping HomeNetwork.Load = { try await $0.data($1) }) async {
+        let requested = pending.withLock { $0?.content.userInfo["quiet_if_home"] as? Bool == true }
+        guard requested, await HomeNetwork.check(session, load: load) else { return }
+        pending.withLock { $0?.quiet = true }
+    }
+
+    func finish(_ image: UNNotificationAttachment? = nil, expired: Bool = false) {
         let item = pending.withLock { value in
             defer { value = nil }
             return value
@@ -295,6 +303,10 @@ final class AlertDelivery: Sendable {
             return
         }
         if let image { item.content.attachments = [image] }
+        if item.quiet && !expired {
+            item.content.sound = nil
+            item.content.interruptionLevel = .passive
+        }
         item.send(item.content)
     }
 

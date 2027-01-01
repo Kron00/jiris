@@ -299,3 +299,73 @@ struct Change: Decodable, Identifiable {
 }
 struct UpdateAction: Encodable { let action: String }
 struct Empty: Decodable {}
+
+struct HomeLocation: Codable, Equatable {
+    let latitude, longitude: Double
+    let radiusM: Int
+
+    init(latitude: Double, longitude: Double, radiusM: Int = 200) {
+        self.latitude = latitude
+        self.longitude = longitude
+        self.radiusM = radiusM
+    }
+
+    enum CodingKeys: CodingKey { case latitude, longitude, radiusM }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        latitude = try values.decode(Double.self, forKey: .latitude)
+        longitude = try values.decode(Double.self, forKey: .longitude)
+        radiusM = try values.decodeIfPresent(Int.self, forKey: .radiusM) ?? 200
+    }
+}
+
+struct NightHours: Codable, Equatable {
+    var from, to: String
+    static let standard = NightHours(from: "23:00", to: "06:00")
+}
+
+struct Mute: Decodable {
+    let cameraId: String
+    let until: Date
+    static func route(camera: String, minutes: Int) throws -> Route<Mute> {
+        guard camera.isIdentifier else { throw APIError("camera") }
+        return try Route("me/mutes/" + camera, "PUT", ["minutes": minutes])
+    }
+}
+
+enum PhoneState: String, Codable { case home, away, unknown }
+
+struct Presence: Decodable {
+    let state: PhoneState
+    let at, seenAt: Date
+}
+
+struct PresenceReport: Codable, Equatable {
+    enum Source: String, Codable { case app, fence, lan }
+    let state: PhoneState
+    let source: Source
+    var at = Date.now
+}
+
+struct NotificationSettings: Decodable {
+    let quietWhenHome: Bool
+    let night: NightHours?
+    let mutes: [Mute]
+    let home: HomeLocation?
+    let phoneState: PhoneState
+    let somebodyHome: Bool?
+
+    enum Change: Encodable {
+        case quiet(Bool)
+        case night(NightHours?)
+
+        enum CodingKeys: CodingKey { case quietWhenHome, night }
+        func encode(to encoder: Encoder) throws {
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            switch self {
+            case .quiet(let value): try values.encode(value, forKey: .quietWhenHome)
+            case .night(let hours): try values.encode(hours, forKey: .night)
+            }
+        }
+    }
+}

@@ -13,8 +13,7 @@ final class JIrisUITests: XCTestCase {
         name.typeText(role)
         let password = app.textFields["password"]
         password.tap()
-        password.typeText("demo")
-        app.buttons["login"].tap()
+        password.typeText("demo\n")
         let tile = app.buttons["camera.0"]
         XCTAssertTrue(tile.waitForExistence(timeout: 12))
         XCTAssertTrue(tile.wait(for: \.isHittable, toEqual: true, timeout: 8))
@@ -28,6 +27,48 @@ final class JIrisUITests: XCTestCase {
         XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 4))
         tab.tap()
         XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 2))
+    }
+
+    @MainActor
+    func testNotificationsAndLegacyRecorder() async throws {
+        func fixture(_ path: String, _ method: String, _ body: String? = nil) async throws {
+            var request = URLRequest(url: URL(string: "http://localhost:8799/" + path)!)
+            request.httpMethod = method
+            request.setValue("Bearer admin", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body.map { Data($0.utf8) }
+            let (_, response) = try await URLSession.shared.data(for: request)
+            XCTAssertTrue((200..<300).contains((response as! HTTPURLResponse).statusCode))
+        }
+        func open() -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments = ["-mock", "-measure-wall"]
+            app.launch()
+            XCTAssertTrue(app.buttons["wall.menu"].waitForExistence(timeout: 12))
+            app.buttons["wall.menu"].tap()
+            let account = app.descendants(matching: .any)["wall.account"]
+            XCTAssertTrue(account.waitForExistence(timeout: 5))
+            account.tap()
+            let row = app.descendants(matching: .any)["account.notifications"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+            XCTAssertTrue(app.switches["notifications.phone"].firstMatch.waitForExistence(timeout: 5))
+            return app
+        }
+        try await fixture("mock/legacy", "DELETE")
+        try await fixture("api/v1/me/mutes/0", "PUT", #"{"minutes":30}"#)
+        let app = open()
+        XCTAssertTrue(app.switches["notifications.home"].firstMatch.waitForExistence(timeout: 5))
+        let unmute = app.buttons["Unmute"].firstMatch
+        XCTAssertTrue(unmute.waitForExistence(timeout: 5))
+        unmute.tap()
+        XCTAssertTrue(unmute.waitForNonExistence(timeout: 5))
+        app.terminate()
+        try await fixture("mock/legacy", "PUT")
+        let old = open()
+        let hidden = !old.switches["notifications.home"].firstMatch.waitForExistence(timeout: 2)
+        try await fixture("mock/legacy", "DELETE")
+        XCTAssertTrue(hidden)
     }
 
     @MainActor

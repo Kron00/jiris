@@ -36,6 +36,30 @@
           }
         }
       }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "comment": "Notifications. Maximum 200 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIris uses your location to set your home area and check whether you are home so daytime notifications stay quiet. Coordinates stay on your recorder and family phones. Nothing is sent to a cloud."
+          }
+        }
+      }
+    },
+    "NSLocationAlwaysAndWhenInUseUsageDescription": {
+      "comment": "Notifications. Maximum 200 characters.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIris uses location in the background only to notice when you leave or return home. Daytime notifications stay quiet while someone is home, but sound and vibrate when everyone is away."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
