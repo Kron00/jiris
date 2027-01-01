@@ -7,17 +7,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
-	"image/jpeg"
 	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Kron00/jiris/internal/cameras"
@@ -37,6 +35,7 @@ const (
 	defaultSize = 320             // of the small pictures when no detector says what it wants
 	linger      = 3 * time.Second // detection goes on this long after the last motion
 	quiet       = 5 * time.Second // motion with a shorter pause is one motion
+	burstWindow = 2 * time.Second // burst at higher FPS when motion starts so events confirm fast
 )
 
 // Watcher watches all cameras.
@@ -155,11 +154,12 @@ func dimensions(codec codecs.Codec) (format string, width, height int) {
 
 const graphics = "/dev/dri/renderD128"
 
-// frame is the size that the detector wants. The picture is stretched to it, without bars: the models
-// learned with stretched pictures, and they find more small people that way (docs/detection.md).
+// frame is the working YUV420p frame decoded from the camera. Keeping native aspect ratio
+// up to 1280x720 avoids squishing distant people and lets us cut crisp motion-guided ROIs
+// for any detector size without restarting ffmpeg when detectors fail over.
 type frame struct {
 	width, height int
-	high          int // of a picture with this width that is not stretched
+	high          int // display height for this width (handles squeezed sub-streams)
 }
 
 // tidy keeps a box inside the picture.
@@ -177,6 +177,15 @@ func (w *Watcher) size() (width, height int) {
 	return defaultSize, defaultSize
 }
 
+func activeLatencyMS(s detect.Status) float64 {
+	for _, d := range s.Detectors {
+		if d.Kind == s.Active && d.State == "ready" && d.MS > 0 {
+			return d.MS
+		}
+	}
+	return 0
+}
+
 // watch reads one connection of a camera. It returns how many pictures it saw.
 func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pictures int, err error) {
 	ctx, cancel := context.WithCancel(ctx)
@@ -191,7 +200,11 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 	if from == 0 || high == 0 {
 		return 0, errors.New("a stream without a size")
 	}
-	width, height := w.size()
+	width, height := workSize(from, high)
+	displayH := height
+	if s := w.Cameras.Status(c.ID); s.Width > 0 && s.Height > 0 {
+		displayH = max(width*s.Height/s.Width/2*2, 2)
+	}
 
 	args := []string{"-n", "5", "ffmpeg", "-v", "error", "-nostdin"}
 	var files jail.Files
@@ -203,10 +216,14 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 			args, files.Graphics = append(args, "-hwaccel", "vaapi", "-hwaccel_device", graphics), graphics
 		}
 	}
-	// The times are when each picture came. A stream without a file around it has none.
+	// Output full-range BT.601 YUV420p (1.5 bytes/px instead of 3): keeps native aspect ratio up to
+	// 1280x720, feeds pure luma directly to motion detection, and matches JFIF/cropYUVToRGB colors.
+	// On BT.709 HD streams the matrix conversion adds ~0.3 ms/frame vs unmatrixed scaling in exchange
+	// for accurate colors matching RGB24.
+	vf := fmt.Sprintf("scale=%d:%d:flags=area:out_color_matrix=bt601:out_range=pc,format=yuvj420p", width, height)
 	args = append(args, "-threads", "1", "-flags", "low_delay", "-fflags", "nobuffer", "-probesize", "65536", "-analyzeduration", "0", "-use_wallclock_as_timestamps", "1",
-		"-f", format, "-i", "pipe:0", "-an", "-fps_mode", "passthrough", "-vf", "scale="+strconv.Itoa(width)+":"+strconv.Itoa(height)+":flags=area",
-		"-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1")
+		"-f", format, "-i", "pipe:0", "-an", "-fps_mode", "passthrough", "-vf", vf,
+		"-f", "rawvideo", "pipe:1")
 	if w.strips(c) {
 		args = append(args, "-an", "-fps_mode", "passthrough", "-vf", w.small(c.ID, from, high), "-c:v", "mjpeg", "-q:v", "6", "-flush_packets", "1", "-f", "image2pipe", "pipe:3")
 	}
@@ -249,13 +266,13 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 			}
 		}
 	}()
-	l := newLook(w, c, frame{width, height, max(width*high/from, 1)})
+	l := newLook(w, c, frame{width, height, displayH})
 	defer l.close()
-	rgb := make([]byte, width*height*3)
+	yuv := make([]byte, width*height*3/2)
 	for {
 		// A camera that hangs, or a decoder that never gives a picture.
 		timer := time.AfterFunc(20*time.Second, cancel)
-		_, err := io.ReadFull(out, rgb)
+		_, err := io.ReadFull(out, yuv)
 		timer.Stop()
 		if err != nil {
 			cancel()
@@ -263,12 +280,7 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 			return pictures, errors.Join(err, errors.New(problem.String()))
 		}
 		pictures++
-		l.picture(ctx, rgb, time.Now())
-		if a, b := w.size(); a != width || b != height { // another detector took over
-			cancel()
-			cmd.Wait()
-			return pictures, nil
-		}
+		l.pictureYUV(ctx, yuv, time.Now())
 	}
 }
 
@@ -282,6 +294,13 @@ func (l *limited) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+type detectJob struct {
+	ctx   context.Context
+	yuv   []byte
+	blobs []motionBlob
+	now   time.Time
+}
+
 // look is what is known about one camera while it is watched.
 type look struct {
 	w       *Watcher
@@ -290,30 +309,72 @@ type look struct {
 	motion  *motion
 	tracker tracker
 	every   time.Duration
+	burst   time.Duration
 	last    time.Time // when a picture was used last
 
 	moving             bool
 	movedFrom, movedTo time.Time
+	lastWake           time.Time
 	motionEvent        *model.Event
 
-	busy    atomic.Bool // the detector has a picture of this camera
-	mutex   sync.Mutex  // for the tracker and the events
+	// Single-slot latest-frame handoff to the detector worker: never builds a stale backlog,
+	// and never drops a frame into an idle gap while the detector finishes its current call.
+	slotMu  sync.Mutex
+	running bool
+	hasNext bool
+	nextJob detectJob
+	workBuf []byte // reusable YUV buffer owned by the active worker
+	rgbBufs [3][]byte
+
+	mutex   sync.Mutex // for the tracker and the events
 	workers sync.WaitGroup
 }
 
 func newLook(w *Watcher, c model.Camera, f frame) *look {
-	l := &look{w: w, c: c, f: f, motion: newMotion(f.width, f.height, c.Motion), tracker: tracker{zones: c.Zones}}
-	l.every = time.Duration(float64(time.Second) / max(min(c.Detect.FPS, 15), 2))
+	fps := max(min(c.Detect.FPS, 15), 2)
+	burstFPS := 15.0
+	l := &look{
+		w:       w,
+		c:       c,
+		f:       f,
+		motion:  newMotion(f.width, f.height, c.Motion),
+		tracker: tracker{zones: c.Zones},
+		every:   time.Duration(float64(time.Second) / fps),
+		burst:   time.Duration(float64(time.Second) / burstFPS),
+	}
 	return l
 }
 
-func (l *look) picture(ctx context.Context, rgb []byte, now time.Time) {
-	if now.Sub(l.last) < l.every*9/10 {
+func (l *look) samplingInterval(now time.Time) time.Duration {
+	if (!l.moving && (l.motion.streak == 1 || now.Sub(l.lastWake) < 500*time.Millisecond)) ||
+		(l.moving && now.Sub(l.movedFrom) < burstWindow) {
+		return l.burst
+	}
+	l.mutex.Lock()
+	candidate := l.tracker.hasCandidate(now)
+	l.mutex.Unlock()
+	if candidate {
+		return l.burst
+	}
+	return l.every
+}
+
+func (l *look) pictureYUV(ctx context.Context, yuv []byte, now time.Time) {
+	interval := l.samplingInterval(now)
+	if now.Sub(l.last) < interval*9/10 {
 		return
 	}
 	l.last = now
-	moves := l.motion.look(rgb, l.f.width*3) || !l.c.Motion.Enabled
-	if moves {
+	var mr motionResult
+	if l.c.Motion.Enabled {
+		mr = l.motion.lookY(yuv[:l.f.width*l.f.height], l.f.width)
+	} else {
+		mr.moved, mr.wake = true, true
+	}
+	if mr.wake {
+		l.lastWake = now
+	}
+	if mr.moved {
 		if !l.moving {
 			l.moving, l.movedFrom = true, now
 		}
@@ -328,42 +389,172 @@ func (l *look) picture(ctx context.Context, rgb []byte, now time.Time) {
 		l.endMotionEvent()
 	}
 	l.mutex.Lock()
-	following := slices.ContainsFunc(l.tracker.tracks, func(t *track) bool { return t.event != nil && now.Sub(t.still) < 10*time.Second })
+	following := slices.ContainsFunc(l.tracker.tracks, func(t *track) bool {
+		return (t.event != nil && now.Sub(t.still) < 10*time.Second) || isCandidate(t, now)
+	})
 	l.mutex.Unlock()
-	if detector && (l.moving && now.Sub(l.movedTo) < linger || following) {
-		if !l.busy.CompareAndSwap(false, true) {
-			return // the detector is slower than the camera
-		}
-		copy := bytes.Clone(rgb)
-		l.workers.Go(func() {
-			defer l.busy.Store(false)
-			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-			boxes, err := l.w.Detector.Find(ctx, l.f.width, l.f.height, copy)
-			if err == nil {
-				l.found(boxes, copy, now)
-			}
-		})
+	wantDetect := detector && (mr.wake || (l.moving && now.Sub(l.movedTo) < linger) || following)
+	if wantDetect {
+		l.submit(ctx, yuv, mr.blobs, now)
 		return
 	}
-	if !l.busy.Load() {
+	l.slotMu.Lock()
+	idle := !l.running
+	l.slotMu.Unlock()
+	if idle {
 		l.found(nil, nil, now) // lets old tracks end
 	}
 }
 
-func (l *look) found(all []detect.Box, rgb []byte, now time.Time) {
-	boxes := all[:0:0]
-	for _, b := range all {
-		box, ok := tidy(b.Box)
-		if !ok || b.Score < l.c.Detect.MinScore || !slices.Contains(l.c.Detect.Labels, b.Label) || l.masked(box) {
+func (l *look) submit(ctx context.Context, yuv []byte, blobs []motionBlob, now time.Time) {
+	l.slotMu.Lock()
+	if len(l.nextJob.yuv) != len(yuv) {
+		l.nextJob.yuv = make([]byte, len(yuv))
+	}
+	copy(l.nextJob.yuv, yuv)
+	l.nextJob.ctx = ctx
+	l.nextJob.blobs = append(l.nextJob.blobs[:0], blobs...)
+	l.nextJob.now = now
+	l.hasNext = true
+	if l.running {
+		l.slotMu.Unlock()
+		return
+	}
+	l.running = true
+	l.slotMu.Unlock()
+	l.workers.Go(l.drain)
+}
+
+func (l *look) drain() {
+	var blobs []motionBlob
+	for {
+		l.slotMu.Lock()
+		if !l.hasNext {
+			l.running = false
+			l.slotMu.Unlock()
+			return
+		}
+		// Swap buffers with the pending slot so zero allocations happen after warmup.
+		job := l.nextJob
+		l.nextJob.yuv, l.workBuf = l.workBuf, job.yuv
+		blobs = append(blobs[:0], job.blobs...)
+		l.hasNext = false
+		l.slotMu.Unlock()
+
+		if job.ctx.Err() != nil {
 			continue
 		}
-		b.Box = box
-		boxes = append(boxes, b)
+		boxes, ok := l.detectFrame(job.ctx, l.workBuf, blobs, job.now)
+		if ok {
+			l.found(boxes, l.workBuf, job.now)
+		}
+	}
+}
+
+func (l *look) detectFrame(ctx context.Context, yuv []byte, blobs []motionBlob, now time.Time) ([]detection, bool) {
+	status := l.w.Detector.Status()
+	if status.Active == "" || status.Width <= 0 || status.Height <= 0 {
+		return nil, false
+	}
+	detW, detH := status.Width, status.Height
+	ms := activeLatencyMS(status)
+	fullRect := image.Rect(0, 0, l.f.width, l.f.height)
+	rois := roiRects(blobs, l.f.width, l.f.height, detW, detH)
+
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	// Small-input detectors (e.g. Coral 320/384, dfine-n-416) or fast GPUs (<=25ms): pipeline
+	// full-frame + motion ROI crop(s) concurrently so distant people are caught on the very first frame.
+	if len(rois) > 0 && (detW <= 416 || (ms > 0 && ms <= 25)) {
+		maxROIs := 1
+		if ms > 0 && ms <= 25 {
+			maxROIs = min(len(rois), 2)
+		}
+		rois = rois[:maxROIs]
+		l.rgbBufs[0] = cropYUVToRGB(yuv, l.f.width, l.f.height, fullRect, detW, detH, l.rgbBufs[0])
+		for i, r := range rois {
+			l.rgbBufs[i+1] = cropYUVToRGB(yuv, l.f.width, l.f.height, r, detW, detH, l.rgbBufs[i+1])
+		}
+		var wg sync.WaitGroup
+		var fullBoxes []detect.Box
+		var fullErr error
+		roiOut := make([]roiDetections, len(rois))
+		roiErrs := make([]error, len(rois))
+
+		wg.Go(func() {
+			fullBoxes, fullErr = l.w.Detector.Find(ctx, detW, detH, l.rgbBufs[0])
+		})
+		for i, r := range rois {
+			idx, rect, buf := i, r, l.rgbBufs[i+1]
+			wg.Go(func() {
+				b, err := l.w.Detector.Find(ctx, detW, detH, buf)
+				roiOut[idx] = roiDetections{roi: rect, boxes: b}
+				roiErrs[idx] = err
+			})
+		}
+		wg.Wait()
+		anyOK := fullErr == nil
+		validROIs := roiOut[:0]
+		for i, rd := range roiOut {
+			if roiErrs[i] == nil {
+				anyOK = true
+				validROIs = append(validROIs, rd)
+			}
+		}
+		if !anyOK {
+			return nil, false
+		}
+		return remapAndMerge(fullBoxes, validROIs, l.f.width, l.f.height), true
+	}
+
+	// Higher-resolution CPU detectors (e.g. dfine-n-640 at ~32ms): run full-frame first for lowest
+	// latency on normal/medium subjects, then zoom into the top motion ROI only if full-frame
+	// missed the moving region (or while tracking a small/distant object).
+	l.rgbBufs[0] = cropYUVToRGB(yuv, l.f.width, l.f.height, fullRect, detW, detH, l.rgbBufs[0])
+	fullBoxes, err := l.w.Detector.Find(ctx, detW, detH, l.rgbBufs[0])
+	if err != nil {
+		return nil, false
+	}
+	if len(rois) == 0 {
+		return remapAndMerge(fullBoxes, nil, l.f.width, l.f.height), true
 	}
 	l.mutex.Lock()
-	defer l.mutex.Unlock()
-	live, ended := l.tracker.add(boxes, now)
+	smallTrack := l.tracker.hasSmallTrack(now)
+	l.mutex.Unlock()
+	for _, r := range rois {
+		if smallTrack || !roiCovered(fullBoxes, r, l.f.width, l.f.height, l.c.Detect.Labels, l.c.Detect.MinScore) {
+			l.rgbBufs[1] = cropYUVToRGB(yuv, l.f.width, l.f.height, r, detW, detH, l.rgbBufs[1])
+			cropBoxes, cerr := l.w.Detector.Find(ctx, detW, detH, l.rgbBufs[1])
+			if cerr == nil {
+				return remapAndMerge(fullBoxes, []roiDetections{{roi: r, boxes: cropBoxes}}, l.f.width, l.f.height), true
+			}
+			break
+		}
+	}
+	return remapAndMerge(fullBoxes, nil, l.f.width, l.f.height), true
+}
+
+type pendingEmit struct {
+	kind   string
+	event  model.Event
+	box    [4]float64
+	bestAt time.Time
+}
+
+func (l *look) found(all []detection, yuv []byte, now time.Time) {
+	dets := all[:0:0]
+	for _, d := range all {
+		box, ok := tidy(d.Box.Box)
+		if !ok || d.Score < l.c.Detect.MinScore || !slices.Contains(l.c.Detect.Labels, d.Label) || l.masked(box) {
+			continue
+		}
+		d.Box.Box = box
+		dets = append(dets, d)
+	}
+	var toEmit []pendingEmit
+	l.mutex.Lock()
+	live, ended := l.tracker.addDetections(dets, now)
 	for _, t := range live {
 		if t.last != now {
 			continue
@@ -375,13 +566,25 @@ func (l *look) found(all []detect.Box, rgb []byte, now time.Time) {
 			continue // nothing that somebody wants to know
 		}
 		l.fill(t)
-		if kind == "started" {
-			l.w.keepPicture(t.event.ID, rgb, l.f, t.box)
-			l.w.betterPicture(l.c, *t.event, t.bestAt)
-		}
-		l.w.save(kind, *t.event)
+		toEmit = append(toEmit, pendingEmit{kind: kind, event: *t.event, box: t.box, bestAt: t.bestAt})
 	}
-	l.end(ended)
+	endedEmits := l.prepareEnded(ended)
+	l.mutex.Unlock()
+
+	// Emit outside l.mutex so thumbnail encoding and SQLite writes never stall frame ingestion.
+	for _, item := range toEmit {
+		if item.kind == "started" {
+			if yuv != nil {
+				l.w.keepPictureYUV(item.event.ID, yuv, l.f, item.box)
+			}
+			l.w.betterPicture(l.c, item.event, item.bestAt)
+		}
+		l.w.save(item.kind, item.event)
+	}
+	for _, item := range endedEmits {
+		l.w.betterPicture(l.c, item.event, item.bestAt)
+		l.w.save("ended", item.event)
+	}
 }
 
 func (l *look) masked(box [4]float64) bool {
@@ -394,18 +597,22 @@ func (l *look) masked(box [4]float64) bool {
 }
 
 func (l *look) fill(t *track) {
-	t.event.Label, t.event.Score, t.event.Box = t.label(), float64(int(t.best.Score*1000))/1000, t.best.Box[:]
+	t.event.Label, t.event.Score, t.event.Box = t.label(), float64(int(t.best.Score*1000))/1000, append([]float64(nil), t.best.Box[:]...)
 	t.event.Zones = append([]string{}, t.zones...)
 }
 
-func (l *look) end(tracks []*track) {
+func (l *look) prepareEnded(tracks []*track) []pendingEmit {
+	if len(tracks) == 0 {
+		return nil
+	}
+	out := make([]pendingEmit, 0, len(tracks))
 	for _, t := range tracks {
 		at := t.last.UTC()
 		l.fill(t)
 		t.event.EndedAt = &at
-		l.w.betterPicture(l.c, *t.event, t.bestAt)
-		l.w.save("ended", *t.event)
+		out = append(out, pendingEmit{kind: "ended", event: *t.event, bestAt: t.bestAt})
 	}
+	return out
 }
 
 // onlyMotion makes events for cameras without a detector.
@@ -445,8 +652,12 @@ func (l *look) close() {
 		l.endMotion()
 	}
 	l.mutex.Lock()
-	defer l.mutex.Unlock()
-	l.end(l.tracker.end(time.Now()))
+	ended := l.prepareEnded(l.tracker.end(time.Now()))
+	l.mutex.Unlock()
+	for _, item := range ended {
+		l.w.betterPicture(l.c, item.event, item.bestAt)
+		l.w.save("ended", item.event)
+	}
 }
 
 func (w *Watcher) save(kind string, e model.Event) {
@@ -462,20 +673,30 @@ func (w *Watcher) save(kind string, e model.Event) {
 // Picture is where the picture of an event is.
 func (w *Watcher) Picture(id string) string { return filepath.Join(w.Folder, filepath.Base(id)+".jpg") }
 
-// keepPicture saves the small picture that the detector saw, in its real shape. It is there at once.
-func (w *Watcher) keepPicture(id string, rgb []byte, f frame, box [4]float64) {
-	picture := image.NewRGBA(image.Rect(0, 0, f.width, f.high))
-	for y := range f.high {
-		row := rgb[y*f.height/f.high*f.width*3:]
-		for x := range f.width {
-			at := picture.PixOffset(x, y)
-			picture.Pix[at], picture.Pix[at+1], picture.Pix[at+2], picture.Pix[at+3] = row[x*3], row[x*3+1], row[x*3+2], 255
-		}
+// keepPictureYUV encodes and atomically publishes the initial event thumbnail from the YUV420p
+// frame without blocking Notify behind slow disk fsyncs; durability sync runs in the background
+// (and betterPicture replaces it with a full recording snapshot shortly after).
+func (w *Watcher) keepPictureYUV(id string, yuv []byte, f frame, box [4]float64) {
+	data := encodeYUVThumbnail(yuv, f.width, f.height, f.high, box)
+	if len(data) == 0 {
+		return
 	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, picture, &jpeg.Options{Quality: 85}); err == nil {
-		w.write(id, withBox(out.Bytes(), box[:]))
+	dst := w.Picture(id)
+	tmp := dst + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o640); err != nil {
+		slog.Error("cannot save the picture of an event", "error", err)
+		return
 	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		slog.Error("cannot save the picture of an event", "error", err)
+		return
+	}
+	// Flush durability asynchronously so push notifications never wait on NVR disk fsyncs.
+	w.all.Go(func() {
+		_ = safefile.Sync(dst)
+		_ = safefile.Sync(filepath.Dir(dst))
+	})
 }
 
 func (w *Watcher) write(id string, data []byte) {

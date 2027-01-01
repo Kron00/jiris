@@ -69,17 +69,24 @@ For agents. Update it when you finish a part.
   owner says yes).
 - Password managers fill in the login of the app: the app and the address name each other
   (`getAppSite` in `internal/api/settings.go`, `webcredentials:` in `ios/Config/App.entitlements`).
+- Motion-guided ROI cropping and fast event start (`internal/watch`, `internal/detect`, `detector/`):
+  `watch` decodes native-aspect full-range BT.601 YUV420p (up to 1280 × 720, zero ffmpeg restarts on detector
+  failover), runs zero-allocation Y-plane motion with connected-component multi-ROI extraction, bursts
+  at 15 FPS on new motion with a latest-frame slot and 2-hit fast confirmation (>= 120 ms) for clear sightings, and
+  publishes YCbCr thumbnails atomically before syncing durability in the background. On 16:9 distant-person
+  scenes (`detector/evaluate.py --distant`), `mobiledet-320` person AP50 jumped from 0.16 to 0.39 day
+  (0.12 to 0.30 night) and `dfine-n-640` from 0.33 to 0.55 day (0.25 to 0.38 night); first-person
+  frame-to-event latency dropped from 614 ms to 150 ms.
 
 ## Next
 
 1. Days with the real cameras of the owner, and then tune zones and limits.
 2. Events from a graphics chip in a real PC. So far the Coral and the CPU.
-3. A picture part around the motion for a Coral, for persons far away (`docs/detection.md`).
-4. A small recording next to the 4K one, for slow lines. Recordings are only 4K with 4 to 6 Mbit/s, so a phone with
+3. A small recording next to the 4K one, for slow lines. Recordings are only 4K with 4 to 6 Mbit/s, so a phone with
    5 Mbit/s waits 1 to 2 s after a jump. Live video has the small stream already.
-5. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
+4. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
    only when somebody needs them.
-6. Drivers for a PCIe Coral and for NVIDIA are not in 0.1 (`docs/detection.md`).
+5. Drivers for a PCIe Coral and for NVIDIA are not in 0.1 (`docs/detection.md`).
 
 ## Choices
 

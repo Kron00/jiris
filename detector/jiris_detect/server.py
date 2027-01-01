@@ -4,6 +4,7 @@ It uses only Python's standard library. Drivers run in worker.py, one process pe
 """
 import asyncio
 import contextlib
+import fcntl
 import grp
 import json
 import logging
@@ -101,6 +102,11 @@ class Worker:
         self.process = await asyncio.create_subprocess_exec(
             sys.executable, "-I", "-B", os.path.join(HERE, "worker.py"), json.dumps(job),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=1 << 20)
+        # Bigger pipe buffer avoids 64 KB ping-pong context switches on 300 KB - 1.2 MB pictures.
+        pipe = self.process.stdin.transport.get_extra_info("pipe")
+        if pipe is not None and hasattr(fcntl, "F_SETPIPE_SZ"):
+            with contextlib.suppress(OSError, ValueError):
+                fcntl.fcntl(pipe.fileno(), fcntl.F_SETPIPE_SZ, 1 << 20)
         answer = await self._answer(START_LIMIT.get(device.kind, START_LIMIT_OTHER))
         self.info = answer["ready"]
         return self
