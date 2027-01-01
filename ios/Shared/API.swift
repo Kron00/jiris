@@ -258,8 +258,9 @@ struct API: Equatable {
         }
         return (data, http)
     }
-    @concurrent func send<T: Decodable & Sendable>(_ route: Route<T>) async throws -> T {
+    @concurrent func send<T: Decodable & Sendable>(_ route: Route<T>, background: Bool = false) async throws -> T {
         var req = try request(url(route.path, route.query), route.method)
+        if background { req.networkServiceType = .background }
         if let body = route.body {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")

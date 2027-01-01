@@ -192,10 +192,12 @@ enum Frames {
     }
 
     @concurrent static func event(
-        _ api: API, id: String, label: String, points: CGFloat, scale: CGFloat, showTag: Bool = true
+        _ api: API, id: String, label: String, points: CGFloat, scale: CGFloat, showTag: Bool = true,
+        background: Bool = false
     ) async throws -> DetectionPicture? {
         guard id.isIdentifier else { return nil }
         var request = try api.request(api.url("events/\(id)/thumbnail"))
+        if background { request.networkServiceType = .background }
         request.timeoutInterval = 5
         let (bytes, response) = try await api.data(request)
         try Task.checkCancellation()

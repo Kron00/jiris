@@ -215,10 +215,10 @@ enum HomeTab: Int, CaseIterable {
         }
     }
 
-    @MainActor @ViewBuilder func screen(reselection: Int) -> some View {
+    @MainActor @ViewBuilder func screen(reselection: Int, preview: EventPreview?) -> some View {
         switch self {
         case .live: Wall(reselection: reselection)
-        case .events: EventsView(reselection: reselection)
+        case .events: EventsView(reselection: reselection, preview: preview)
         case .timeline: Review()
         case .recorder: Admin(reselection: reselection)
         }
@@ -263,9 +263,46 @@ struct HomeBar: View {
     }
 }
 
+// A hidden NavigationStack can still expose its UIKit descendants to
+// accessibility. Retain its controller and detach the entire view instead.
+private struct MountedTab<Content: View>: UIViewControllerRepresentable {
+    let selected: Bool
+    @ViewBuilder let content: () -> Content
+
+    func makeCoordinator() -> UIHostingController<Content> {
+        UIHostingController(rootView: content())
+    }
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        UIViewController()
+    }
+
+    func updateUIViewController(_ container: UIViewController, context: Context) {
+        let host = context.coordinator
+        if selected {
+            host.rootView = content()
+            guard host.parent == nil else { return }
+            container.addChild(host)
+            host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            host.view.frame = container.view.bounds
+            container.view.addSubview(host.view)
+            host.didMove(toParent: container)
+        } else if host.parent != nil {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+    }
+}
+
 struct Home: View {
     @Environment(Store.self) var store
     @Environment(\.verticalSizeClass) private var vertical
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.displayScale) private var scale
+    @State private var wallPlaying = false
+    @State private var cardWidth: CGFloat = 0
+    @State private var preview: EventPreview?
     @State private var keyboardVisible = false
     @State private var reselections: [HomeTab: Int] = [:]
 
@@ -274,6 +311,11 @@ struct Home: View {
     var body: some View {
         @Bindable var store = store
         let tabs = HomeTab.available(admin: store.admin)
+        let warm = wallPlaying && phase == .active && store.tab == HomeTab.live.rawValue
+            && !mountedTabs.contains(HomeTab.events.rawValue) && store.selectedEvent == nil && cardWidth > 0
+        let key = EventPreview.Key(api: store.api, revision: store.revision)
+        let request = warm ? key : nil
+        let prepared = preview?.key == key && store.eventsCamera == nil ? preview : nil
         // Reserve the bar's height in layout. A safe-area inset alone lets
         // the Timeline's geometry reader place playback controls behind it.
         VStack(spacing: 0) {
@@ -283,10 +325,19 @@ struct Home: View {
                 ForEach(tabs, id: \.rawValue) { tab in
                     let selected = store.tab == tab.rawValue
                     if selected || mountedTabs.contains(tab.rawValue) {
-                        tab.screen(reselection: reselections[tab, default: 0])
-                            .opacity(selected ? 1 : 0)
-                            .allowsHitTesting(selected)
-                            .accessibilityHidden(!selected)
+                        MountedTab(selected: selected) {
+                            tab.screen(
+                                reselection: reselections[tab, default: 0],
+                                preview: tab == .events ? prepared : nil
+                            )
+                            .environment(store)
+                            .tint(Iris.accent)
+                            .onPreferenceChange(WallPlaying.self) { value in
+                                if tab == .live { wallPlaying = value }
+                            }
+                        }
+                        .allowsHitTesting(selected)
+                        .accessibilityHidden(!selected)
                     }
                 }
             }
@@ -300,6 +351,13 @@ struct Home: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            min(proxy.size.width, proxy.size.height) - 2 * Iris.inset
+        } action: { cardWidth = $0 }
+        .task(id: request, priority: .background) {
+            guard let request else { return }
+            await EventPreview.load(request, previous: preview, points: cardWidth, scale: scale) { preview = $0 }
+        }
         // Rotation can send an unmatched keyboardWillShow while a camera
         // covers the tabs. Use the actual space reserved beneath this view.
         .onGeometryChange(for: Bool.self) { geometry in
@@ -307,7 +365,9 @@ struct Home: View {
         } action: { covered in
             keyboardVisible = covered
         }
-        .onChange(of: store.tab, initial: true) { _, next in mountedTabs.insert(next) }
+        .onChange(of: store.tab, initial: true) { _, next in
+            mountedTabs.insert(next)
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if store.offline {
                 Label(L.offline, systemImage: "wifi.slash").font(.callout.bold()).frame(maxWidth: .infinity)

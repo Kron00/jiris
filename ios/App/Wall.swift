@@ -412,6 +412,14 @@ struct LayoutEditor: View {
     }
 }
 
+struct WallPlaying: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        let playing = nextValue()
+        value = value || playing
+    }
+}
+
 struct PictureView: View {
     let camera: Camera
     let stream: VideoStream?
@@ -450,6 +458,7 @@ struct PictureView: View {
             }
             .foregroundStyle(.white)
             .accessibilityElement(children: .combine)
+            .preference(key: WallPlaying.self, value: live)
     }
 }
 
