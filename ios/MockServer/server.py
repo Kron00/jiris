@@ -476,6 +476,10 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get('Content-Length', '0'))
         body = json.loads(self.rfile.read(length)) if length and self.headers.get_content_type() == 'application/json' else {}
         method = self.command
+        if path == 'mock/activity':
+            with self.server.count_lock:
+                counts = self.server.activity.copy()
+            return self.reply(counts)
         if path == 'mock/main-requests':
             with self.server.count_lock:
                 return self.reply(self.server.main_requests.copy())
@@ -510,10 +514,15 @@ class Handler(BaseHTTPRequestHandler):
         if role == 'viewer' and (path.endswith('/activate') or (method == 'DELETE' and kind == 'events')):
             return self.fail('forbidden', 403)
         if method == 'GET' and kind == 'cameras' and len(parts) == 4:
-            if parts[2] == 'live' and parts[3] == 'stream':
-                return self.live_stream(parts[1], query)
-            if parts[2] == 'recording' and parts[3] == 'stream':
-                return self.recording_stream(parts[1], query)
+            if parts[2] in ('live', 'recording') and parts[3] == 'stream':
+                with self.server.count_lock:
+                    self.server.activity['streams'] += 1
+                try:
+                    serve = self.live_stream if parts[2] == 'live' else self.recording_stream
+                    return serve(parts[1], query)
+                finally:
+                    with self.server.count_lock:
+                        self.server.activity['streams'] -= 1
             if parts[2] == 'recording' and parts[3] == 'strip':
                 return self.recording_strip(parts[1], query)
         if path == 'me':
@@ -531,6 +540,10 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith('/whep'):
             return self.fail('use_hls', 406)
         if kind == 'events' and path.endswith('/thumbnail'):
+            with self.server.count_lock:
+                self.server.activity['pictures'] += 1
+                if parts[1] in ('0', '1', '2'):
+                    self.server.activity['firstThree'] += 1
             return self.thumbnail(parts[1])
         if kind == 'cameras' and path.endswith('/snapshot'):
             camera = parts[1]
@@ -550,6 +563,8 @@ class Handler(BaseHTTPRequestHandler):
                 for e in events if e['camera_id'] == c and date(start) <= date(e['started_at']) <= date(end)])
                 for c in query['camera']])
         if path == 'events':
+            with self.server.count_lock:
+                self.server.activity['pages'] += 1
             rows = events
             for key, field in [('camera', 'camera_id'), ('label', 'label'), ('starred', 'starred'), ('reviewed', 'reviewed')]:
                 if key in query:
@@ -668,6 +683,7 @@ if __name__ == '__main__':
         server = ThreadingHTTPServer(('localhost', args.port), Handler)
         server.count_lock = Lock()
         server.main_requests = {}
+        server.activity = dict(streams=0, pictures=0, firstThree=0, pages=0)
         server.gap = review_day() if args.timeline else (0, 0)
         server.retention = 172_800 if args.timeline else 86_400
         server.media = args.media or Path(temp)

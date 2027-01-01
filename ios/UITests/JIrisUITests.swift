@@ -31,6 +31,51 @@ final class JIrisUITests: XCTestCase {
     }
 
     @MainActor
+    func testOnlySelectedTabStreamsAndEventsReuseWallPrefetch() async throws {
+        struct Activity: Decodable {
+            let streams, pictures, firstThree, pages: Int
+        }
+        func activity() async throws -> Activity {
+            let url = try XCTUnwrap(URL(string: "http://localhost:8799/mock/activity"))
+            let (data, _) = try await URLSession.shared.data(from: url)
+            return try JSONDecoder().decode(Activity.self, from: data)
+        }
+        func waitFor(_ condition: (Activity) -> Bool) async throws -> Activity {
+            let deadline = ContinuousClock.now + .seconds(8)
+            var value = try await activity()
+            while !condition(value), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+                value = try await activity()
+            }
+            XCTAssertTrue(condition(value))
+            return value
+        }
+
+        let before = try await activity()
+        let app = login("admin")
+        let wall = try await waitFor { $0.streams > 0 && $0.firstThree >= before.firstThree + 3 }
+        XCTAssertEqual(wall.pictures - before.pictures, 3)
+        XCTAssertEqual(wall.pages - before.pages, 1)
+        XCTAssertFalse(app.buttons["event.0"].exists)
+
+        selectTab(1, in: app)
+        XCTAssertTrue(app.buttons["event.0"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["camera.0"].exists)
+        let events = try await waitFor { $0.streams == 0 }
+        XCTAssertEqual(events.firstThree, wall.firstThree)
+        XCTAssertEqual(events.pages, wall.pages)
+
+        selectTab(2, in: app)
+        _ = try await waitFor { $0.streams > 0 }
+        selectTab(3, in: app)
+        _ = try await waitFor { $0.streams == 0 }
+        XCTAssertFalse(app.buttons["review.playing"].exists)
+        selectTab(0, in: app)
+        _ = try await waitFor { $0.streams > 0 }
+        XCTAssertFalse(app.descendants(matching: .any)["admin.settings"].exists)
+    }
+
+    @MainActor
     func testViewerOnlySeesThreeTabs() {
         let app = login("viewer")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home.tab.'")).count, 3)
