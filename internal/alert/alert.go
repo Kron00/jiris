@@ -16,16 +16,18 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math/big"
 	"mime/multipart"
 	"net"
 	"net/http"
 	"net/smtp"
 	"net/textproto"
+	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Kron00/jiris/internal/access"
@@ -46,15 +48,56 @@ type Alerts struct {
 	APNs   string
 	Client *http.Client
 
-	queue  chan news
-	mutex  sync.Mutex
-	last   map[string]time.Time // rule and camera to the last alert
-	fired  map[string]time.Time // rule and event
-	bearer string
-	signed time.Time
-	keyOf  string
-	broker mqtt.Client
-	config string
+	// Test hooks for tuning APNs TLS/HTTP2 behavior without replacing the persistent transport.
+	apnsTLS          *tls.Config
+	apnsPingInterval time.Duration
+	apnsPingTimeout  time.Duration
+	apnsFirstTimeout time.Duration
+	apnsRetryTimeout time.Duration
+	apnsRetryStep    time.Duration
+	apnsSustainedAge time.Duration
+	apnsMinBackoff   time.Duration
+
+	queue chan news
+
+	// Cooldown / deduplication state.
+	mutex     sync.Mutex
+	last      map[string]time.Time // rule and camera to the last alert
+	fired     map[string]time.Time // rule and event
+	lastPrune time.Time
+
+	// Cached *time.Location by IANA timezone name.
+	tzMu    sync.RWMutex
+	tzCache map[string]*time.Location
+
+	// APNs ES256 JWT bearer token & parsed private key cache.
+	jwtMu      sync.RWMutex
+	bearer     string
+	signed     time.Time
+	keyID      string
+	teamID     string
+	keyPEM     string
+	signingKey *ecdsa.PrivateKey
+
+	// Dedicated persistent HTTP/2 APNs pool and reconnect management.
+	customClient     bool
+	apnsMu           sync.RWMutex
+	pool             *apnsPool
+	retiredPools     []*apnsPool
+	warmMu           sync.Mutex
+	pendingClose     bool
+	pendingSustained bool
+	warmSignal       chan struct{}
+	warmImmediate    chan struct{}
+	pushOK           chan struct{}
+	apnsActive       atomic.Bool
+
+	// Asynchronous MQTT publisher so a slow or reconnecting broker never delays push.
+	mqttQueue  chan mqttJob
+	mqttMu     sync.Mutex
+	broker     mqtt.Client
+	config     string
+	mqttActive atomic.Bool
 }
 
 type news struct {
@@ -62,16 +105,156 @@ type news struct {
 	event model.Event
 }
 
+type mqttJob struct {
+	settings *model.MQTTSettings
+	news     news
+}
+
+type apnsPool struct {
+	alerts    *Alerts
+	transport *http.Transport
+	client    *http.Client
+	pushSeq   atomic.Int64
+
+	mu        sync.Mutex
+	retired   bool
+	closed    bool
+	reapTimer *time.Timer
+	conns     map[*trackedConn]struct{}
+	byAddr    map[string]int
+}
+
+type trackedConn struct {
+	net.Conn
+	pool     *apnsPool
+	addr     string
+	openedAt time.Time
+	dialSeq  int64
+	once     sync.Once
+}
+
+func (c *trackedConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(func() { c.pool.onConnClosed(c) })
+	return err
+}
+
+func (p *apnsPool) track(addr string, conn net.Conn) (net.Conn, error) {
+	tc := &trackedConn{
+		Conn:     conn,
+		pool:     p,
+		addr:     addr,
+		openedAt: time.Now(),
+		dialSeq:  p.pushSeq.Load(),
+	}
+	p.mu.Lock()
+	if p.retired {
+		p.mu.Unlock()
+		_ = conn.Close()
+		return nil, net.ErrClosed
+	}
+	p.conns[tc] = struct{}{}
+	p.byAddr[addr]++
+	p.mu.Unlock()
+	return tc, nil
+}
+
+func (p *apnsPool) onConnClosed(tc *trackedConn) {
+	p.mu.Lock()
+	delete(p.conns, tc)
+	if p.byAddr[tc.addr] > 0 {
+		p.byAddr[tc.addr]--
+	}
+	remaining := p.byAddr[tc.addr]
+	retired := p.retired
+	p.mu.Unlock()
+	if !retired && remaining == 0 {
+		hadPush := p.pushSeq.Load() > tc.dialSeq
+		p.alerts.onAPNsConnClosed(time.Since(tc.openedAt), hadPush)
+	}
+}
+
+func (p *apnsPool) isRetired() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.retired
+}
+
+func (p *apnsPool) hasOpenConn(addr string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.retired && p.byAddr[addr] > 0
+}
+
+func (p *apnsPool) hasAnyOpenConn() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.conns) > 0
+}
+
+// retire stops idle connection reuse on p without forcibly aborting healthy in-flight
+// streams, then reaps any remaining connections once reapAfter elapses so retired pools
+// do not leak idle HTTP/2 sockets forever.
+func (p *apnsPool) retire(reapAfter time.Duration) {
+	p.mu.Lock()
+	if p.retired {
+		p.mu.Unlock()
+		return
+	}
+	p.retired = true
+	if reapAfter > 0 {
+		p.reapTimer = time.AfterFunc(reapAfter, p.retireAndClose)
+	}
+	p.mu.Unlock()
+	p.transport.CloseIdleConnections()
+}
+
+func (p *apnsPool) retireAndClose() {
+	p.mu.Lock()
+	p.retired = true
+	if p.reapTimer != nil {
+		p.reapTimer.Stop()
+		p.reapTimer = nil
+	}
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.closed = true
+	open := make([]*trackedConn, 0, len(p.conns))
+	for tc := range p.conns {
+		open = append(open, tc)
+	}
+	p.mu.Unlock()
+	for _, tc := range open {
+		_ = tc.Close()
+	}
+	p.transport.CloseIdleConnections()
+}
+
 // Run works through the events until ctx ends.
 func (a *Alerts) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	wg.Go(func() { a.runMQTT(ctx) })
+	wg.Go(func() { a.maintainAPNs(ctx) })
+	defer func() {
+		wg.Wait()
+		a.apnsMu.Lock()
+		p := a.pool
+		a.pool = nil
+		retired := a.retiredPools
+		a.retiredPools = nil
+		a.apnsMu.Unlock()
+		if p != nil {
+			p.retireAndClose()
+		}
+		for _, old := range retired {
+			old.retireAndClose()
+		}
+	}()
 	for {
 		select {
 		case <-ctx.Done():
-			a.mutex.Lock()
-			if a.broker != nil {
-				a.broker.Disconnect(250)
-			}
-			a.mutex.Unlock()
 			return
 		case n := <-a.queue:
 			a.handle(ctx, n)
@@ -81,10 +264,397 @@ func (a *Alerts) Run(ctx context.Context) {
 
 // Init has to come before Add.
 func (a *Alerts) Init() {
-	a.queue, a.last, a.fired = make(chan news, 200), map[string]time.Time{}, map[string]time.Time{}
-	if a.Client == nil {
-		a.Client = &http.Client{Timeout: 20 * time.Second}
+	a.queue = make(chan news, 200)
+	a.last = map[string]time.Time{}
+	a.fired = map[string]time.Time{}
+	a.tzCache = map[string]*time.Location{}
+	a.warmSignal = make(chan struct{}, 1)
+	a.warmImmediate = make(chan struct{}, 1)
+	a.pushOK = make(chan struct{}, 1)
+	a.mqttQueue = make(chan mqttJob, 256)
+
+	if a.Client != nil {
+		// Caller injected a custom HTTP client (e.g. unit tests); honor it for APNs as well.
+		a.customClient = true
+		return
 	}
+	a.Client = &http.Client{Timeout: 20 * time.Second}
+	a.pool = a.newAPNsPool()
+}
+
+func (a *Alerts) firstAttemptTimeout() time.Duration {
+	if a.apnsFirstTimeout > 0 {
+		return a.apnsFirstTimeout
+	}
+	return 3 * time.Second
+}
+
+func (a *Alerts) retryWindow() time.Duration {
+	if a.apnsRetryTimeout > 0 {
+		return a.apnsRetryTimeout
+	}
+	return 40 * time.Second
+}
+
+func (a *Alerts) retryStep() time.Duration {
+	if a.apnsRetryStep > 0 {
+		return a.apnsRetryStep
+	}
+	return 100 * time.Millisecond
+}
+
+func (a *Alerts) sustainedConnAge() time.Duration {
+	if a.apnsSustainedAge > 0 {
+		return a.apnsSustainedAge
+	}
+	return 60 * time.Second
+}
+
+func (a *Alerts) minWarmBackoff() time.Duration {
+	if a.apnsMinBackoff > 0 {
+		return a.apnsMinBackoff
+	}
+	return 2 * time.Second
+}
+
+func (a *Alerts) newAPNsPool() *apnsPool {
+	pingInterval := a.apnsPingInterval
+	if pingInterval == 0 {
+		pingInterval = 15 * time.Second
+	}
+	pingTimeout := a.apnsPingTimeout
+	if pingTimeout == 0 {
+		pingTimeout = 5 * time.Second
+	}
+	var tlsConfig *tls.Config
+	if a.apnsTLS != nil {
+		tlsConfig = a.apnsTLS.Clone()
+	} else {
+		tlsConfig = &tls.Config{}
+	}
+	if tlsConfig.MinVersion == 0 {
+		tlsConfig.MinVersion = tls.VersionTLS12
+	}
+	if tlsConfig.ClientSessionCache == nil {
+		tlsConfig.ClientSessionCache = tls.NewLRUClientSessionCache(16)
+	}
+	p := &apnsPool{
+		alerts: a,
+		conns:  map[*trackedConn]struct{}{},
+		byAddr: map[string]int{},
+	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+	p.transport = &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dialer.DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return p.track(addr, conn)
+		},
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   4,
+		IdleConnTimeout:       0, // Keep APNs HTTP/2 connections open; HTTP/2 PING detects dead links.
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		TLSClientConfig:       tlsConfig,
+		HTTP2: &http.HTTP2Config{
+			SendPingTimeout:  pingInterval,
+			PingTimeout:      pingTimeout,
+			WriteByteTimeout: 10 * time.Second,
+		},
+	}
+	p.client = &http.Client{Timeout: 15 * time.Second, Transport: p.transport}
+	return p
+}
+
+func (a *Alerts) currentAPNsClient() (*apnsPool, *http.Client) {
+	if a.customClient {
+		return nil, a.Client
+	}
+	a.apnsMu.RLock()
+	p := a.pool
+	a.apnsMu.RUnlock()
+	if p != nil {
+		return p, p.client
+	}
+	return nil, a.Client
+}
+
+// replaceAPNsPool swaps out a stale/broken pool for a fresh HTTP/2 transport once across
+// concurrent push goroutines. It retires idle connections on the old pool without killing
+// healthy in-flight retries that may still be waiting on a slow APNs response.
+func (a *Alerts) replaceAPNsPool(failed *apnsPool) *apnsPool {
+	a.apnsMu.Lock()
+	if a.pool == nil {
+		a.apnsMu.Unlock()
+		return nil
+	}
+	if a.pool != failed {
+		fresh := a.pool
+		a.apnsMu.Unlock()
+		return fresh
+	}
+	fresh := a.newAPNsPool()
+	a.pool = fresh
+	// Prune already-drained retired pools so shutdown only needs to close live leftovers.
+	kept := a.retiredPools[:0]
+	for _, old := range a.retiredPools {
+		if old.hasAnyOpenConn() {
+			kept = append(kept, old)
+		}
+	}
+	a.retiredPools = append(kept, failed)
+	a.apnsMu.Unlock()
+	failed.retire(a.retryWindow() + time.Second)
+	return fresh
+}
+
+// scheduleWarmRetry asks maintainAPNs to schedule a backed-off background warm-up when a
+// fresh-pool push fails (e.g. during a transient WAN outage), so the next alert after the
+// outage recovers hits a warm connection.
+func (a *Alerts) scheduleWarmRetry() {
+	a.apnsActive.Store(true)
+	a.onAPNsConnClosed(0, false)
+}
+
+func (a *Alerts) onAPNsConnClosed(lifetime time.Duration, hadPush bool) {
+	if !a.apnsActive.Load() || a.warmSignal == nil {
+		return
+	}
+	sustained := hadPush || lifetime >= a.sustainedConnAge()
+	a.warmMu.Lock()
+	if !a.pendingClose {
+		a.pendingClose = true
+		a.pendingSustained = sustained
+	} else if !sustained {
+		// Never let a premature close be masked by an earlier sustained close.
+		a.pendingSustained = false
+	}
+	a.warmMu.Unlock()
+	select {
+	case a.warmSignal <- struct{}{}:
+	default:
+	}
+}
+
+func (a *Alerts) takeCloseEvent() (closed, sustained bool) {
+	a.warmMu.Lock()
+	closed, sustained = a.pendingClose, a.pendingSustained
+	a.pendingClose, a.pendingSustained = false, false
+	a.warmMu.Unlock()
+	return closed, sustained
+}
+
+// Prewarm triggers proactive APNs JWT signing and HTTP/2 connection pre-warming in the background.
+// Safe to call at startup and whenever settings change.
+func (a *Alerts) Prewarm() {
+	a.apnsActive.Store(true)
+	if a.warmImmediate == nil {
+		return
+	}
+	select {
+	case a.warmImmediate <- struct{}{}:
+	default:
+	}
+}
+
+func (a *Alerts) noteAPNsSuccess() {
+	a.apnsActive.Store(true)
+	if a.pushOK == nil {
+		return
+	}
+	select {
+	case a.pushOK <- struct{}{}:
+	default:
+	}
+}
+
+// maintainAPNs keeps the APNs JWT bearer token fresh and pre-warms persistent HTTP/2 connections
+// when Push is configured, applying exponential backoff on failures or premature peer closes.
+func (a *Alerts) maintainAPNs(ctx context.Context) {
+	const (
+		refreshInterval = 30 * time.Minute
+		maxBackoff      = 5 * time.Minute
+	)
+	minBackoff := a.minWarmBackoff()
+	ticker := time.NewTicker(refreshInterval)
+	defer ticker.Stop()
+
+	var retryTimer *time.Timer
+	var retryC <-chan time.Time
+	backoff := time.Duration(0)
+	stopRetry := func() {
+		if retryTimer != nil {
+			retryTimer.Stop()
+			retryTimer = nil
+			retryC = nil
+		}
+	}
+	defer stopRetry()
+
+	scheduleRetry := func() {
+		if backoff == 0 {
+			backoff = minBackoff
+		} else {
+			backoff = min(backoff*2, maxBackoff)
+		}
+		stopRetry()
+		retryTimer = time.NewTimer(backoff)
+		retryC = retryTimer.C
+	}
+
+	// Note: a successful warm-up alone does NOT reset backoff. Backoff resets only when
+	// a real push succeeds, an explicit Prewarm() arrives, or a connection stayed alive
+	// past sustainedConnAge before closing — preventing reconnect storms if a peer closes
+	// right after answering the warm-up request.
+	warm := func() {
+		if err := a.warmAPNs(ctx); err != nil {
+			if ctx.Err() == nil {
+				slog.Debug("APNs prewarm will retry", "error", err)
+				scheduleRetry()
+			}
+			return
+		}
+		stopRetry()
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.pushOK:
+			backoff = 0
+			stopRetry()
+		case <-a.warmImmediate:
+			a.takeCloseEvent()
+			backoff = 0
+			stopRetry()
+			warm()
+		case <-a.warmSignal:
+			if !a.apnsActive.Load() {
+				continue
+			}
+			closed, sustained := a.takeCloseEvent()
+			if !closed {
+				continue
+			}
+			if sustained {
+				backoff = 0
+				stopRetry()
+				warm()
+			} else if retryTimer == nil {
+				scheduleRetry()
+			}
+		case <-retryC:
+			retryTimer = nil
+			retryC = nil
+			if a.apnsActive.Load() {
+				warm()
+			}
+		case <-ticker.C:
+			if a.apnsActive.Load() {
+				warm()
+			}
+		}
+	}
+}
+
+func (a *Alerts) warmAPNs(ctx context.Context) error {
+	if a.Settings == nil {
+		return nil
+	}
+	settings, err := a.Settings(ctx)
+	if err != nil || settings.Push == nil || settings.Push.Key == "" {
+		return err
+	}
+	// Proactively refresh the JWT before the 30-minute ticker reaches the 40-minute hot-path limit.
+	if _, err := a.appleToken(settings.Push, 25*time.Minute); err != nil {
+		return err
+	}
+	hosts, err := a.apnsHosts(ctx)
+	if err != nil || len(hosts) == 0 {
+		return err
+	}
+	var errs []error
+	for _, host := range hosts {
+		if !strings.HasPrefix(host, "https://") {
+			continue
+		}
+		if err := a.warmHost(ctx, host); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (a *Alerts) apnsHosts(ctx context.Context) ([]string, error) {
+	if a.APNs != "" {
+		return []string{a.APNs}, nil
+	}
+	if a.Store == nil {
+		return nil, nil
+	}
+	targets, err := a.Store.PushTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var live, test bool
+	for _, t := range targets {
+		if t.Environment == "development" {
+			test = true
+		} else {
+			live = true
+		}
+	}
+	hosts := make([]string, 0, 2)
+	if live {
+		hosts = append(hosts, appleLive)
+	}
+	if test {
+		hosts = append(hosts, appleTest)
+	}
+	return hosts, nil
+}
+
+func hostAddr(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	if _, _, err := net.SplitHostPort(u.Host); err == nil {
+		return u.Host
+	}
+	if u.Scheme == "https" {
+		return net.JoinHostPort(u.Host, "443")
+	}
+	return net.JoinHostPort(u.Host, "80")
+}
+
+func (a *Alerts) warmHost(ctx context.Context, host string) error {
+	pool, client := a.currentAPNsClient()
+	if pool != nil {
+		if addr := hostAddr(host); addr != "" && pool.hasOpenConn(addr) {
+			return nil
+		}
+	}
+	warmCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// Use GET / (not HEAD /): Apple APNs returns a JSON body on 405 even for HEAD,
+	// which causes HTTP/2 clients to reset the stream with PROTOCOL_ERROR.
+	req, err := http.NewRequestWithContext(warmCtx, http.MethodGet, host+"/", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	resp.Body.Close()
+	return nil
 }
 
 // Add never waits.
@@ -101,13 +671,76 @@ func (a *Alerts) Problem(label, cameraID string) {
 	a.Add("started", model.Event{ID: store.NewID(), CameraID: cameraID, Label: label, StartedAt: time.Now().UTC(), Zones: []string{}})
 }
 
+func (a *Alerts) location(name string) *time.Location {
+	if name == "" || name == "UTC" {
+		return time.UTC
+	}
+	a.tzMu.RLock()
+	zone := a.tzCache[name]
+	a.tzMu.RUnlock()
+	if zone != nil {
+		return zone
+	}
+	loaded, err := time.LoadLocation(name)
+	if err != nil || loaded == nil {
+		loaded = time.UTC
+	}
+	a.tzMu.Lock()
+	if a.tzCache == nil {
+		a.tzCache = map[string]*time.Location{}
+	}
+	a.tzCache[name] = loaded
+	a.tzMu.Unlock()
+	return loaded
+}
+
+func (a *Alerts) enqueueMQTT(s *model.MQTTSettings, n news) {
+	if a.mqttQueue == nil {
+		return
+	}
+	if s == nil && !a.mqttActive.Load() {
+		return
+	}
+	var copied *model.MQTTSettings
+	if s != nil {
+		c := *s
+		copied = &c
+	}
+	select {
+	case a.mqttQueue <- mqttJob{settings: copied, news: n}:
+	default:
+		slog.Debug("MQTT queue full, dropping event publish", "event", n.event.ID)
+	}
+}
+
+func (a *Alerts) runMQTT(ctx context.Context) {
+	defer func() {
+		a.mqttMu.Lock()
+		if a.broker != nil {
+			a.broker.Disconnect(250)
+			a.broker = nil
+			a.mqttActive.Store(false)
+		}
+		a.mqttMu.Unlock()
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case job := <-a.mqttQueue:
+			a.publish(job.settings, job.news)
+		}
+	}
+}
+
 func (a *Alerts) handle(ctx context.Context, n news) {
 	settings, err := a.Settings(ctx)
 	if err != nil {
 		slog.Error("no alerts", "error", err)
 		return
 	}
-	a.publish(settings, n)
+	// Hand MQTT off asynchronously so a reconnecting or slow broker never delays push alerts.
+	a.enqueueMQTT(settings.MQTT, n)
 	if n.kind == "ended" {
 		return
 	}
@@ -116,16 +749,18 @@ func (a *Alerts) handle(ctx context.Context, n news) {
 		slog.Error("no alerts", "error", err)
 		return
 	}
-	zone, _ := time.LoadLocation(settings.Timezone)
-	if zone == nil {
-		zone = time.UTC
+	if len(rules) == 0 {
+		return
 	}
+	zone := a.location(settings.Timezone)
 	now := time.Now()
+	nowInZone := now.In(zone)
+	profile := a.Profile()
 	for _, rule := range rules {
-		if !rule.Fits(n.event, a.Profile(), now.In(zone)) || !a.first(rule, n.event, now) {
+		if !rule.Fits(n.event, profile, nowInZone) || !a.first(rule, n.event, now) {
 			continue
 		}
-		go func() {
+		go func(rule model.AlertRule) {
 			ctx, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
 			for _, result := range a.fire(ctx, settings, rule, n.event) {
@@ -133,7 +768,7 @@ func (a *Alerts) handle(ctx context.Context, n news) {
 					slog.Error("an alert did not get out", "rule", rule.Name, "action", result.Action, "problem", result.Problem)
 				}
 			}
-		}()
+		}(rule)
 	}
 }
 
@@ -141,10 +776,13 @@ func (a *Alerts) handle(ctx context.Context, n news) {
 func (a *Alerts) first(rule model.AlertRule, e model.Event, now time.Time) bool {
 	a.mutex.Lock()
 	defer a.mutex.Unlock()
-	for key, at := range a.fired {
-		if now.Sub(at) > time.Hour {
-			delete(a.fired, key)
+	if now.Sub(a.lastPrune) >= time.Minute {
+		for key, at := range a.fired {
+			if now.Sub(at) > time.Hour {
+				delete(a.fired, key)
+			}
 		}
+		a.lastPrune = now
 	}
 	once, camera := rule.ID+"/"+e.ID, rule.ID+"/"+e.CameraID
 	if _, done := a.fired[once]; done || now.Sub(a.last[camera]) < time.Duration(rule.CooldownSeconds)*time.Second {
@@ -176,14 +814,18 @@ func (a *Alerts) Test(ctx context.Context, rule model.AlertRule, cameraID string
 
 func (a *Alerts) fire(ctx context.Context, settings model.Settings, rule model.AlertRule, e model.Event) []Result {
 	name := settings.Name
-	var c model.Camera
 	if e.CameraID != "" {
+		var c model.Camera
 		if err := a.Store.Get(ctx, store.Cameras, e.CameraID, &c); err == nil {
 			name = c.Name
 		}
 	}
-	results := []Result{}
-	for _, action := range rule.Actions {
+	n := len(rule.Actions)
+	if n == 0 {
+		return []Result{}
+	}
+	results := make([]Result, n)
+	runAction := func(i int, action model.Action) {
 		var err error
 		switch action.Kind {
 		case "push":
@@ -201,8 +843,18 @@ func (a *Alerts) fire(ctx context.Context, settings model.Settings, rule model.A
 		if err != nil {
 			r.Problem = err.Error()
 		}
-		results = append(results, r)
+		results[i] = r
 	}
+	if n == 1 {
+		runAction(0, rule.Actions[0])
+		return results
+	}
+	// Run actions concurrently so slow email/webhook delivery never delays push notifications.
+	var wg sync.WaitGroup
+	for i, action := range rule.Actions {
+		wg.Go(func() { runAction(i, action) })
+	}
+	wg.Wait()
 	return results
 }
 
@@ -212,6 +864,28 @@ const (
 	appleLive = "https://api.push.apple.com"
 	appleTest = "https://api.sandbox.push.apple.com"
 )
+
+type apnsAlert struct {
+	TitleLocKey string   `json:"title-loc-key"`
+	LocKey      string   `json:"loc-key"`
+	LocArgs     []string `json:"loc-args"`
+}
+
+type apnsAPS struct {
+	Alert             apnsAlert `json:"alert"`
+	Sound             string    `json:"sound"`
+	ThreadID          string    `json:"thread-id"`
+	Category          string    `json:"category"`
+	MutableContent    int       `json:"mutable-content"`
+	InterruptionLevel string    `json:"interruption-level"`
+}
+
+type apnsMessage struct {
+	APS      apnsAPS `json:"aps"`
+	EventID  string  `json:"event_id"`
+	CameraID string  `json:"camera_id"`
+	Picture  string  `json:"picture,omitempty"`
+}
 
 func (a *Alerts) push(ctx context.Context, settings model.Settings, action model.Action, e model.Event, camera string) error {
 	if settings.Push == nil || settings.Push.Key == "" {
@@ -225,39 +899,91 @@ func (a *Alerts) push(ctx context.Context, settings model.Settings, action model
 	if err != nil {
 		return err
 	}
+	candidates := make([]store.Push, 0, len(targets))
+	for _, target := range targets {
+		if action.UserIDs == nil || slices.Contains(action.UserIDs, target.UserID) {
+			candidates = append(candidates, target)
+		}
+	}
+	if len(candidates) == 0 {
+		return errors.New("no phone has notifications turned on")
+	}
+
 	words := e.Label
 	if !slices.Contains(inApp, words) {
 		words = "other"
 	}
-	var problems []error
-	sent := 0
-	for _, target := range targets {
-		if action.UserIDs != nil && !slices.Contains(action.UserIDs, target.UserID) {
-			continue
-		}
+	isProblem := action.UserIDs == nil && slices.Contains(Problems, e.Label)
+	hasPicture := false
+	if action.Picture == nil || *action.Picture {
+		_, err := os.Stat(a.Picture(e.ID))
+		hasPicture = err == nil
+	}
+	baseMsg := apnsMessage{
+		APS: apnsAPS{
+			Alert: apnsAlert{
+				TitleLocKey: "push." + words + ".title",
+				LocKey:      "push." + words + ".body",
+				LocArgs:     []string{camera},
+			},
+			Sound:             "default",
+			ThreadID:          e.CameraID,
+			Category:          "EVENT",
+			MutableContent:    1,
+			InterruptionLevel: "time-sensitive",
+		},
+		EventID:  e.ID,
+		CameraID: e.CameraID,
+	}
+	expiration := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	pushSettings := settings.Push
+
+	type outcome struct {
+		sent bool
+		err  error
+	}
+	deliverOne := func(target store.Push) outcome {
 		session, err := a.Access.ByID(ctx, target.TokenID)
 		if err != nil || e.CameraID != "" && !session.Sees(e.CameraID) {
-			continue
+			return outcome{}
 		}
 		// Who can repair it hears of a problem, and the family does not, unless the rule names them.
-		if action.UserIDs == nil && slices.Contains(Problems, e.Label) && !session.Can("admin") {
-			continue
+		if isProblem && !session.Can("admin") {
+			return outcome{}
 		}
-		message := map[string]any{"aps": map[string]any{
-			"alert": map[string]any{"title-loc-key": "push." + words + ".title", "loc-key": "push." + words + ".body", "loc-args": []string{camera}},
-			"sound": "default", "thread-id": e.CameraID, "category": "EVENT", "mutable-content": 1, "interruption-level": "time-sensitive"},
-			"event_id": e.ID, "camera_id": e.CameraID}
-		if _, err := os.Stat(a.Picture(e.ID)); err == nil && (action.Picture == nil || *action.Picture) {
+		msg := baseMsg
+		if hasPicture {
 			// The phone fetches it from the box. Apple sees neither the picture nor a token that opens more than it.
 			if media, err := a.Access.PictureToken(ctx, session, e.ID); err == nil {
-				message["picture"] = "/api/v1/events/" + e.ID + "/thumbnail?access_token=" + media
+				msg.Picture = "/api/v1/events/" + e.ID + "/thumbnail?access_token=" + media
 			}
 		}
-		if err := a.apns(ctx, settings.Push.Topic, bearer, target, e.ID, message); err != nil {
-			problems = append(problems, err)
-			continue
+		if err := a.apns(ctx, pushSettings, bearer, expiration, target, e.ID, msg); err != nil {
+			return outcome{err: err}
 		}
-		sent++
+		return outcome{sent: true}
+	}
+
+	outcomes := make([]outcome, len(candidates))
+	if len(candidates) == 1 {
+		outcomes[0] = deliverOne(candidates[0])
+	} else {
+		// Fan out across all target phones concurrently over multiplexed HTTP/2 streams.
+		var wg sync.WaitGroup
+		for i, target := range candidates {
+			wg.Go(func() { outcomes[i] = deliverOne(target) })
+		}
+		wg.Wait()
+	}
+
+	var problems []error
+	sent := 0
+	for _, out := range outcomes {
+		if out.sent {
+			sent++
+		} else if out.err != nil {
+			problems = append(problems, out.err)
+		}
 	}
 	if sent == 0 && len(problems) == 0 {
 		return errors.New("no phone has notifications turned on")
@@ -265,7 +991,7 @@ func (a *Alerts) push(ctx context.Context, settings model.Settings, action model
 	return errors.Join(problems...)
 }
 
-func (a *Alerts) apns(ctx context.Context, topic, bearer string, target store.Push, id string, message any) error {
+func (a *Alerts) apns(ctx context.Context, pushSettings *model.PushSettings, bearer, expiration string, target store.Push, id string, message apnsMessage) error {
 	data, err := json.Marshal(message)
 	if err != nil {
 		return err
@@ -277,40 +1003,189 @@ func (a *Alerts) apns(ctx context.Context, topic, bearer string, target store.Pu
 	if a.APNs != "" {
 		host = a.APNs
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, host+"/3/device/"+target.Address, bytes.NewReader(data))
-	if err != nil {
-		return err
+	endpoint := host + "/3/device/" + target.Address
+	topic := pushSettings.Topic
+
+	deadline := time.Now().Add(a.retryWindow())
+	step := a.retryStep()
+	maxPause := max(step*10, time.Second)
+	pause := time.Duration(0)
+	var retriedToken bool
+
+	waitRetry := func() bool {
+		if pause == 0 {
+			pause = step
+			return ctx.Err() == nil && time.Now().Before(deadline)
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false
+		}
+		delay := min(pause, remaining)
+		pause = min(pause*2, maxPause)
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return time.Now().Before(deadline)
+		}
 	}
-	for key, value := range map[string]string{"authorization": "bearer " + bearer, "apns-topic": topic, "apns-push-type": "alert", "apns-priority": "10",
-		"apns-expiration": fmt.Sprint(time.Now().Add(time.Hour).Unix()), "apns-collapse-id": id} {
-		r.Header.Set(key, value)
+
+	for attempt := 0; ; attempt++ {
+		pool, client := a.currentAPNsClient()
+		reqCtx := ctx
+		var cancelAttempt context.CancelFunc
+		if attempt == 0 && pool != nil {
+			// Cap only the first attempt on a pooled connection so a silently dead H2 socket
+			// fails over at ~3 s, while retries allow slow Apple responses (> 3 s) to complete.
+			reqCtx, cancelAttempt = context.WithTimeout(ctx, a.firstAttemptTimeout())
+		} else if rem := time.Until(deadline); rem > 0 {
+			reqCtx, cancelAttempt = context.WithTimeout(ctx, rem)
+		} else {
+			if attempt > 0 && ctx.Err() == nil {
+				a.scheduleWarmRetry()
+			}
+			return errors.New("cannot reach Apple: retry deadline exceeded")
+		}
+		r, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(data))
+		if err != nil {
+			if cancelAttempt != nil {
+				cancelAttempt()
+			}
+			return err
+		}
+		r.Header.Set("authorization", "bearer "+bearer)
+		r.Header.Set("apns-topic", topic)
+		r.Header.Set("apns-push-type", "alert")
+		r.Header.Set("apns-priority", "10")
+		r.Header.Set("apns-expiration", expiration)
+		r.Header.Set("apns-collapse-id", id)
+
+		w, err := client.Do(r)
+		if err != nil {
+			attemptTimedOut := cancelAttempt != nil && reqCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil
+			if cancelAttempt != nil {
+				cancelAttempt()
+			}
+			if attempt > 0 && ctx.Err() == nil {
+				a.scheduleWarmRetry()
+			}
+			if ctx.Err() == nil && (attemptTimedOut || (pool != nil && pool.isRetired()) || retryableAPNsError(err)) {
+				if pool != nil && (attempt == 0 || pool.hasAnyOpenConn()) {
+					a.replaceAPNsPool(pool)
+				}
+				if waitRetry() {
+					continue
+				}
+			}
+			return fmt.Errorf("cannot reach Apple: %w", err)
+		}
+		if w.StatusCode == http.StatusOK {
+			_, _ = io.Copy(io.Discard, io.LimitReader(w.Body, 4096))
+			w.Body.Close()
+			if cancelAttempt != nil {
+				cancelAttempt()
+			}
+			if pool != nil {
+				pool.pushSeq.Add(1)
+			}
+			a.noteAPNsSuccess()
+			return nil
+		}
+		var why struct{ Reason string }
+		_ = json.NewDecoder(io.LimitReader(w.Body, 10_000)).Decode(&why)
+		_, _ = io.Copy(io.Discard, io.LimitReader(w.Body, 4096))
+		w.Body.Close()
+		if cancelAttempt != nil {
+			cancelAttempt()
+		}
+		if ctx.Err() == nil && w.StatusCode == http.StatusBadRequest && why.Reason == "IdleTimeout" {
+			if pool != nil {
+				a.replaceAPNsPool(pool)
+			}
+			if waitRetry() {
+				continue
+			}
+		}
+		if !retriedToken && ctx.Err() == nil && w.StatusCode == http.StatusForbidden && why.Reason == "ExpiredProviderToken" {
+			retriedToken = true
+			a.invalidateBearer(bearer)
+			if fresh, signErr := a.apple(pushSettings); signErr == nil {
+				bearer = fresh
+				continue
+			}
+		}
+		if w.StatusCode == http.StatusGone || why.Reason == "BadDeviceToken" || why.Reason == "Unregistered" { // the app was deleted
+			a.Store.DeletePush(ctx, target.TokenID)
+		}
+		return fmt.Errorf("apple refused: %d %s", w.StatusCode, why.Reason)
 	}
-	w, err := a.Client.Do(r)
-	if err != nil {
-		return fmt.Errorf("cannot reach Apple: %w", err)
+}
+
+func retryableAPNsError(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return true
 	}
-	defer w.Body.Close()
-	if w.StatusCode == http.StatusOK {
-		return nil
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return true
 	}
-	var why struct{ Reason string }
-	json.NewDecoder(io.LimitReader(w.Body, 10_000)).Decode(&why)
-	if w.StatusCode == http.StatusGone || why.Reason == "BadDeviceToken" || why.Reason == "Unregistered" { // the app was deleted
-		a.Store.DeletePush(ctx, target.TokenID)
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
 	}
-	return fmt.Errorf("apple refused: %d %s", w.StatusCode, why.Reason)
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "GOAWAY") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "client connection lost") ||
+		strings.Contains(msg, "client connection force closed") ||
+		strings.Contains(msg, "timeout awaiting response headers") ||
+		strings.Contains(msg, "server closed idle connection") ||
+		strings.Contains(msg, "use of closed network connection")
 }
 
 // apple signs the login for Apple's servers. Apple wants a new one at least each hour, but not often.
 func (a *Alerts) apple(p *model.PushSettings) (string, error) {
-	a.mutex.Lock()
-	defer a.mutex.Unlock()
-	if id := p.KeyID + p.TeamID + p.Key; a.keyOf == id && time.Since(a.signed) < 40*time.Minute {
+	return a.appleToken(p, 40*time.Minute)
+}
+
+func (a *Alerts) invalidateBearer(rejected string) {
+	a.jwtMu.Lock()
+	if a.bearer == rejected {
+		a.bearer = ""
+		a.signed = time.Time{}
+	}
+	a.jwtMu.Unlock()
+}
+
+func (a *Alerts) appleToken(p *model.PushSettings, maxAge time.Duration) (string, error) {
+	a.jwtMu.RLock()
+	if a.bearer != "" && a.keyID == p.KeyID && a.teamID == p.TeamID && a.keyPEM == p.Key && time.Since(a.signed) < maxAge {
+		bearer := a.bearer
+		a.jwtMu.RUnlock()
+		return bearer, nil
+	}
+	a.jwtMu.RUnlock()
+
+	a.jwtMu.Lock()
+	defer a.jwtMu.Unlock()
+	if a.bearer != "" && a.keyID == p.KeyID && a.teamID == p.TeamID && a.keyPEM == p.Key && time.Since(a.signed) < maxAge {
 		return a.bearer, nil
 	}
-	key, err := AppleKey(p.Key)
-	if err != nil {
-		return "", err
+	key := a.signingKey
+	if key == nil || a.keyPEM != p.Key {
+		var err error
+		key, err = AppleKey(p.Key)
+		if err != nil {
+			return "", err
+		}
 	}
 	part := func(v any) string {
 		data, _ := json.Marshal(v)
@@ -322,11 +1197,12 @@ func (a *Alerts) apple(p *model.PushSettings) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	seal := make([]byte, 64)
-	pad := func(n *big.Int, to []byte) { n.FillBytes(to) }
-	pad(r, seal[:32])
-	pad(s, seal[32:])
-	a.bearer, a.signed, a.keyOf = text+"."+base64.RawURLEncoding.EncodeToString(seal), time.Now(), p.KeyID+p.TeamID+p.Key
+	var seal [64]byte
+	r.FillBytes(seal[:32])
+	s.FillBytes(seal[32:])
+	a.bearer = text + "." + base64.RawURLEncoding.EncodeToString(seal[:])
+	a.signed = time.Now()
+	a.keyID, a.teamID, a.keyPEM, a.signingKey = p.KeyID, p.TeamID, p.Key, key
 	return a.bearer, nil
 }
 
@@ -373,6 +1249,7 @@ func (a *Alerts) webhook(ctx context.Context, action model.Action, e model.Event
 	if err != nil {
 		return err
 	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(w.Body, 4096))
 	w.Body.Close()
 	if w.StatusCode >= 300 {
 		return fmt.Errorf("the other side answered %s", w.Status)
@@ -400,10 +1277,7 @@ func (a *Alerts) email(ctx context.Context, settings model.Settings, action mode
 	if s == nil {
 		return errors.New("email is not set up")
 	}
-	zone, err := time.LoadLocation(settings.Timezone)
-	if err != nil {
-		zone = time.UTC
-	}
+	zone := a.location(settings.Timezone)
 	title := subject(e, camera)
 	var out bytes.Buffer
 	parts := multipart.NewWriter(&out)
@@ -474,8 +1348,8 @@ func send(ctx context.Context, s *model.EmailSettings, to []string, message []by
 
 // connection gives the client for the broker of the settings, or nil. It reconnects by itself.
 func (a *Alerts) connection(s *model.MQTTSettings) mqtt.Client {
-	a.mutex.Lock()
-	defer a.mutex.Unlock()
+	a.mqttMu.Lock()
+	defer a.mqttMu.Unlock()
 	config, _ := json.Marshal(s)
 	if a.config == string(config) {
 		return a.broker
@@ -485,6 +1359,7 @@ func (a *Alerts) connection(s *model.MQTTSettings) mqtt.Client {
 	}
 	a.broker, a.config = nil, string(config)
 	if s == nil {
+		a.mqttActive.Store(false)
 		return nil
 	}
 	state := s.Prefix + "/state"
@@ -492,21 +1367,22 @@ func (a *Alerts) connection(s *model.MQTTSettings) mqtt.Client {
 		SetConnectRetry(true).SetConnectRetryInterval(15*time.Second).SetConnectTimeout(10*time.Second).SetWriteTimeout(10*time.Second).
 		SetWill(state, "offline", 1, true).SetOnConnectHandler(func(c mqtt.Client) { c.Publish(state, 1, true, "online") })
 	a.broker = mqtt.NewClient(options)
+	a.mqttActive.Store(true)
 	a.broker.Connect()
 	return a.broker
 }
 
 // publish sends every event to the broker, so that a home automation needs no rule here.
-func (a *Alerts) publish(settings model.Settings, n news) {
-	broker := a.connection(settings.MQTT)
+func (a *Alerts) publish(s *model.MQTTSettings, n news) {
+	broker := a.connection(s)
 	if broker == nil || !broker.IsConnectionOpen() {
 		return
 	}
 	data, _ := json.Marshal(map[string]any{"kind": n.kind, "event": n.event})
-	broker.Publish(settings.MQTT.Prefix+"/events", 0, false, data)
+	broker.Publish(s.Prefix+"/events", 0, false, data)
 	if n.event.CameraID != "" && n.kind != "updated" {
 		state := map[string]string{"started": "ON", "ended": "OFF"}[n.kind]
-		broker.Publish(settings.MQTT.Prefix+"/cameras/"+n.event.CameraID+"/"+n.event.Label, 0, false, state)
+		broker.Publish(s.Prefix+"/cameras/"+n.event.CameraID+"/"+n.event.Label, 0, false, state)
 	}
 }
 

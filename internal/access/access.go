@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Kron00/jiris/internal/model"
@@ -36,8 +37,9 @@ type Access struct {
 	strange      int
 	strangeSince time.Time
 	// One password check needs 64 MB, so strangers must not start many at once.
-	checks chan struct{}
-	now    func() time.Time
+	checks   chan struct{}
+	now      func() time.Time
+	mediaKey atomic.Pointer[[]byte]
 }
 
 type tries struct {
@@ -348,10 +350,29 @@ func (a *Access) mediaToken(ctx context.Context, id, only string, life time.Dura
 }
 
 func (a *Access) seal(ctx context.Context, text string) (string, error) {
-	key, err := a.store.Secret(ctx, "media")
+	key, err := a.mediaSecret(ctx)
+	if err != nil {
+		return "", err
+	}
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(text))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), err
+	var sum [sha256.Size]byte
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(sum[:0])), nil
+}
+
+// mediaSecret caches the box's immutable HMAC signing key for media and picture tokens so
+// generating and verifying notification picture tokens does not hit SQLite on every alert.
+func (a *Access) mediaSecret(ctx context.Context) ([]byte, error) {
+	if key := a.mediaKey.Load(); key != nil {
+		return *key, nil
+	}
+	key, err := a.store.Secret(ctx, "media")
+	if err != nil {
+		return nil, err
+	}
+	copied := append([]byte(nil), key...)
+	a.mediaKey.Store(&copied)
+	return copied, nil
 }
 
 // CheckMedia finds the session of a media token. It never has more than the role viewer. picture is the

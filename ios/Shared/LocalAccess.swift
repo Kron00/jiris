@@ -90,6 +90,7 @@ final class PinnedTransport: Sendable {
         self.fingerprint = fingerprint.lowercased()
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.httpShouldSetCookies = false
         config.httpMaximumConnectionsPerHost = 24
         config.waitsForConnectivity = false
@@ -167,6 +168,24 @@ final class NoRedirect: NSObject, URLSessionDataDelegate, Sendable {
     }
 
     static func matches(_ data: Data, pin: String) -> Bool {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == pin.lowercased()
+        let pinBytes = Array(pin.utf8)
+        guard pinBytes.count == 64 else { return false }
+        let digest = SHA256.hash(data: data)
+        func hexValue(_ ascii: UInt8) -> UInt8? {
+            switch ascii {
+            case 48...57: ascii - 48 // '0'...'9'
+            case 65...70: ascii - 55 // 'A'...'F'
+            case 97...102: ascii - 87 // 'a'...'f'
+            default: nil
+            }
+        }
+        var idx = 0
+        for byte in digest {
+            guard let hi = hexValue(pinBytes[idx]), let lo = hexValue(pinBytes[idx + 1]),
+                ((hi << 4) | lo) == byte
+            else { return false }
+            idx += 2
+        }
+        return true
     }
 }

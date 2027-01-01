@@ -168,7 +168,7 @@ extension URL {
         scheme == other.scheme && host == other.host && port == other.port && user == nil && password == nil
     }
 }
-struct API: Equatable {
+struct API: Equatable, Sendable {
     let server: URL
     let token: String?
     let publicServer: URL?
@@ -194,6 +194,7 @@ struct API: Equatable {
     static let network: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.httpMaximumConnectionsPerHost = 24
         config.httpShouldSetCookies = false
         config.waitsForConnectivity = false
@@ -220,6 +221,16 @@ struct API: Equatable {
         var req = URLRequest(url: url)
         req.httpMethod = method
         if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        return req
+    }
+    func alertRequest(_ url: URL, timeout: TimeInterval) throws -> URLRequest {
+        var req = try request(url)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.timeoutInterval = timeout
+        req.networkServiceType = .responsiveData
+        // Public HTTPS origins (e.g. Cloudflare Tunnel) support HTTP/3 (QUIC), saving a cold
+        // handshake RTT on cellular wakeups; local pinned LAN listeners speak TCP HTTP/2 only.
+        req.assumesHTTP3Capable = (transport == nil && server.scheme == "https")
         return req
     }
     static func validate(_ response: URLResponse, data: Data = Data()) throws -> HTTPURLResponse {
