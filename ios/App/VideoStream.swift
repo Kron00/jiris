@@ -1192,16 +1192,28 @@ fileprivate final class StreamWorker: @unchecked Sendable {
 
     // AVFoundation can wait for a media-service reply when the synchronizer
     // is released. Hold the worker through this final queue turn so eviction
-    // of a wall tile never performs that teardown on the scrolling thread.
-    func retire() {
+    // of a wall tile or a camera switch never performs that teardown on the
+    // main thread or blocks the next stream's queue.
+    private static let retireQueue = DispatchQueue(label: "JIris.stream.retire", qos: .utility)
+
+    func retire(removingImage: Bool = false) {
         queue.async { [self] in
             generation = UUID()
             mode = nil
-            cancelConnections(removeImage: false)
+            cancelConnections(removeImage: removingImage)
             if let flushObserver { NotificationCenter.default.removeObserver(flushObserver) }
             flushObserver = nil
+            let sync = _synchronizer
+            let audio = audioRenderer
             _synchronizer = nil
             audioRenderer = nil
+            videoRenderer = nil
+            if sync != nil || audio != nil {
+                nonisolated(unsafe) let retiredAudio = audio
+                Self.retireQueue.async {
+                    withExtendedLifetime((sync, retiredAudio)) {}
+                }
+            }
         }
     }
 
@@ -1405,7 +1417,8 @@ fileprivate final class StreamWorker: @unchecked Sendable {
                 requestedMain = true
                 recordingTargetUs = Int64((from.timeIntervalSince1970 * 1_000_000.0).rounded())
                 recordingSpeed = max(1, min(16, speed))
-                var query = [URLQueryItem(name: "from", value: from.ISO8601Format())]
+                let isoFrom = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(from)
+                var query = [URLQueryItem(name: "from", value: isoFrom)]
                 if abs(recordingSpeed - 1.0) > 0.001 {
                     query.append(.init(name: "speed", value: String(format: "%.2g", recordingSpeed)))
                 }
@@ -1418,8 +1431,9 @@ fileprivate final class StreamWorker: @unchecked Sendable {
                 api = a
                 audioRequested = false
                 requestedMain = true
+                let isoAt = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(at)
                 let query = [
-                    URLQueryItem(name: "from", value: at.ISO8601Format()),
+                    URLQueryItem(name: "from", value: isoAt),
                     URLQueryItem(name: "still", value: "true"),
                 ]
                 request = try a.request(a.url("cameras/\(camera)/recording/stream", query))
@@ -2183,23 +2197,47 @@ fileprivate final class StreamWorker: @unchecked Sendable {
     private(set) var isPictureInPictureActive = false
     private(set) var isPictureInPicturePossible = false
 
-    @ObservationIgnored let layer: AVSampleBufferDisplayLayer
+    private enum ActiveSource: Equatable {
+        case live(camera: String, main: Bool)
+        case recording(camera: String)
+        case still(camera: String)
+
+        var camera: String {
+            switch self {
+            case .live(let camera, _), .recording(let camera), .still(let camera): camera
+            }
+        }
+
+        var isLive: Bool {
+            if case .live = self { return true }
+            return false
+        }
+    }
+
+    private(set) var layer: AVSampleBufferDisplayLayer
     @ObservationIgnored private var worker: StreamWorker!
     @ObservationIgnored private var pipController: AVPictureInPictureController?
     @ObservationIgnored private var pipProxy: PiPProxy?
     @ObservationIgnored private var pipObservation: NSKeyValueObservation?
-    @ObservationIgnored private var activeLiveKey: (camera: String, main: Bool)?
+    @ObservationIgnored private var activeSource: ActiveSource?
     @ObservationIgnored private var requestToken: UInt64 = 0
+    @ObservationIgnored private var workerHasPicture = false
+    @ObservationIgnored private var displayReady = false
+    @ObservationIgnored private nonisolated(unsafe) var readyObserver: NSObjectProtocol?
+    @ObservationIgnored private let surfaces = NSHashTable<VideoSurface.Surface>.weakObjects()
+    @ObservationIgnored var displayReadinessOverride: ((AVSampleBufferDisplayLayer) -> Bool)?
     @ObservationIgnored nonisolated let urgentID = UUID()
 
-    init() {
+    private static func makeDisplayLayer() -> AVSampleBufferDisplayLayer {
         let displayLayer = AVSampleBufferDisplayLayer()
         displayLayer.videoGravity = .resizeAspect
         displayLayer.isOpaque = false
         displayLayer.backgroundColor = nil
-        self.layer = displayLayer
-        let renderer = displayLayer.sampleBufferRenderer
-        self.worker = StreamWorker(
+        return displayLayer
+    }
+
+    private func makeWorker(for renderer: AVSampleBufferVideoRenderer) -> StreamWorker {
+        StreamWorker(
             videoRenderer: renderer,
             callbacks: StreamWorker.Callbacks(
                 onState: { [weak self] token, nextState, nextHasPicture, nextStalled, nextCapacity in
@@ -2224,7 +2262,18 @@ fileprivate final class StreamWorker: @unchecked Sendable {
         )
     }
 
+    init() {
+        let displayLayer = Self.makeDisplayLayer()
+        self.layer = displayLayer
+        self.worker = nil
+        self.worker = makeWorker(for: displayLayer.sampleBufferRenderer)
+        observeDisplayReadiness(for: displayLayer)
+    }
+
     deinit {
+        if let observer = readyObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
         let id = urgentID
         Task { @MainActor in StreamPriority.shared.endUrgentVideo(id, settle: false) }
         worker?.retire()
@@ -2233,14 +2282,12 @@ fileprivate final class StreamWorker: @unchecked Sendable {
     /// Adopts a live sub stream whose HTTP connection and latest GOP were already
     /// prewarmed off the main thread during app launch.
     fileprivate init(adopting prewarmed: PrewarmedStream) {
-        let displayLayer = AVSampleBufferDisplayLayer()
-        displayLayer.videoGravity = .resizeAspect
-        displayLayer.isOpaque = false
-        displayLayer.backgroundColor = nil
+        let displayLayer = Self.makeDisplayLayer()
         self.layer = displayLayer
         self.worker = prewarmed.worker
-        self.activeLiveKey = (prewarmed.key.camera, prewarmed.key.main)
+        self.activeSource = .live(camera: prewarmed.key.camera, main: prewarmed.key.main)
         self.requestToken = 0
+        observeDisplayReadiness(for: displayLayer)
         let snapshot = prewarmed.bind(
             onState: { [weak self] token, nextState, nextHasPicture, nextStalled, nextCapacity in
                 Task { @MainActor [weak self] in
@@ -2262,34 +2309,147 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             }
         )
         self.state = snapshot.state
-        self.hasPicture = snapshot.hasPicture
+        self.workerHasPicture = snapshot.hasPicture
         self.stalled = snapshot.stalled
         self.capacityLimited = snapshot.capacityLimited
         self.time = snapshot.time
+        reconcileHasPicture()
         prewarmed.worker.attachRenderer(displayLayer.sampleBufferRenderer)
+    }
+
+    private func currentDisplayReady(for displayLayer: AVSampleBufferDisplayLayer) -> Bool {
+        if let displayReadinessOverride { return displayReadinessOverride(displayLayer) }
+        return displayLayer.isReadyForDisplay
+    }
+
+    private func observeDisplayReadiness(for displayLayer: AVSampleBufferDisplayLayer) {
+        if let readyObserver {
+            NotificationCenter.default.removeObserver(readyObserver)
+            self.readyObserver = nil
+        }
+        displayReady = currentDisplayReady(for: displayLayer)
+        let layerID = ObjectIdentifier(displayLayer)
+        readyObserver = NotificationCenter.default.addObserver(
+            forName: .AVSampleBufferDisplayLayerReadyForDisplayDidChange,
+            object: displayLayer,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, ObjectIdentifier(self.layer) == layerID else { return }
+                let ready = self.currentDisplayReady(for: self.layer)
+                if self.displayReady != ready {
+                    self.displayReady = ready
+                    self.reconcileHasPicture()
+                }
+            }
+        }
+    }
+
+    /// Re-checks `layer.isReadyForDisplay` directly so a display-link poll can never
+    /// miss a decoded frame becoming visible on screen.
+    func refreshDisplayReadiness() {
+        let ready = currentDisplayReady(for: layer)
+        if displayReady != ready {
+            displayReady = ready
+            reconcileHasPicture()
+        }
+    }
+
+    private func reconcileHasPicture() {
+        if !displayReady && currentDisplayReady(for: layer) {
+            displayReady = true
+        }
+        let ready = workerHasPicture && displayReady
+        if hasPicture != ready {
+            hasPicture = ready
+            #if JIRIS_METRICS && targetEnvironment(simulator)
+                if ready { Diagnostics.mark("layer ready") }
+            #endif
+        }
+    }
+
+    fileprivate func registerSurface(_ surface: VideoSurface.Surface) {
+        surfaces.add(surface)
+    }
+
+    fileprivate func unregisterSurface(_ surface: VideoSurface.Surface) {
+        surfaces.remove(surface)
+    }
+
+    /// Replaces the display layer synchronously so pixels from a previous camera,
+    /// recording position, or playback mode can never appear underneath a fading cover,
+    /// and retires the previous worker and synchronizer off the main thread.
+    private func resetDisplaySurface(nextState: State) {
+        stopPictureInPicture()
+        workerHasPicture = false
+        displayReady = false
+        if hasPicture { hasPicture = false }
+        if time != nil { time = nil }
+        if state != nextState { state = nextState }
+        if stalled { stalled = false }
+        if capacityLimited { capacityLimited = false }
+
+        let oldWorker = worker
+        let oldLayer = layer
+        let freshLayer = Self.makeDisplayLayer()
+        layer = freshLayer
+        observeDisplayReadiness(for: freshLayer)
+
+        // Detach the old layer and attach the fresh blank layer in the same
+        // Core Animation transaction before any cover fade can happen.
+        for surface in surfaces.allObjects {
+            surface.attach(freshLayer)
+        }
+        oldLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
+        worker = makeWorker(for: freshLayer.sampleBufferRenderer)
+        oldWorker?.retire(removingImage: true)
+    }
+
+    private func shouldResetSurface(for nextSource: ActiveSource, clearDisplayedImage: Bool) -> Bool {
+        if clearDisplayedImage { return true }
+        guard let previous = activeSource else { return false }
+        return previous.camera != nextSource.camera || previous.isLive != nextSource.isLive
     }
 
     private func applyWorkerState(
         _ nextState: State, _ nextHasPicture: Bool, _ nextStalled: Bool, _ nextCapacity: Bool
     ) {
         if state != nextState { state = nextState }
-        if hasPicture != nextHasPicture { hasPicture = nextHasPicture }
+        workerHasPicture = nextHasPicture
+        reconcileHasPicture()
         if stalled != nextStalled { stalled = nextStalled }
         if capacityLimited != nextCapacity { capacityLimited = nextCapacity }
         pipProxy?.setIsPlaying(nextState == .playing)
     }
 
-    /// Live. main: the large picture, else the small one.
-    func live(_ api: API, camera: String, main: Bool) {
-        startLive(api, camera: camera, main: main, adaptive: true)
+    /// Exposed for unit tests to verify request-token isolation and display-readiness gating.
+    var currentRequestTokenForTesting: UInt64 { requestToken }
+
+    func deliverWorkerEventForTesting(
+        token: UInt64, state nextState: State, hasPicture nextHasPicture: Bool, time nextTime: Date?
+    ) {
+        guard requestToken == token else { return }
+        if let nextTime { time = nextTime }
+        applyWorkerState(nextState, nextHasPicture, false, false)
     }
 
-    func startLive(_ api: API, camera: String, main: Bool, adaptive: Bool) {
-        let changed = activeLiveKey?.camera != camera || activeLiveKey?.main != main
-        activeLiveKey = (camera, main)
+    /// Live. main: the large picture, else the small one.
+    func live(_ api: API, camera: String, main: Bool, clearDisplayedImage: Bool = false) {
+        startLive(api, camera: camera, main: main, adaptive: true, clearDisplayedImage: clearDisplayedImage)
+    }
+
+    func startLive(
+        _ api: API, camera: String, main: Bool, adaptive: Bool, clearDisplayedImage: Bool = false
+    ) {
+        let nextSource = ActiveSource.live(camera: camera, main: main)
+        let mustReset = shouldResetSurface(for: nextSource, clearDisplayedImage: clearDisplayedImage)
+        let changed = activeSource != nextSource
+        activeSource = nextSource
         requestToken &+= 1
         let token = requestToken
-        if changed || state == .idle || state == .ended || state == .offline {
+        if mustReset {
+            resetDisplaySurface(nextState: .connecting)
+        } else if changed || state == .idle || state == .ended || state == .offline {
             state = .connecting
         }
         if main {
@@ -2301,12 +2461,21 @@ fileprivate final class StreamWorker: @unchecked Sendable {
             muted: muted, token: token)
     }
 
-    /// A recording from a moment on. The picture that is there stays until the new one is ready.
-    func play(_ api: API, camera: String, from: Date, speed: Double = 1) {
-        activeLiveKey = nil
+    /// A recording from a moment on. The picture that is there stays until the new one is ready
+    /// unless `clearDisplayedImage` is set or the camera/mode changed.
+    func play(
+        _ api: API, camera: String, from: Date, speed: Double = 1, clearDisplayedImage: Bool = false
+    ) {
+        let nextSource = ActiveSource.recording(camera: camera)
+        let mustReset = shouldResetSurface(for: nextSource, clearDisplayedImage: clearDisplayedImage)
+        activeSource = nextSource
         requestToken &+= 1
         let token = requestToken
-        state = .connecting
+        if mustReset {
+            resetDisplaySurface(nextState: .connecting)
+        } else {
+            state = .connecting
+        }
         StreamPriority.shared.beginUrgentVideo(urgentID, timeout: .seconds(2.5))
         let audio = !muted && abs(speed - 1.0) < 0.01
         worker.start(
@@ -2315,18 +2484,23 @@ fileprivate final class StreamWorker: @unchecked Sendable {
     }
 
     /// The sharp picture of a moment in the recordings, without playing.
-    func still(_ api: API, camera: String, at: Date) {
-        activeLiveKey = nil
+    func still(_ api: API, camera: String, at: Date, clearDisplayedImage: Bool = false) {
+        let nextSource = ActiveSource.still(camera: camera)
+        let mustReset = shouldResetSurface(for: nextSource, clearDisplayedImage: clearDisplayedImage)
+        activeSource = nextSource
         requestToken &+= 1
         let token = requestToken
-        state = .connecting
+        if mustReset {
+            resetDisplaySurface(nextState: .connecting)
+        } else {
+            state = .connecting
+        }
         StreamPriority.shared.beginUrgentVideo(urgentID, timeout: .seconds(2.0))
         worker.start(.still(api: api, camera: camera, at: at), muted: true, token: token)
     }
 
     /// Stops, and keeps the picture.
     func pause() {
-        activeLiveKey = nil
         requestToken &+= 1
         let token = requestToken
         StreamPriority.shared.endUrgentVideo(urgentID, settle: false)
@@ -2335,13 +2509,10 @@ fileprivate final class StreamWorker: @unchecked Sendable {
 
     /// Stops, and forgets the picture.
     func stop() {
-        activeLiveKey = nil
+        activeSource = nil
         requestToken &+= 1
-        let token = requestToken
         StreamPriority.shared.endUrgentVideo(urgentID, settle: false)
-        stopPictureInPicture()
-        worker.stop(token: token)
-        time = nil
+        resetDisplaySurface(nextState: .idle)
     }
 
     /// Migrates a running live stream to a different API origin (e.g. tunnel to home) without a black flash.
@@ -2401,15 +2572,16 @@ struct VideoSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> Surface { Surface() }
 
     func updateUIView(_ view: Surface, context: Context) {
-        view.attach(stream.layer)
+        view.bind(stream)
     }
 
     static func dismantleUIView(_ view: Surface, coordinator: ()) {
-        view.detach()
+        view.unbind()
     }
 
     final class Surface: UIView {
         private weak var displayLayer: AVSampleBufferDisplayLayer?
+        private weak var boundStream: VideoStream?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -2418,6 +2590,21 @@ struct VideoSurface: UIViewRepresentable {
         }
 
         required init?(coder: NSCoder) { nil }
+
+        func bind(_ stream: VideoStream) {
+            if boundStream !== stream {
+                boundStream?.unregisterSurface(self)
+                boundStream = stream
+                stream.registerSurface(self)
+            }
+            attach(stream.layer)
+        }
+
+        func unbind() {
+            boundStream?.unregisterSurface(self)
+            boundStream = nil
+            detach()
+        }
 
         func attach(_ next: AVSampleBufferDisplayLayer) {
             if displayLayer !== next || next.superlayer !== layer {
