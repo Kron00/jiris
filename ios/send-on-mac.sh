@@ -48,6 +48,7 @@ unzip -q build/out/*.ipa -d "$key/out"
 signed=$(echo "$key"/out/Payload/*.app)
 rights=$(codesign -d --entitlements - --xml "$signed" 2>/dev/null | plutil -convert json -o - -)
 extension=$(codesign -d --entitlements - --xml "$signed"/PlugIns/*.appex 2>/dev/null | plutil -convert json -o - -)
+[[ $rights == *'"com.apple.developer.usernotifications.time-sensitive":true'* ]] || { echo "Missing com.apple.developer.usernotifications.time-sensitive: $rights" >&2; exit 1; }
 [[ $rights == *'"aps-environment":"production"'* ]] || { echo "The app would get no notifications: $rights" >&2; exit 1; }
 [[ $rights == *"$id.session"* && $extension == *"$id.session"* ]] || { echo "The extension could not read the login: $rights $extension" >&2; exit 1; }
 [[ $rights == *"webcredentials:${server#https://}"* ]] || { echo "Password managers would not know the app: $rights" >&2; exit 1; }

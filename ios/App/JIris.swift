@@ -51,6 +51,10 @@ struct JIrisApp: App {
                 }
             }
             .environment(store)
+            .onAppear { LaunchBootstrap.shared.sceneConnected() }
+            .onChange(of: phase, initial: true) {
+                if phase == .active { PhonePresence.shared.foreground() }
+            }
             .tint(Iris.accent)
             .onChange(of: store.bootstrapping, initial: true) { _, loading in
                 guard !loading else { return }
@@ -72,7 +76,11 @@ struct JIrisApp: App {
             .task(id: connection) {
                 guard connection.active, let saved = connection.session, !saved.needsPassword else { return }
                 await store.selectRoute(saved)
-                if !Task.isCancelled { await store.refreshPush() }
+                if !Task.isCancelled {
+                    async let refresh: Void = store.refreshNotifications()
+                    await store.refreshPush()
+                    await refresh
+                }
             }
             .task(id: Subscription(connection: connection, server: store.api.server)) {
                 if connection.active && connection.session != nil { await store.listen() }
@@ -580,30 +588,12 @@ struct AccountView: View {
                 Label(L.newPassword, systemImage: "lock").labelStyle(RecorderLabel())
             }
             .accessibilityIdentifier("account.password")
-            Button {
-                Task {
-                    await store.perform {
-                        if store.notificationsEnabled {
-                            try await store.setNotifications(false)
-                            return
-                        }
-                        let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [
-                            .alert, .sound, .badge,
-                        ])
-                        if allowed {
-                            try await store.setNotifications(true)
-                        } else {
-                            store.notice = L.notificationsOff
-                        }
-                    }
-                }
+            NavigationLink {
+                NotificationsView()
             } label: {
-                Label(
-                    store.notificationsEnabled ? L.disableNotifications : L.notifications,
-                    systemImage: store.notificationsEnabled ? "bell.slash" : "bell"
-                )
-                .labelStyle(RecorderLabel())
+                Label(L.notifications, systemImage: "bell").labelStyle(RecorderLabel())
             }
+            .accessibilityIdentifier("account.notifications")
             Section { SignOut() }
         }.recorderList().navigationTitle(store.user?.username ?? L.account)
     }

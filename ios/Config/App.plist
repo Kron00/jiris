@@ -33,6 +33,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>JIris uses your location to set your home area and check whether you are home so daytime notifications stay quiet. Coordinates stay on your recorder and family phones. Nothing is sent to a cloud.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>JIris uses location in the background only to notice when you leave or return home. Daytime notifications stay quiet while someone is home, but sound and vibrate when everyone is away.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>JIris uses the camera to scan an invitation QR code.</string>
 	<key>NSLocalNetworkUsageDescription</key>

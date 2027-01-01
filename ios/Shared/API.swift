@@ -271,8 +271,11 @@ struct API: Equatable, Sendable {
         }
         return (data, http)
     }
-    @concurrent func send<T: Decodable & Sendable>(_ route: Route<T>, background: Bool = false) async throws -> T {
+    @concurrent func send<T: Decodable & Sendable>(
+        _ route: Route<T>, background: Bool = false, timeout: TimeInterval? = nil
+    ) async throws -> T {
         var built = try request(url(route.path, route.query), route.method)
+        if let timeout { built.timeoutInterval = timeout }
         if background { built.networkServiceType = .background }
         if let body = route.body {
             built.httpBody = body

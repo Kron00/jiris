@@ -30,7 +30,9 @@ targets:
   JIris:
     type: application
     platform: iOS
-    sources: [App, Shared]
+    sources:
+      - App
+      - Shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(JIRIS_BUNDLE_ID)

@@ -43,6 +43,8 @@
 		C39FAA491A1BAE69E274CF01 /* JIrisUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B2B2F4E3E188650589049F6 /* JIrisUITests.swift */; };
 		C3B6F2056D7301FEC6FA8A80 /* Identifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E49B59EE419DA5B9B47B51C2 /* Identifiers.swift */; };
 		C810051E4EA431C03700F09F /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B8AC274EB3FC32B471AFC93 /* Store.swift */; };
+		AE80051E4EA431C03700F091 /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE8AC274EB3FC32B471AFC91 /* Notifications.swift */; };
+		AE80051E4EA431C03700F090 /* Presence.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE8AC274EB3FC32B471AFC90 /* Presence.swift */; };
 		D6F21EBDCECBA9835D4A27F5 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 51BCC0E23321AE326C234360 /* Localizable.xcstrings */; };
 		D8B0A4675FF3FE50CFD59F2D /* MediaTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8FEDA4DDAC4AB8FC8E460B0 /* MediaTokens.swift */; };
 		DF2E28ADF23DED4644FBC753 /* API.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0920C53B2985C73DED19E326 /* API.swift */; };
@@ -104,6 +106,8 @@
 		2B51BB4FCE6385DB1F20A6A6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		40134E285606603B55CC7325 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4B8AC274EB3FC32B471AFC93 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		AE8AC274EB3FC32B471AFC91 /* Notifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notifications.swift; sourceTree = "<group>"; };
+		AE8AC274EB3FC32B471AFC90 /* Presence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Presence.swift; sourceTree = "<group>"; };
 		51BCC0E23321AE326C234360 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		FFBBA8D0EB33A16AD6A9AD93 /* DetectionPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetectionPicture.swift; sourceTree = "<group>"; };
 		190B288964A60FE5DD56379C /* AlertDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertDelivery.swift; sourceTree = "<group>"; };
@@ -201,6 +205,8 @@
 				4DDE176ADD654E6F9D768700 /* Scrub.swift */,
 				889EFDBE35A9A5A789F275E6 /* Settings.swift */,
 				4B8AC274EB3FC32B471AFC93 /* Store.swift */,
+				AE8AC274EB3FC32B471AFC91 /* Notifications.swift */,
+				AE8AC274EB3FC32B471AFC90 /* Presence.swift */,
 				C45B3C5232513E0AB943D700 /* System.swift */,
 				D4C9182E5A7B3F0196E42B10 /* VideoStream.swift */,
 				F87107480BAFFE45CACA49B0 /* EventView.swift */,
@@ -412,6 +418,8 @@
 				80C8A79CC0344C0B80918958 /* Scrub.swift in Sources */,
 				F9F70E47E978D0FA7D749557 /* Settings.swift in Sources */,
 				C810051E4EA431C03700F09F /* Store.swift in Sources */,
+				AE80051E4EA431C03700F091 /* Notifications.swift in Sources */,
+				AE80051E4EA431C03700F090 /* Presence.swift in Sources */,
 				BA6F396F2D937DB421098331 /* System.swift in Sources */,
 				781F49003A5C9A490EFA2094 /* Vault.swift in Sources */,
 				E8A14F2B9C73105D442B8A91 /* VideoStream.swift in Sources */,

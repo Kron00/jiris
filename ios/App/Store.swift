@@ -19,6 +19,8 @@ final class LaunchBootstrap: @unchecked Sendable {
     static let shared = LaunchBootstrap()
 
     private struct State {
+        var scene = false
+        var expired = false
         var started = false
         var snapshot: LaunchSnapshot?
         var onReady: (@Sendable (LaunchSnapshot) -> Void)?
@@ -44,6 +46,19 @@ final class LaunchBootstrap: @unchecked Sendable {
         return (ordered, items)
     }
 
+    func sceneConnected() { state.withLock { $0.scene = true } }
+
+    func guardLaunch(after delay: DispatchTimeInterval = .seconds(3),
+                     cancel: @escaping @Sendable () -> Void = { PrewarmedStreamHub.shared.cancelAll() }) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [self] in
+            let expired = state.withLock {
+                $0.expired = !$0.scene
+                return $0.expired
+            }
+            if expired { cancel() }
+        }
+    }
+
     func start() {
         let shouldStart = state.withLock { s -> Bool in
             if s.started { return false }
@@ -51,6 +66,7 @@ final class LaunchBootstrap: @unchecked Sendable {
             return true
         }
         guard shouldStart else { return }
+        guardLaunch()
 
         #if (DEBUG || JIRIS_METRICS) && targetEnvironment(simulator)
             let args = ProcessInfo.processInfo.arguments
@@ -115,7 +131,9 @@ final class LaunchBootstrap: @unchecked Sendable {
                     session: session, cameras: savedCameras, ordered: ordered, user: savedUser, firstStill: nil))
             // Immediately connect and pre-decode live sub streams off the main thread while UIKit finishes boot.
             DispatchQueue.global(qos: .userInitiated).async {
+                guard !self.state.withLock({ $0.expired }) else { return }
                 PrewarmedStreamHub.shared.prewarm(api: origin, cameras: visibleCameras)
+                if self.state.withLock({ $0.expired }) { PrewarmedStreamHub.shared.cancelAll() }
             }
             // Warm disk-cached Events list + top 3 thumbnails off the main thread so
             // tapping the Events tab right after launch renders immediately.
@@ -173,6 +191,9 @@ final class LaunchBootstrap: @unchecked Sendable {
     func applyBootstrap(_ snapshot: LaunchSnapshot) {
         if let token = snapshot.session?.token { Frames.activateToken(token) }
         session = snapshot.session
+        if session == nil && !isolatedTest {
+            UNUserNotificationCenter.current().setNotificationCategories([])
+        }
         bootstrapping = false
         guard let session = snapshot.session, !session.needsPassword else { return }
         let origin = API(server: session.server, token: session.token, fingerprint: session.fingerprint)
@@ -366,6 +387,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         PrewarmedStreamHub.shared.cancelAll()
         streams.stopAll()
         pipStreamKey = nil
+        clearNotifications()
         UIApplication.shared.unregisterForRemoteNotifications()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         push = nil
@@ -502,6 +524,9 @@ final class LaunchBootstrap: @unchecked Sendable {
             throw firstError ?? APIError("network")
         }
     }
+    var notificationSettings: NotificationSettings?
+    var updatingNotifications = false
+    var notificationRevision = 0
     var notificationsEnabled = UserDefaults.standard.bool(forKey: "notifications")
     func setNotifications(_ enabled: Bool) async throws {
         if enabled {
@@ -677,6 +702,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             Diagnostics.mark("did finish")
         #endif
         UNUserNotificationCenter.current().delegate = self
+        if !Store.shared.isolatedTest { PhonePresence.shared.launch() }
         let flag = initialPath
         monitor.pathUpdateHandler = { _ in
             let isChange = flag.seen.withLock { seen -> Bool in
@@ -687,7 +713,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 return true
             }
             guard isChange else { return }
-            Task { @MainActor in Store.shared.networkRevision += 1 }
+            Task { @MainActor in
+                Store.shared.networkRevision += 1
+                PhonePresence.shared.retry()
+            }
         }
         let pathQueue = DispatchQueue(label: "JIris.path")
         let pathMonitor = monitor
@@ -707,15 +736,26 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let id = response.notification.request.content.userInfo["event_id"] as? String
+        let content = response.notification.request.content
+        let action = response.actionIdentifier
+        let id = content.userInfo["event_id"] as? String
+        let camera = content.userInfo["camera_id"] as? String
+        let aps = content.userInfo["aps"] as? [String: Any]
+        let alert = aps?["alert"] as? [String: Any]
+        let name = (alert?["loc-args"] as? [String])?.first
         nonisolated(unsafe) let done = completionHandler
         Task { @MainActor in
-            if let id { Store.shared.pendingEvent = id }
-            done()
+            let background = UIApplication.shared.beginBackgroundTask(expirationHandler: nil)
+            defer {
+                if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+                done()
+            }
+            await EventActions.handle(action: action, event: id, camera: camera, name: name,
+                                      open: { Store.shared.pendingEvent = $0 })
         }
     }
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-    ) { completionHandler([.banner, .sound]) }
+    ) { completionHandler(EventActions.presentation(notification.request.content.interruptionLevel)) }
 }

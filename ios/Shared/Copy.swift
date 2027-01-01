@@ -85,7 +85,6 @@ enum L {
     static var deleteUser: String { String(localized: "jiris.deleteUser") }
     static var detection: String { String(localized: "jiris.detection") }
     static var devices: String { String(localized: "jiris.devices") }
-    static var disableNotifications: String { String(localized: "jiris.disableNotifications") }
     static var disabled: String { String(localized: "jiris.disabled") }
     static var discover: String { String(localized: "jiris.discover") }
     static var disks: String { String(localized: "jiris.disks") }
@@ -157,6 +156,24 @@ enum L {
     static var notLive: String { String(localized: "jiris.notLive") }
     static var notes: String { String(localized: "jiris.notes") }
     static var notifications: String { String(localized: "jiris.notifications") }
+    static var notificationsThisPhone: String { String(localized: "jiris.notificationsThisPhone") }
+    static var quietWhenHome: String { String(localized: "jiris.quietWhenHome") }
+    static var quietWhenHomeNote: String { String(localized: "jiris.quietWhenHomeNote") }
+    static var nightLoud: String { String(localized: "jiris.nightLoud") }
+    static var from: String { String(localized: "jiris.from") }
+    static var to: String { String(localized: "jiris.to") }
+    static var mutedCameras: String { String(localized: "jiris.mutedCameras") }
+    static var mutedUntil: String { String(localized: "jiris.mutedUntil") }
+    static var unmute: String { String(localized: "jiris.unmute") }
+    static var muteCamera30Min: String { String(localized: "jiris.muteCamera30Min") }
+    static var muteCamera2Hours: String { String(localized: "jiris.muteCamera2Hours") }
+    static var muteFailedTitle: String { String(localized: "jiris.muteFailedTitle") }
+    static var muteFailedBody: String { String(localized: "jiris.muteFailedBody") }
+    static var locationAlwaysNote: String { String(localized: "jiris.locationAlwaysNote") }
+    static var openSettings: String { String(localized: "jiris.openSettings") }
+    static var locationPreciseNote: String { String(localized: "jiris.locationPreciseNote") }
+    static var homeLocationFinishNote: String { String(localized: "jiris.homeLocationFinishNote") }
+    static var homeLocationPendingNote: String { String(localized: "jiris.homeLocationPendingNote") }
     static var notificationsOff: String { String(localized: "jiris.notificationsOff") }
     static var notify: String { String(localized: "jiris.notify") }
     static var nvidia: String { String(localized: "jiris.nvidia") }

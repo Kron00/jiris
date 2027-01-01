@@ -30,7 +30,8 @@ class CopyTests(unittest.TestCase):
 
     def test_app_permission_fallbacks_match_english(self):
         app = plistlib.loads((ROOT / 'Config/App.plist').read_bytes())
-        for key in ('NSCameraUsageDescription', 'NSLocalNetworkUsageDescription'):
+        for key in ('NSCameraUsageDescription', 'NSLocalNetworkUsageDescription',
+                    'NSLocationWhenInUseUsageDescription', 'NSLocationAlwaysAndWhenInUseUsageDescription'):
             self.assertEqual(app[key], PERMISSIONS[key]['localizations']['en']['stringUnit']['value'], key)
 
     def test_catalog_and_handoff(self):

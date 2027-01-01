@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreLocation
 import CoreMedia
 import Foundation
 import ImageIO
@@ -1786,4 +1787,170 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
         data: Data(repeating: 0, count: AlertThumbnailFetcher.maxResponseBytes + 1),
         response: plainResponse, event: "4", word: "motion")
     #expect(oversizedCalls == 1)
+}
+
+@Test func notificationContractAndPartialUpdates() throws {
+    let raw = Data("""
+        {"quiet_when_home":true,"night":{"from":"23:00","to":"06:00"},
+         "home":{"latitude":0,"longitude":0,"radius_m":350},"phone_state":"unknown",
+         "somebody_home":null,"mutes":[{"camera_id":"cam-1","until":"2027-01-01T18:30:00.234Z"}]}
+        """.utf8)
+    let settings = try API.decoder.decode(NotificationSettings.self, from: raw)
+    #expect(settings.home?.radiusM == 350)
+    #expect(settings.night == .standard)
+    #expect(settings.phoneState == .unknown)
+    #expect(settings.somebodyHome == nil)
+    #expect(settings.mutes.first?.cameraId == "cam-1")
+    let minimal = Data(#"{"quiet_when_home":false,"night":null,"home":null,"phone_state":"away","mutes":[]}"#.utf8)
+    let disabled = try API.decoder.decode(NotificationSettings.self, from: minimal)
+    #expect(disabled.night == nil && disabled.home == nil && disabled.mutes.isEmpty)
+    let home = try API.decoder.decode(HomeLocation.self, from: Data(#"{"latitude":0,"longitude":0}"#.utf8))
+    #expect(home.radiusM == 200)
+    func patch(_ change: NotificationSettings.Change) throws -> [String: Any] {
+        let route = try Route<NotificationSettings>("me/notifications", "PATCH", change)
+        let data = try #require(route.body)
+        return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+    let off = try patch(.night(nil))
+    #expect(off.count == 1 && off["night"] is NSNull)
+    let quiet = try patch(.quiet(true))
+    #expect(quiet.count == 1 && quiet["quiet_when_home"] as? Bool == true)
+    let night = try patch(.night(.standard))
+    #expect(night["night"] as? [String: String] == ["from": "23:00", "to": "06:00"])
+}
+
+@Test @MainActor func lockScreenMuteRetryAndNavigation() async throws {
+    #expect(EventActions.categories(supported: false).isEmpty)
+    let category = try #require(EventActions.categories(supported: true).first)
+    #expect(category.identifier == "EVENT")
+    #expect(category.actions.map(\.identifier) == ["mute30", "mute120"])
+    #expect(category.actions.allSatisfy { $0.options.isEmpty })
+    #expect(EventActions.presentation(.passive) == [.list])
+    #expect(EventActions.presentation(.timeSensitive).contains(.sound))
+    var opened: String?
+    var attempts = 0
+    var failures = [UNNotificationRequest]()
+    await EventActions.handle(action: "mute30", event: "e", camera: "cam-1", name: "Example",
+        open: { opened = $0 }, mute: { route, _ in
+            attempts += 1
+            #expect(route.path == "me/mutes/cam-1" && route.method == "PUT")
+            #expect(route.body == Data(#"{"minutes":30}"#.utf8))
+            throw URLError(.timedOut)
+        }, failed: { failures.append($0) })
+    #expect(attempts == 3 && failures.count == 1 && opened == nil)
+    #expect(failures.first?.content.title == "Example")
+    #expect(failures.first?.content.body == L.muteFailedBody)
+    await EventActions.handle(action: "mute120", event: "e", camera: "cam-1", name: nil,
+        open: { opened = $0 }, mute: { route, _ in
+            #expect(route.body == Data(#"{"minutes":120}"#.utf8))
+        }, failed: { failures.append($0) })
+    #expect(opened == nil && failures.count == 1)
+    await EventActions.handle(action: UNNotificationDefaultActionIdentifier, event: "e", camera: nil,
+                              name: nil, open: { opened = $0 })
+    #expect(opened == "e")
+}
+
+@Test func lanProofRequiresPinnedAuthenticatedHome() async throws {
+    let pin = String(repeating: "a", count: 64)
+    let remote = Session(server: URL(string: "https://example.com")!, token: "fixture", needsPassword: false)
+    var local = remote
+    local.local = LocalAccess(addresses: ["192.0.2.10"], fingerprint: pin)
+    let home = #"{"state":"home","at":"2027-01-01T00:00:00Z","seen_at":"2027-01-01T00:00:00Z"}"#
+    for (status, body) in [(200, home), (201, home), (200, "{}"), (200, home.replacing("home", with: "away")),
+                           (401, home), (403, home), (409, #"{"code":"stale"}"#),
+                           (409, #"{"code":"other_phone"}"#), (500, home)] {
+        let content = UNMutableNotificationContent()
+        content.userInfo = ["quiet_if_home": true]
+        content.interruptionLevel = .timeSensitive
+        content.sound = .default
+        let delivery = AlertDelivery(content: content) { result in
+            let quiet = status == 200 && body == home
+            #expect(result.interruptionLevel == (quiet ? .passive : .timeSensitive))
+            #expect((result.sound == nil) == quiet)
+        }
+        await delivery.checkHome(session: local) { api, request in
+            #expect(api.transport?.fingerprint == pin)
+            #expect(request.url?.absoluteString == "https://192.0.2.10/api/v1/me/presence")
+            #expect(request.httpMethod == "PUT" && !request.allowsCellularAccess)
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture")
+            let report = try API.decoder.decode(PresenceReport.self, from: #require(request.httpBody))
+            #expect(report.source == .lan && report.state == .home)
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status,
+                                                      httpVersion: nil, headerFields: nil)!)
+        }
+        delivery.finish()
+    }
+    for (session, requested) in [(remote, true), (local, false), (local, nil), (local, true)] {
+        let content = UNMutableNotificationContent()
+        if let requested { content.userInfo = ["quiet_if_home": requested] }
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        let delivery = AlertDelivery(content: content) { result in
+            #expect(result.interruptionLevel == .timeSensitive && result.sound != nil)
+        }
+        let start = ContinuousClock.now
+        await delivery.checkHome(session: session) { _, _ in
+            #expect(session.local != nil && requested == true)
+            try await Task.sleep(for: .seconds(4))
+            throw URLError(.timedOut)
+        }
+        delivery.finish()
+        #expect(start.duration(to: .now) < .seconds(1))
+    }
+}
+
+@Test func launchGuardOnlyCancelsWithoutScene() async throws {
+    let stopped = Mutex(0)
+    let background = LaunchBootstrap()
+    let foreground = LaunchBootstrap()
+    background.guardLaunch { stopped.withLock { $0 += 1 } }
+    foreground.guardLaunch { stopped.withLock { $0 += 10 } }
+    foreground.sceneConnected()
+    try await Task.sleep(for: .seconds(2))
+    #expect(stopped.withLock { $0 } == 0)
+    try await Task.sleep(for: .milliseconds(1250))
+    #expect(stopped.withLock { $0 } == 1)
+}
+
+@Test @MainActor func simulatedFenceAndHomeAccuracy() {
+    #expect(PhonePresence.state(.satisfied) == .home)
+    #expect(PhonePresence.state(.unsatisfied) == .away)
+    #expect(PhonePresence.state(.unknown) == .unknown)
+    func fix(_ accuracy: Double, age: Double = 0) -> CLLocation {
+        CLLocation(coordinate: .init(latitude: 0, longitude: 0), altitude: 0,
+                   horizontalAccuracy: accuracy, verticalAccuracy: 1, timestamp: .now.addingTimeInterval(-age))
+    }
+    #expect(PhonePresence.usable(fix(50)))
+    #expect(!PhonePresence.usable(fix(51)))
+    #expect(!PhonePresence.usable(fix(0)))
+    #expect(!PhonePresence.usable(fix(-1)))
+    #expect(!PhonePresence.usable(fix(10, age: 120)))
+}
+
+@Test func expiryKeepsCameraFirstAlertLoudEvenIfProofFinished() async {
+    let content = UNMutableNotificationContent()
+    content.interruptionLevel = .timeSensitive
+    content.sound = .default
+    content.userInfo = [
+        "quiet_if_home": true, "camera_id": "cam-1",
+        "aps": ["alert": ["title-loc-key": "push.person.title", "loc-key": "push.person.body",
+                          "loc-args": ["Example"]]],
+    ]
+    _ = PushInfo.prepare(content)
+    var count = 0
+    let delivery = AlertDelivery(content: content) { result in
+        count += 1
+        #expect(result.title == "Example")
+        #expect(result.interruptionLevel == .timeSensitive && result.sound != nil)
+    }
+    let session = Session(server: URL(string: "https://192.0.2.10")!, token: "fixture", needsPassword: false,
+                          fingerprint: String(repeating: "a", count: 64))
+    await delivery.checkHome(session: session) { _, request in
+        let body = #"{"state":"home","at":"2027-01-01T00:00:00Z","seen_at":"2027-01-01T00:00:00Z"}"#
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200,
+                                                 httpVersion: nil, headerFields: nil)!)
+    }
+    delivery.finish(expired: true)
+    delivery.finish()
+    #expect(count == 1)
 }

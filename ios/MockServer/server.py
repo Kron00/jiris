@@ -113,6 +113,7 @@ events = [dict(id=str(i), camera_id=str(i % 4), label=label,
                has_recording=i != 3, starred=i == 1, reviewed=i > 2, zones=['Path'])
           for i, label in enumerate(event_labels)]
 users = [dict(id=role, username=role, role=role, camera_ids=None) for role in ('admin', 'operator', 'viewer')]
+preferences = {}
 state = {
     'users': users, 'cameras': cameras, 'events': events, 'exports': [],
     'tokens': [dict(id='admin', name='Phone', role='admin', user_id='admin', agent=False,
@@ -125,7 +126,7 @@ state = {
     'profiles': [dict(id=str(i), name=name, active=i == 0) for i, name in enumerate(['Home', 'Away', 'Night'])],
     'alert-rules': [dict(id='0', name='Garden activity', enabled=True, labels=['cat', 'dog'],
                          actions=[dict(kind='push', picture=True)])],
-    'settings': dict(name='Cedar', timezone='UTC', storage=dict(keep_free_percent=5),
+    'settings': dict(home=None, name='Cedar', timezone='UTC', storage=dict(keep_free_percent=5),
                      updates=dict(mode='automatic', from_hour=3, to_hour=5),
                      remote=dict(enabled=False, address='', stun=''), email=None, mqtt=None),
     'system': dict(name='Cedar', version='0.1.0', cpu_percent=12, memory_percent=24, temperature=42,
@@ -476,6 +477,9 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get('Content-Length', '0'))
         body = json.loads(self.rfile.read(length)) if length and self.headers.get_content_type() == 'application/json' else {}
         method = self.command
+        if path == 'mock/legacy':
+            self.server.legacy = method == 'PUT'
+            return self.reply(status=204)
         if path == 'mock/activity':
             with self.server.count_lock:
                 counts = self.server.activity.copy()
@@ -527,6 +531,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self.recording_strip(parts[1], query)
         if path == 'me':
             return self.reply(item('users', role))
+        if path in ('me/notifications', 'me/presence') or path.startswith('me/mutes/'):
+            if getattr(self.server, 'legacy', False):
+                return self.fail()
+            prefs = preferences.setdefault(role, dict(quiet_when_home=False, night=None, mutes=[],
+                                                      phone_state='unknown', somebody_home=None))
+            if path == 'me/notifications':
+                if method == 'PATCH':
+                    prefs.update({k: v for k, v in body.items() if k in ('night', 'quiet_when_home')})
+                prefs['mutes'] = [m for m in prefs['mutes'] if date(m['until']).timestamp() > time.time()]
+                return self.reply(dict(prefs, home=state['settings']['home']))
+            if path == 'me/presence':
+                prefs['phone_state'] = body['state'] if method == 'PUT' else 'unknown'
+                prefs['somebody_home'] = {'home': True, 'away': False}.get(prefs['phone_state'])
+                if method == 'DELETE':
+                    return self.reply(status=204)
+                return self.reply(dict(state=body['state'], at=body['at'], seen_at=iso()))
+            camera = parts[2]
+            if not any(c['id'] == camera for c in cameras):
+                return self.fail()
+            prefs['mutes'] = [m for m in prefs['mutes'] if m['camera_id'] != camera]
+            if method == 'DELETE':
+                return self.reply(status=204)
+            mute = dict(camera_id=camera, until=iso(body['minutes'] * 60))
+            prefs['mutes'].append(mute)
+            return self.reply(mute)
         if path == 'media-token':
             return self.reply(dict(token='watch', expires_at=iso(43200)))
         if path in ['logout', 'me/password', 'me/push']:
