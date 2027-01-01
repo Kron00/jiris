@@ -26,6 +26,9 @@ from pathlib import Path
 ROOT = Path(os.environ.get("JIRIS_ROOT", "/"))
 DATA = ROOT / "srv/jiris/data"
 TOKEN = ROOT / "etc/jiris/tunnel-token"
+ISSUE = ROOT / "etc/issue.d/jiris.issue"
+READY_ANCHOR = "  Open JIris on your iPhone to watch your cameras and change settings."
+DISPLAY_HINT = "  Cameras return automatically after 5 minutes idle, or press Ctrl+Alt+F8."
 NEEDS_RESTART = ROOT / "run/reboot-required"  # packages of Ubuntu make it, such as a new kernel
 RESTARTED = ROOT / "var/lib/jiris/restarted"
 # jiris-update holds the first one, and everything that installs packages holds the others.
@@ -82,6 +85,39 @@ def tunnel(wanted):
     run("systemctl", "restart", "jiris-tunnel.service")
 
 
+def display(wanted):
+    if not isinstance(wanted, dict):
+        return
+    mode = wanted.get("mode")
+    if mode not in ("off", "wake", "always") or not ISSUE.is_file():
+        return
+    try:
+        old = ISSUE.read_text()
+    except OSError:
+        return
+    lines = old.splitlines(keepends=True)
+    if not any(line.rstrip("\r\n") == READY_ANCHOR for line in lines):
+        return
+    has_hint = any(line.rstrip("\r\n") == DISPLAY_HINT for line in lines)
+    want_hint = mode != "off"
+    if has_hint == want_hint:
+        return
+    if want_hint:
+        updated = []
+        for line in lines:
+            updated.append(line)
+            if line.rstrip("\r\n") == READY_ANCHOR:
+                updated.append(DISPLAY_HINT + "\n")
+    else:
+        updated = [line for line in lines if line.rstrip("\r\n") != DISPLAY_HINT]
+    new = ISSUE.with_suffix(".issue.new")
+    new.unlink(missing_ok=True)
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "w") as file:
+        file.write("".join(updated))
+    new.replace(ISSUE)
+    run("agetty", "--reload")
+
+
 def settings(text):
     try:
         wanted = json.loads(text or "{}")
@@ -90,6 +126,7 @@ def settings(text):
     if isinstance(wanted, dict):
         timezone(wanted.get("timezone"))
         tunnel(wanted.get("tunnel"))
+        display(wanted.get("display"))
 
 
 def update():

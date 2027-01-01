@@ -96,6 +96,16 @@ For agents. Update it when you finish a part.
   Time Sensitive alerts only after a successful pinned LAN check within one second.
   Older recorders keep the phone notification toggle. Physical iPhone verification of
   background fence transitions, cellular timing and Lock Screen delivery remains open.
+- Local screen camera wall (`internal/display/`, `jiris-display.service`, `bin/bundle`,
+  `stick/root/usr/local/lib/jiris/console`, `stick/root/usr/local/sbin/jiris-apply`):
+  runs as a `DynamicUser` (`jiris-display` symlink to `jirisd`) over the restricted read-only
+  `/run/jiris-display/display.sock`, drawing directly to `/dev/fb0` on text-mode `tty8` (never
+  `KD_GRAPHICS`, `VT_PROCESS`, KMS master, or raw keyboard mode) so `Ctrl+Alt+F1` always returns
+  a working login prompt even if frozen, with `ExecStopPost=+` returning to `tty1` on stop/crash.
+  Decodes via jailed software `ffmpeg` (`internal/jail`, no VAAPI/graphics access) with aspect-fill
+  grid layouts, 2 s single-camera main-stream upgrade with CPU fallback, 10-minute `wake` sleep
+  and `FBIOBLANK` powerdown, 5-minute idle auto-return from `tty1`, connector/lid/kernel-error
+  gating, and `tty1` `READY` screen hint when `display.mode != off`.
 
 ## Next
 

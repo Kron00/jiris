@@ -1,6 +1,7 @@
 jirisd.service
 jiris-detect.service
 jiris-apply.service
+jiris-display.service
 jiris-update.timer
 jiris-update-recover.service
 jiris-watchdog.service

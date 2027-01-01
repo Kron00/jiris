@@ -62,3 +62,8 @@ The display socket is strictly read-only (`GET` only) and exposes only three rou
 
 Every other path and every non-`GET` method on `display.sock` is refused (`403`). `/api/v1/display/state` and
 `/api/v1/display/events` are not reachable over HTTP, HTTPS, the tunnel, or `/run/jiris/local.sock`.
+
+To avoid missing state transitions, clients **must** open `GET /api/v1/display/events` (waiting for its initial
+`: hello` handshake) **before** requesting `GET /api/v1/display/state`, and reload `/api/v1/display/state` after
+every reconnect. Clients must not assume that a `wake` event's `camera_id` or `last_wake_at` belongs to the
+current enabled camera list.
