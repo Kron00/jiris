@@ -11,8 +11,12 @@ DynamicUser=yes
 # For the socket of the recorder. The lines below close everything else that this group opens.
 SupplementaryGroups=jiris
 LoadCredential=token:/etc/jiris/tunnel-token
+# A connection keeps the way of sending that it began with, so this has to come first. +: as root, outside of
+# what the lines below close. -: the tunnel also works without it.
+ExecStartPre=-+/usr/sbin/sysctl -q -p /etc/sysctl.d/91-jiris-network.conf
 # The route of the tunnel at Cloudflare has to point at unix:/run/jiris/tunnel.sock.
-# http2, because video over the other protocol (QUIC) stalled in tests with another app.
+# http2, because video over the other protocol (QUIC) stalled in tests with another app, and here it was
+# slower: 24 instead of 38 Mbit/s for six at once.
 ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --protocol http2 run --token-file %d/token
 Restart=always
 RestartSec=5
