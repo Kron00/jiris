@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"container/list"
 	"context"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"sync"
@@ -183,13 +184,19 @@ func (c *thumbCache) getOrLoad(
 			defer cancel()
 			var data []byte
 			var box string
-			err := limiter.acquire(workCtx)
-			if err == nil {
-				func() {
+			var err error
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						err = fmt.Errorf("thumbnail resize panicked: %v", r)
+					}
+				}()
+				err = limiter.acquire(workCtx)
+				if err == nil {
 					defer limiter.release()
 					data, box, err = load(workCtx)
-				}()
-			}
+				}
+			}()
 			c.mu.Lock()
 			if c.inflight[key] == call {
 				delete(c.inflight, key)
@@ -210,6 +217,9 @@ func (c *thumbCache) getOrLoad(
 		c.mu.Lock()
 		call.waiters--
 		if call.waiters == 0 {
+			if c.inflight[key] == call {
+				delete(c.inflight, key)
+			}
 			call.cancel()
 		}
 		c.mu.Unlock()

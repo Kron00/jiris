@@ -1509,3 +1509,107 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(Frames.preloadedEventPage(token) == nil)
     #expect(!FileManager.default.fileExists(atPath: Frames.directory(token).path))
 }
+
+@Test func invalidateEventDoesNotCancelInteractiveThumbnailFetch() async throws {
+    let token = "inv-interactive-\(UUID().uuidString)"
+    Frames.activateToken(token)
+    defer { Task { await Frames.clear(token) } }
+
+    let sample0 = Data([0xFF, 0xD8, 0x01, 0xFF, 0xD9])
+    let sample1 = Data([0xFF, 0xD8, 0x02, 0xFF, 0xD9])
+
+    let gen0 = Frames.currentEventGeneration(token: token, id: "ev1")
+    let interactiveKey = EventFetchPool.Key(token: token, id: "ev1", width: 640, generation: gen0)
+    let bgKey = EventFetchPool.Key(token: token, id: "ev2", width: 640, generation: 0)
+
+    let interactiveTask = Task {
+        try await EventFetchPool.shared.fetch(key: interactiveKey, interactive: true) {
+            try await Task.sleep(for: .milliseconds(80))
+            return EventFetchPool.Payload(bytes: sample0, boxHeader: nil, width: 640, cacheable: false)
+        }
+    }
+    let backgroundTask = Task {
+        try await EventFetchPool.shared.fetch(key: bgKey, interactive: false) {
+            try await Task.sleep(for: .milliseconds(400))
+            return EventFetchPool.Payload(bytes: sample0, boxHeader: nil, width: 640, cacheable: false)
+        }
+    }
+
+    try await Task.sleep(for: .milliseconds(20))
+    // Invalidate both events while downloads are in flight.
+    Frames.invalidateEvent(token: token, id: "ev1")
+    Frames.invalidateEvent(token: token, id: "ev2")
+    let gen1 = Frames.currentEventGeneration(token: token, id: "ev1")
+    #expect(gen1 != gen0)
+
+    // New fetch for ev1 at gen1 starts independently while interactive gen0 finishes cleanly.
+    let gen1Key = EventFetchPool.Key(token: token, id: "ev1", width: 640, generation: gen1)
+    let refreshed = try await EventFetchPool.shared.fetch(key: gen1Key, interactive: true) {
+        EventFetchPool.Payload(bytes: sample1, boxHeader: nil, width: 640, cacheable: true)
+    }
+    let interactiveResult = try await interactiveTask.value
+    #expect(interactiveResult.bytes == sample0)
+    #expect(refreshed.bytes == sample1)
+
+    // Background-only fetch for ev2 was cancelled by invalidateEvent.
+    let bgCancelled: Bool
+    do {
+        _ = try await backgroundTask.value
+        bgCancelled = false
+    } catch {
+        bgCancelled = true
+    }
+    #expect(bgCancelled)
+}
+
+@MainActor @Test func eventPreviewAppliesUpdatesRecordedBetweenPrefetchAndFirstEventsOpen() throws {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "preview-seq-test")
+    let store = Store.shared
+
+    // 1. Wall prefetch starts at seqBeforePrefetch with event ev1 unreviewed.
+    let seqBeforePrefetch = store.eventUpdateRevision
+    let unreviewed = Event(
+        id: "ev-viewed-early", cameraId: "cam0", label: "person", startedAt: now,
+        endedAt: now.addingTimeInterval(4), zones: nil, starred: false, reviewed: false,
+        hasRecording: true, note: nil)
+    let preview = EventPreview(
+        key: EventPreview.Key(api: api, revision: store.eventsRevision),
+        page: EventPage(events: [unreviewed], next: nil),
+        updateSeq: seqBeforePrefetch)
+
+    // 2. Before Events tab ever opens, user views the event from a camera/notification.
+    let reviewed = Event(
+        id: unreviewed.id, cameraId: unreviewed.cameraId, label: unreviewed.label,
+        startedAt: unreviewed.startedAt, endedAt: unreviewed.endedAt, zones: nil,
+        starred: true, reviewed: true, hasRecording: true, note: "seen")
+    store.recordEventUpdate(reviewed, preserveUserFlags: false)
+
+    // 3. EventsView initializes from preview.updateSeq and drains updates since prefetch.
+    var state = EventsPageState(page: preview.page)
+    var appliedSeq = preview.updateSeq
+    let outcome = state.applyUpdates(
+        store.recentEventUpdates, after: &appliedSeq, filter: EventFilter())
+    #expect(outcome.changed)
+    #expect(state.rows.first?.reviewed == true)
+    #expect(state.rows.first?.starred == true)
+    #expect(state.rows.first?.note == "seen")
+    #expect(appliedSeq == store.eventUpdateRevision)
+
+    // 4. An update arriving during loadFirst is also reapplied onto the fresh server page.
+    let seqBeforeFirst = store.eventUpdateRevision
+    let loadGen = state.beginFirst()
+    let starredOff = Event(
+        id: unreviewed.id, cameraId: unreviewed.cameraId, label: unreviewed.label,
+        startedAt: unreviewed.startedAt, endedAt: unreviewed.endedAt, zones: nil,
+        starred: false, reviewed: true, hasRecording: true, note: "seen")
+    store.recordEventUpdate(starredOff, preserveUserFlags: false)
+    let appliedFirst = state.applyFirst(generation: loadGen, page: EventPage(events: [unreviewed], next: nil))
+    #expect(appliedFirst)
+    var postFetchSeq = seqBeforeFirst
+    let reapplied = state.applyUpdates(
+        store.recentEventUpdates, after: &postFetchSeq, filter: EventFilter())
+    #expect(reapplied.changed)
+    #expect(state.rows.first?.reviewed == true)
+    #expect(state.rows.first?.starred == false)
+}

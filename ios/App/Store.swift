@@ -225,7 +225,12 @@ final class LaunchBootstrap: @unchecked Sendable {
     var revision = 0
     var eventsRevision = 0
     private(set) var eventUpdateRevision = 0
+    private(set) var thumbnailGeneration: [String: Int] = [:]
     @ObservationIgnored private(set) var recentEventUpdates: [(seq: Int, update: EventUpdate)] = []
+
+    func bumpThumbnailGeneration(_ id: String) {
+        thumbnailGeneration[id, default: 0] &+= 1
+    }
 
     func recordEventUpdate(_ event: Event, preserveUserFlags: Bool) {
         eventUpdateRevision &+= 1
@@ -374,6 +379,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         Strips.shared.clear(token: token)
         Frames.cancelAllEventFetches()
         recentEventUpdates.removeAll()
+        thumbnailGeneration.removeAll()
         if let token {
             Frames.revokeToken(token)
             Task { await Frames.clear(token) }
@@ -609,6 +615,7 @@ final class LaunchBootstrap: @unchecked Sendable {
                             if parsed.endedAt == nil {
                                 // Ongoing event may have a sharper thumbnail on the server.
                                 Frames.invalidateEvent(token: client.token, id: parsed.id)
+                                bumpThumbnailGeneration(parsed.id)
                             }
                             recordEventUpdate(parsed, preserveUserFlags: parsed.endedAt == nil)
                             revision += 1
@@ -617,6 +624,7 @@ final class LaunchBootstrap: @unchecked Sendable {
                                 let parsed = try? API.decoder.decode(Event.self, from: Data(payload.utf8))
                             {
                                 Frames.invalidateEvent(token: client.token, id: parsed.id)
+                                bumpThumbnailGeneration(parsed.id)
                             }
                             revision += 1
                             eventsRevision += 1

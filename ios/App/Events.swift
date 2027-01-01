@@ -28,6 +28,7 @@ struct EventPreview {
 
     let key: Key
     let page: EventPage
+    let updateSeq: Int
     var pictures: [String: DetectionPicture] = [:]
 
     @MainActor static func load(
@@ -37,12 +38,13 @@ struct EventPreview {
         if let previous, previous.key == key {
             preview = previous
         } else {
+            let seqBeforeFetch = Store.shared.eventUpdateRevision
             let route = Route<EventPage>("events", query: EventFilter().query)
             guard let page = try? await key.api.send(route, background: true), !Task.isCancelled else { return }
             if let token = key.api.token {
                 Task.detached(priority: .utility) { await Frames.saveEventPage(token, page: page) }
             }
-            preview = Self(key: key, page: page)
+            preview = Self(key: key, page: page, updateSeq: seqBeforeFetch)
             if let previous, previous.key.api == key.api {
                 for event in page.events.prefix(3) { preview.pictures[event.id] = previous.pictures[event.id] }
             }
@@ -137,6 +139,44 @@ struct EventsPageState: Equatable, Sendable {
         return true
     }
 
+    @discardableResult
+    mutating func applyUpdates(
+        _ updates: [(seq: Int, update: Store.EventUpdate)],
+        after appliedSeq: inout Int,
+        filter: EventFilter
+    ) -> (changed: Bool, needsReload: Bool) {
+        let pending = updates.filter { $0.seq > appliedSeq }
+        guard !pending.isEmpty else { return (false, false) }
+        appliedSeq = pending.last!.seq
+        var changed = false
+        var needsReload = false
+        for entry in pending {
+            let incoming = entry.update.event
+            let existingIndex = rows.firstIndex(where: { $0.id == incoming.id })
+            let effective = existingIndex.map {
+                rows[$0].mergingLiveUpdate(incoming, preserveUserFlags: entry.update.preserveUserFlags)
+            } ?? incoming
+            let matchesFilter =
+                (filter.camera.isEmpty || effective.cameraId == filter.camera)
+                && (filter.label.isEmpty || effective.label == filter.label)
+                && (filter.zone.isEmpty || (effective.zones?.contains(filter.zone) ?? false))
+                && (!filter.starred || effective.starred == true)
+                && (!filter.unreviewed || effective.reviewed != true)
+            if let idx = existingIndex {
+                if !matchesFilter {
+                    rows.remove(at: idx)
+                    changed = true
+                } else if rows[idx] != effective {
+                    rows[idx] = effective
+                    changed = true
+                }
+            } else if matchesFilter && (filter.starred || filter.unreviewed) {
+                needsReload = true
+            }
+        }
+        return (changed, needsReload)
+    }
+
     static func deduplicated(_ events: [Event]) -> [Event] {
         var seen = Set<String>()
         return events.filter { seen.insert($0.id).inserted }
@@ -186,11 +226,16 @@ struct EventsView: View {
         } else {
             initialPage = nil
         }
-        let initialState = EventsPageState(page: initialPage)
+        var initialState = EventsPageState(page: initialPage)
+        var initialSeq = preview?.updateSeq ?? 0
+        if Store.shared.eventsCamera == nil {
+            initialState.applyUpdates(
+                Store.shared.recentEventUpdates, after: &initialSeq, filter: EventFilter())
+        }
         _paging = State(initialValue: initialState)
         _sections = State(initialValue: Self.group(initialState.rows))
         _loaded = State(initialValue: initialPage != nil)
-        _appliedUpdateSeq = State(initialValue: preview == nil ? 0 : Store.shared.eventUpdateRevision)
+        _appliedUpdateSeq = State(initialValue: initialSeq)
     }
 
     private static let dayName: DateFormatter = {
@@ -402,43 +447,16 @@ struct EventsView: View {
     }
 
     private func applyPendingUpdates(for currentKey: LoadKey) {
-        let pending = store.recentEventUpdates.filter { $0.seq > appliedUpdateSeq }
-        guard !pending.isEmpty else { return }
-        appliedUpdateSeq = pending.last!.seq
-        var changed = false
-        var needsReload = false
-        for entry in pending {
-            let incoming = entry.update.event
-            let existingIndex = paging.rows.firstIndex(where: { $0.id == incoming.id })
-            let effective = existingIndex.map {
-                paging.rows[$0].mergingLiveUpdate(incoming, preserveUserFlags: entry.update.preserveUserFlags)
-            } ?? incoming
-            let matchesFilter =
-                (filter.camera.isEmpty || effective.cameraId == filter.camera)
-                && (filter.label.isEmpty || effective.label == filter.label)
-                && (filter.zone.isEmpty || (effective.zones?.contains(filter.zone) ?? false))
-                && (!filter.starred || effective.starred == true)
-                && (!filter.unreviewed || effective.reviewed != true)
-            if let idx = existingIndex {
-                if !matchesFilter {
-                    paging.rows.remove(at: idx)
-                    changed = true
-                } else if paging.rows[idx] != effective {
-                    paging.rows[idx] = effective
-                    changed = true
-                }
-            } else if matchesFilter && (filter.starred || filter.unreviewed) {
-                needsReload = true
-            }
-        }
-        if changed {
+        let outcome = paging.applyUpdates(
+            store.recentEventUpdates, after: &appliedUpdateSeq, filter: filter)
+        if outcome.changed {
             sections = Self.group(paging.rows)
             if filter == EventFilter(), let token = store.api.token {
                 let page = EventPage(events: paging.rows, next: paging.next)
                 Task.detached(priority: .utility) { await Frames.saveEventPage(token, page: page) }
             }
         }
-        if needsReload {
+        if outcome.needsReload {
             Task { await loadFirst(for: currentKey) }
         }
     }
@@ -461,12 +479,15 @@ struct EventsView: View {
             try Task.checkCancellation()
             guard paging.applyFirst(generation: gen, page: page) else { return }
             prepared = nil
-            appliedUpdateSeq = max(appliedUpdateSeq, seqBeforeFetch)
+            appliedUpdateSeq = seqBeforeFetch
+            _ = paging.applyUpdates(
+                store.recentEventUpdates, after: &appliedUpdateSeq, filter: filter)
             sections = Self.group(paging.rows)
             loaded = true
             succeeded = true
             if isUnfiltered, let token = api.token {
-                Task.detached(priority: .utility) { await Frames.saveEventPage(token, page: page) }
+                let saved = EventPage(events: paging.rows, next: paging.next)
+                Task.detached(priority: .utility) { await Frames.saveEventPage(token, page: saved) }
             }
         }
         if !succeeded { paging.cancelFirst(generation: gen) }
@@ -568,10 +589,16 @@ struct EventPhoto: View {
     @Binding var picture: DetectionPicture?
     @State private var failed = false
 
+    private struct PhotoTaskKey: Equatable {
+        let id: String
+        let generation: Int
+    }
+
     private var minAcceptPixels: Int { widthHint <= 160 ? 240 : 540 }
 
     var body: some View {
-        let shown = picture ?? initial ?? Frames.cachedEventMemory(
+        let generation = store.thumbnailGeneration[event.id, default: 0]
+        let shown = picture ?? (generation == 0 ? initial : nil) ?? Frames.cachedEventMemory(
             token: store.api.token, id: event.id, style: .outline, minPixels: minAcceptPixels)
         Color.black.overlay {
             if let shown {
@@ -589,18 +616,20 @@ struct EventPhoto: View {
                 Iris.eventPlaceholder.accessibilityHidden(true)
             }
         }
-        .task(id: event.id) {
+        .task(id: PhotoTaskKey(id: event.id, generation: generation)) {
             if let cached = Frames.cachedEventMemory(
                 token: store.api.token, id: event.id, style: .outline, minPixels: minAcceptPixels)
             {
                 if picture == nil || picture?.image !== cached.image { picture = cached }
+                failed = false
                 #if JIRIS_METRICS && targetEnvironment(simulator)
                     Diagnostics.mark("event picture cached")
                 #endif
                 return
             }
-            if let initial, initial.image.width >= minAcceptPixels {
+            if generation == 0, let initial, initial.image.width >= minAcceptPixels {
                 if picture == nil { picture = initial }
+                failed = false
                 #if JIRIS_METRICS && targetEnvironment(simulator)
                     Diagnostics.mark("event picture cached")
                 #endif

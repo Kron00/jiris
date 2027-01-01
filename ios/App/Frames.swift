@@ -41,6 +41,7 @@ actor EventFetchPool {
         let token: String
         let id: String
         let width: Int
+        var generation: UInt64 = 0
     }
 
     struct Payload: Sendable {
@@ -187,8 +188,13 @@ actor EventFetchPool {
         flights.removeValue(forKey: key)
     }
 
-    func cancel(token: String, id: String) {
-        for (key, flight) in flights where key.token == token && key.id == id {
+    /// Cancels only background-only prefetches for an invalidated event so active
+    /// interactive downloads (visible cards or EventView opened from a notification)
+    /// finish cleanly instead of failing.
+    func cancelBackground(token: String, id: String) {
+        for (key, flight) in flights
+            where key.token == token && key.id == id && flight.interactiveWaiters.isEmpty
+        {
             flight.graceTask?.cancel()
             flight.task?.cancel()
             flights.removeValue(forKey: key)
@@ -598,7 +604,7 @@ enum Frames {
                 state.entries.removeValue(forKey: EventPicKey(token: token, id: id, style: style))
             }
         }
-        Task { await EventFetchPool.shared.cancel(token: token, id: id) }
+        Task { await EventFetchPool.shared.cancelBackground(token: token, id: id) }
         guard !isMockSession else { return }
         let file = eventDiskFile(token: token, id: id)
         eventDiskQueue.async {
@@ -911,7 +917,8 @@ enum Frames {
 
         let payload: EventFetchPool.Payload
         if let token = api.token {
-            let key = EventFetchPool.Key(token: token, id: id, width: serverWidth)
+            let key = EventFetchPool.Key(
+                token: token, id: id, width: serverWidth, generation: eventGen ?? 0)
             let reqCopy = request
             payload = try await EventFetchPool.shared.fetch(key: key, interactive: !background) {
                 let (bytes, response) = try await api.data(reqCopy)

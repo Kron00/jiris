@@ -396,6 +396,56 @@ func TestThumbCacheSingleflightAndCacheHit(t *testing.T) {
 	}
 }
 
+func TestThumbCachePanicRecoveryAndLastWaiterCleanup(t *testing.T) {
+	cache := thumbCache{limit: 1 << 20}
+	limiter := resizeLimiter{max: 1}
+
+	// 1. A panic inside load is recovered as an error and releases the limiter slot.
+	kPanic := thumbKey{id: "panic", modNano: 1, size: 10, width: 320}
+	if _, _, err := cache.getOrLoad(t.Context(), kPanic, &limiter, func(context.Context) ([]byte, string, error) {
+		panic("boom")
+	}); err == nil {
+		t.Fatal("expected error from recovered panic")
+	}
+	// Limiter slot was released and inflight cleaned up; next call succeeds.
+	want := []byte{0xff, 0xd8, 0x05, 0xff, 0xd9}
+	if data, _, err := cache.getOrLoad(t.Context(), kPanic, &limiter, func(context.Context) ([]byte, string, error) {
+		return want, "", nil
+	}); err != nil || !bytes.Equal(data, want) {
+		t.Fatalf("post-panic load failed: err=%v len=%d", err, len(data))
+	}
+
+	// 2. When the only waiter cancels, inflight is removed immediately so a fresh caller
+	// does not inherit context.Canceled.
+	kCancel := thumbKey{id: "cancel", modNano: 2, size: 10, width: 320}
+	limiter2 := resizeLimiter{max: 2}
+	started := make(chan struct{})
+	unblockOld := make(chan struct{})
+	ctx1, cancel1 := context.WithCancel(t.Context())
+	done1 := make(chan error, 1)
+	go func() {
+		_, _, err := cache.getOrLoad(ctx1, kCancel, &limiter2, func(ctx context.Context) ([]byte, string, error) {
+			close(started)
+			<-unblockOld
+			return nil, "", ctx.Err()
+		})
+		done1 <- err
+	}()
+	<-started
+	cancel1()
+	if err := <-done1; err == nil {
+		t.Fatal("expected cancellation error for first caller")
+	}
+	// Immediately start a new caller while the cancelled goroutine has not yet exited.
+	data, box, err := cache.getOrLoad(t.Context(), kCancel, &limiter2, func(context.Context) ([]byte, string, error) {
+		return want, "0.1,0.1,0.2,0.2", nil
+	})
+	close(unblockOld)
+	if err != nil || !bytes.Equal(data, want) || box != "0.1,0.1,0.2,0.2" {
+		t.Fatalf("second caller after last-waiter cancel failed: err=%v box=%q", err, box)
+	}
+}
+
 func BenchmarkDownscale(b *testing.B) {
 	ev1920 := makeTexturedJPEG(b, 1920, 1080, 90, "0.1,0.1,0.2,0.2")
 	st480 := makeTexturedJPEG(b, 480, 270, 82, "")
