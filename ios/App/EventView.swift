@@ -1,9 +1,11 @@
+import ImageIO
 import SwiftUI
 
 struct EventSelection: Identifiable {
     let event: Event
     let rows: [Event]
     var preview: UIImage?
+    var boxBounds: CGRect?
     var id: String { event.id }
 }
 
@@ -16,6 +18,8 @@ struct EventView: View {
     @State private var source: [Event]
     @State private var day: [Event] = []
     @State private var preview: UIImage?
+    @State private var scrubPreview: UIImage?
+    @State private var clipFrames: [(time: Date, image: CGImage)] = []
     @State private var focus: CGRect?
     @State private var stream = VideoStream()
     @State private var range: Span
@@ -31,8 +35,14 @@ struct EventView: View {
     init(selection: EventSelection) {
         _event = State(initialValue: selection.event)
         _source = State(initialValue: selection.rows)
-        _preview = State(initialValue: selection.preview)
+        let cached = Frames.anyCachedEventMemory(token: Store.shared.api.token, id: selection.event.id)
+        _preview = State(initialValue: selection.preview ?? cached.map { UIImage(cgImage: $0.image) })
+        _focus = State(initialValue: selection.boxBounds ?? cached?.boxBounds)
         _range = State(initialValue: Self.span(selection.event))
+        let sameDay = selection.rows.filter {
+            Calendar.current.isDate($0.startedAt, inSameDayAs: selection.event.startedAt)
+        }
+        _day = State(initialValue: sameDay)
     }
 
     static func span(_ item: Event, now: Date = .now) -> Span {
@@ -45,9 +55,12 @@ struct EventView: View {
     private var position: Date { dragging ?? (finished ? range.to : stream.time ?? range.from) }
 
     var body: some View {
+        let activePreview = dragging != nil ? (scrubPreview ?? preview) : preview
+        let showScrubCover = dragging != nil && scrubPreview != nil
         PlayerFrame(
-            id: event.id, title: name, camera: camera, preview: preview,
-            main: recorded ? stream : nil, step: step, prefix: "event", focus: focus
+            id: event.id, title: name, camera: camera, preview: activePreview,
+            main: recorded ? stream : nil, step: step, prefix: "event", focus: focus,
+            scrubCover: showScrubCover
         ) {
             EmptyView()
         } transport: { full, expand in
@@ -107,6 +120,7 @@ struct EventView: View {
                     await store.perform {
                         _ = try await store.api.send(.delete("events/\(id)"))
                         store.revision += 1
+                        store.eventsRevision += 1
                         if id == event.id { dismiss() }
                     }
                 }
@@ -142,22 +156,28 @@ struct EventView: View {
                         let target = range.at(min(1, max(0, value.location.x / width)))
                         dragging = target
                         finished = false
+                        updateScrubPreview(at: target)
                     }.onEnded { _ in
                         let target = position
                         dragging = nil
+                        scrubPreview = nil
                         play(from: target)
                     })
         }.frame(height: 44)
             .task(id: dragging != nil) {
-                // Sample the most recent finger position, without queuing every touch
-                // or waiting for movement to stop before requesting a preview.
-                var last: Date?
+                // Use cached 2s strip thumbnails for instant 0 ms scrubbing. Only fall back
+                // to a throttled keyframe still when no strip frame is near the finger yet.
+                var lastStill: Date?
+                var lastRequestTime = 0.0
                 while let target = dragging, !Task.isCancelled {
-                    if target != last {
+                    let hasNearStrip = updateScrubPreview(at: target)
+                    let now = CACurrentMediaTime()
+                    if !hasNearStrip && target != lastStill && now - lastRequestTime >= 0.55 {
                         stream.still(store.api, camera: event.cameraId, at: target)
-                        last = target
+                        lastStill = target
+                        lastRequestTime = now
                     }
-                    do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+                    do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
                 }
             }
             .accessibilityElement().accessibilityLabel(L.scrub).accessibilityIdentifier("event.scrub")
@@ -233,9 +253,9 @@ struct EventView: View {
                 alignment: .leading, spacing: 18
             ) {
                 ForEach(others) { item in
-                    EventLink(item: item) { image in
+                    EventLink(item: item, widthHint: 160) { picture in
                         source = day
-                        select(item, image: image)
+                        select(item, picture: picture)
                     } content: { photo in
                         VStack(alignment: .leading, spacing: 6) {
                             photo.clipShape(.rect(cornerRadius: Iris.radius))
@@ -261,18 +281,116 @@ struct EventView: View {
         finished = true
     }
 
+    @discardableResult
+    private func updateScrubPreview(at target: Date) -> Bool {
+        if let best = nearestClipFrame(at: target) {
+            scrubPreview = UIImage(cgImage: best)
+            return true
+        }
+        if let near = Strips.shared.nearest(event.cameraId, target),
+            abs(near.time.timeIntervalSince(target)) <= max(6.0, range.duration * 0.4)
+        {
+            scrubPreview = UIImage(cgImage: near.image)
+            return true
+        }
+        return false
+    }
+
+    private func nearestClipFrame(at target: Date) -> CGImage? {
+        guard !clipFrames.isEmpty else { return nil }
+        var low = 0
+        var high = clipFrames.count
+        while low < high {
+            let mid = (low + high) >> 1
+            if clipFrames[mid].time < target { low = mid + 1 } else { high = mid }
+        }
+        let chosen: Int
+        if low == 0 {
+            chosen = 0
+        } else if low == clipFrames.count {
+            chosen = clipFrames.count - 1
+        } else {
+            let before = abs(clipFrames[low - 1].time.timeIntervalSince(target))
+            let after = abs(clipFrames[low].time.timeIntervalSince(target))
+            chosen = before <= after ? low - 1 : low
+        }
+        guard abs(clipFrames[chosen].time.timeIntervalSince(target)) <= max(6.0, range.duration * 0.4) else {
+            return nil
+        }
+        return clipFrames[chosen].image
+    }
+
+    /// Loads ONLY the exact event clip span (~5-10 frames, ~30 KB at width=320) instead of
+    /// full 60-second aligned blocks so EventView scrubbing is instant without wasting bandwidth.
+    private func loadClipStrip(api: API, camera: String, span: Span) async {
+        guard camera.isIdentifier, span.duration >= 1 else { return }
+        let every = max(2, Int(ceil(span.duration / 15.0)))
+        var query = Span(from: span.from.addingTimeInterval(-2), to: span.to.addingTimeInterval(2)).query + [
+            URLQueryItem(name: "every", value: String(every)),
+        ]
+        let width = LinkQuality.shared.isConstrained ? 240 : 320
+        query.append(.init(name: "width", value: String(width)))
+        guard let req = try? api.request(api.url("cameras/\(camera)/recording/strip", query)),
+            let (data, _) = try? await api.data(req), !Task.isCancelled
+        else { return }
+        let decoded = await Task.detached(priority: .utility) {
+            var parser = StreamParser()
+            var out: [(time: Date, image: CGImage)] = []
+            _ = try? parser.feed(data) { record in
+                guard record.kind == StreamRecordKind.jpeg.rawValue,
+                    let source = CGImageSourceCreateWithData(record.payload as CFData, nil)
+                else { return }
+                let opts: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceThumbnailMaxPixelSize: width,
+                ]
+                if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary) {
+                    out.append((Date(timeIntervalSince1970: Double(record.timestampUs) / 1e6), cg))
+                }
+            }
+            out.sort { $0.time < $1.time }
+            return out
+        }.value
+        guard !Task.isCancelled, event.cameraId == camera, !decoded.isEmpty else { return }
+        clipFrames = decoded
+    }
+
+    private func waitForVideoOrTimeout() async {
+        guard recorded else { return }
+        for _ in 0..<24 {
+            if stream.hasPicture || stream.state == .offline || stream.state == .ended || Task.isCancelled { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     private func load() async {
         let item = event
         if recorded { play(from: range.from) }
-        if let photo = try? await Frames.event(store.api, id: item.id, label: item.label, points: 800, scale: scale),
-            !Task.isCancelled, event.id == item.id
-        {
-            focus = photo.boxBounds
-            preview = UIImage(cgImage: photo.image)
+        // Keep the slow downlink dedicated to the event video until its first frame appears.
+        if preview != nil {
+            await waitForVideoOrTimeout()
+            guard !Task.isCancelled, event.id == item.id else { return }
+        }
+        if recorded {
+            await loadClipStrip(api: store.api, camera: item.cameraId, span: range)
+            guard !Task.isCancelled, event.id == item.id else { return }
+        }
+        // Only fetch a tagged hero still when we do not already have a preview or the link is fast.
+        if preview == nil || !LinkQuality.shared.isConstrained {
+            if let photo = try? await Frames.event(
+                store.api, id: item.id, label: item.label, points: 800, scale: scale,
+                background: preview != nil
+            ), !Task.isCancelled, event.id == item.id {
+                focus = photo.boxBounds
+                preview = UIImage(cgImage: photo.image)
+            }
         }
     }
 
     private func loadDay() async {
+        await waitForVideoOrTimeout()
+        guard !Task.isCancelled else { return }
         guard let interval = Calendar.current.dateInterval(of: .day, for: event.startedAt) else { return }
         let query = Span(from: interval.start, to: interval.end).query + [URLQueryItem(name: "limit", value: "200")]
         if let page = try? await store.api.send(Route<EventPage>("events", query: query)), !Task.isCancelled {
@@ -284,20 +402,25 @@ struct EventView: View {
         guard let index = source.firstIndex(where: { $0.id == event.id }), source.indices.contains(index + delta) else {
             return
         }
-        select(source[index + delta], image: nil)
+        select(source[index + delta], picture: nil)
     }
 
-    private func select(_ item: Event, image: UIImage?) {
+    private func select(_ item: Event, picture: DetectionPicture?) {
         stream.stop()
         stream = VideoStream()
         saving = false
         draft = nil
         dragging = nil
-        preview = image
-        focus = nil
+        scrubPreview = nil
+        clipFrames = []
+        let cached = picture ?? Frames.anyCachedEventMemory(token: store.api.token, id: item.id)
+        preview = cached.map { UIImage(cgImage: $0.image) }
+        focus = cached?.boxBounds
         finished = false
         playing = item.hasRecording != false
-        if !Calendar.current.isDate(item.startedAt, inSameDayAs: event.startedAt) { day = [] }
+        if !Calendar.current.isDate(item.startedAt, inSameDayAs: event.startedAt) {
+            day = source.filter { Calendar.current.isDate($0.startedAt, inSameDayAs: item.startedAt) }
+        }
         range = Self.span(item)
         event = item
     }
@@ -317,6 +440,7 @@ struct EventView: View {
             if let i = source.firstIndex(where: { $0.id == id }) { source[i] = result }
             if let i = day.firstIndex(where: { $0.id == id }) { day[i] = result }
             if patch.note != nil { draft = nil }
+            store.updatedEvent = result
             store.revision += 1
         }
     }

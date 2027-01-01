@@ -9,7 +9,7 @@ works the same at home and through the tunnel. WebRTC and HLS stay for other pla
 | `GET /cameras/{id}/live/stream?stream=sub` | Live, from the last key frame on, until somebody hangs up |
 | `GET /cameras/{id}/recording/stream?from=…` | The recording, from the key frame at or before `from` on |
 | `GET /cameras/{id}/recording/stream?from=…&still=true` | Only that key frame |
-| `GET /cameras/{id}/recording/strip?from=…&to=…&every=60` | Small pictures for scrubbing, one for every 60 seconds |
+| `GET /cameras/{id}/recording/strip?from=…&to=…&every=60` | Small pictures for scrubbing, one for every 60 seconds (`width` optionally downscales up to 480 px) |
 
 The login is the normal `Authorization` header. The body has the type `application/x-jiris-stream`. It is a
 row of records without anything in between:

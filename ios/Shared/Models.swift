@@ -144,7 +144,7 @@ struct Probe: Decodable {
     let onvifUrl, model: String?
     let streams: [Stream]?
 }
-struct Event: Decodable, Identifiable {
+struct Event: Codable, Identifiable, Equatable, Sendable {
     let id, cameraId, label: String
     let startedAt: Date
     let endedAt: Date?
@@ -156,7 +156,7 @@ struct EventEdit: Encodable {
     var starred, reviewed: Bool?
     var note: String?
 }
-struct EventPage: Decodable {
+struct EventPage: Codable, Equatable, Sendable {
     let events: [Event]
     let next: String?
 }

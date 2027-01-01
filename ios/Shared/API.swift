@@ -255,17 +255,19 @@ struct API: Equatable {
         let http = try Self.validate(response, data: data)
         if data.count < 8_192 {
             LinkQuality.shared.recordResponse(ttfb: elapsed)
+        } else if data.count >= 24_000, elapsed >= 0.05 {
+            LinkQuality.shared.recordThroughput(bytes: data.count, elapsed: elapsed)
         }
         return (data, http)
     }
     @concurrent func send<T: Decodable & Sendable>(_ route: Route<T>, background: Bool = false) async throws -> T {
-        var req = try request(url(route.path, route.query), route.method)
-        if background { req.networkServiceType = .background }
+        let req = try request(url(route.path, route.query), route.method)
+        var built = req
         if let body = route.body {
-            req.httpBody = body
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            built.httpBody = body
+            built.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, _) = try await data(req)
+        let (data, _) = try await data(built)
         return try Self.decoder.decode(T.self, from: T.self == Empty.self ? Data("{}".utf8) : data)
     }
     func image(_ path: String, query: [URLQueryItem] = []) async throws -> Data {

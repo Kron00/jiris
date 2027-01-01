@@ -3,6 +3,7 @@ import CoreMedia
 import Foundation
 import ImageIO
 import SwiftUI
+import Synchronization
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -1283,4 +1284,72 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(resumedToken > firstToken)
     deck.activate(api, ids: ["0", "1"])
     #expect(deck.video.currentRequestTokenForTesting == resumedToken)
+}
+
+@Test func eventTargetPixelsAndCompactStripBlocksAdaptToSlowLinks() {
+    // Event thumbnails step down cleanly on constrained links while keeping detail on fast links.
+    #expect(Frames.eventTargetPixels(points: 72, scale: 3, constrained: true) == 320)
+    #expect(Frames.eventTargetPixels(points: 132, scale: 3, constrained: true) == 320)
+    #expect(Frames.eventTargetPixels(points: 132, scale: 3, constrained: false) == 480)
+    #expect(Frames.eventTargetPixels(points: 370, scale: 3, constrained: true) == 640)
+    #expect(Frames.eventTargetPixels(points: 370, scale: 3, constrained: false) == 960)
+    #expect(Frames.eventTargetPixels(points: 800, scale: 3, constrained: true) == 960)
+    #expect(Frames.eventTargetPixels(points: 800, scale: 3, constrained: false) == 1600)
+
+    // 2-second detail strip blocks span 60 seconds (30 frames) instead of 120 seconds,
+    // and width-tagged blocks keep distinct filenames from full-resolution blocks.
+    let base = Date(timeIntervalSince1970: 1_700_000_000)
+    let detailBlocks = StripBlock.alignedBlocks(
+        camera: "cam0", from: base, to: base.addingTimeInterval(30), every: 2, width: 320)
+    #expect(detailBlocks.count == 1)
+    #expect(detailBlocks[0].endSec - detailBlocks[0].startSec == 60)
+    #expect(detailBlocks[0].filename.hasSuffix("_w320.strip"))
+    let fullBlock = StripBlock.alignedBlocks(
+        camera: "cam0", from: base, to: base.addingTimeInterval(30), every: 2)
+    #expect(fullBlock[0].filename != detailBlocks[0].filename)
+}
+
+@Test func eventPageCacheRoundTripsAndClearsOnLogout() async throws {
+    let token = "event-cache-test-\(UUID().uuidString)"
+    defer { Task { await Frames.clear(token) } }
+    let now = Date(timeIntervalSince1970: 1_700_000_123)
+    let page = EventPage(
+        events: [
+            Event(
+                id: "ev1", cameraId: "cam0", label: "person", startedAt: now,
+                endedAt: now.addingTimeInterval(6), zones: ["Path"], starred: true,
+                reviewed: false, hasRecording: true, note: "Checked"),
+        ],
+        next: "1700000123000_ev1")
+    await Frames.saveEventPage(token, page: page)
+    #expect(Frames.preloadedEventPage(token) == page)
+    Frames.clearMemory(token)
+    #expect(Frames.preloadedEventPage(token) == nil)
+    if !Frames.isMockSession {
+        #expect(Frames.loadEventPageSync(token) == page)
+        #expect(Frames.preloadedEventPage(token) == page)
+    }
+    await Frames.clear(token)
+    #expect(Frames.preloadedEventPage(token) == nil)
+    #expect(Frames.loadEventPageSync(token) == nil)
+}
+
+@Test func eventFetchPoolCoalescesConcurrentRequestsForSameThumbnail() async throws {
+    let counter = Mutex<Int>(0)
+    let key = EventFetchPool.Key(token: "coalesce-\(UUID().uuidString)", id: "ev42", width: 640)
+    let sample = Data([0xFF, 0xD8, 0x01, 0xFF, 0xD9])
+    async let first = EventFetchPool.shared.fetch(key: key, interactive: false) {
+        counter.withLock { $0 += 1 }
+        try await Task.sleep(for: .milliseconds(60))
+        return EventFetchPool.Payload(bytes: sample, boxHeader: "0.1,0.2,0.3,0.4", width: 640, cacheable: true)
+    }
+    try await Task.sleep(for: .milliseconds(10))
+    async let second = EventFetchPool.shared.fetch(key: key, interactive: true) {
+        counter.withLock { $0 += 1 }
+        return EventFetchPool.Payload(bytes: sample, boxHeader: "0.1,0.2,0.3,0.4", width: 640, cacheable: true)
+    }
+    let (a, b) = try await (first, second)
+    #expect(a.bytes == sample && b.bytes == sample)
+    #expect(a.boxHeader == "0.1,0.2,0.3,0.4" && b.boxHeader == "0.1,0.2,0.3,0.4")
+    #expect(counter.withLock { $0 } == 1)
 }

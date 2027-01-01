@@ -35,7 +35,14 @@ func withBox(picture []byte, box []float64) []byte {
 func BoxOf(file *os.File) string {
 	head := make([]byte, 1024)
 	n, _ := file.ReadAt(head, 0)
-	head = head[:n]
+	return BoxOfBytes(head[:n])
+}
+
+// BoxOfBytes reads the box comment from the start of a JPEG byte slice.
+func BoxOfBytes(head []byte) string {
+	if len(head) > 1024 {
+		head = head[:1024]
+	}
 	for at := 2; at+4 <= len(head) && head[at] == 0xff && head[at+1] != 0xda; {
 		end := at + 2 + int(binary.BigEndian.Uint16(head[at+2:]))
 		if end > len(head) {

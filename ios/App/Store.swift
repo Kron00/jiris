@@ -117,6 +117,11 @@ final class LaunchBootstrap: @unchecked Sendable {
             DispatchQueue.global(qos: .userInitiated).async {
                 PrewarmedStreamHub.shared.prewarm(api: origin, cameras: visibleCameras)
             }
+            // Warm disk-cached Events list + top 3 thumbnails off the main thread so
+            // tapping the Events tab right after launch renders immediately.
+            DispatchQueue.global(qos: .utility).async {
+                Frames.warmEventsFromDisk(session.token)
+            }
             if session.server.scheme == "https", session.fingerprint == nil, let local = session.local {
                 Task.detached(priority: .userInitiated) {
                     if let home = await local.direct(for: origin) {
@@ -212,6 +217,8 @@ final class LaunchBootstrap: @unchecked Sendable {
     var cameras: [Camera] = []
     var profiles: [Profile] = []
     var revision = 0
+    var eventsRevision = 0
+    var updatedEvent: Event?
     var notice: String?
     var push: PushTarget?
     var recordingsCamera: String?
@@ -349,6 +356,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         let token = session?.token
         review?.forget(token: token)
         Strips.shared.clear(token: token)
+        Frames.cancelAllEventFetches()
         if let token {
             Frames.clearMemory(token)
             Task { await Frames.clear(token) }
@@ -431,6 +439,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         if showingLaunchStill { showingLaunchStill = false }
         if offline { offline = false }
         revision += 1
+        eventsRevision += 1
         let token = saved.token
         Task {
             await Frames.saveCameras(token, cameras: list)
@@ -577,7 +586,24 @@ final class LaunchBootstrap: @unchecked Sendable {
                     if line.hasPrefix("event:") { event = line.dropFirst(6).trimmingCharacters(in: .whitespaces) }
                     if line.hasPrefix("data:") {
                         let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                        if event.hasPrefix("event.") || event.hasPrefix("system.") || event.hasPrefix("update.") {
+                        if event == "event.updated",
+                            let parsed = try? API.decoder.decode(Event.self, from: Data(payload.utf8))
+                        {
+                            if parsed.endedAt == nil {
+                                // Ongoing event may have a sharper thumbnail on the server.
+                                Frames.invalidateEvent(token: client.token, id: parsed.id)
+                            }
+                            updatedEvent = parsed
+                            revision += 1
+                        } else if event.hasPrefix("event.") {
+                            if event == "event.ended",
+                                let parsed = try? API.decoder.decode(Event.self, from: Data(payload.utf8))
+                            {
+                                Frames.invalidateEvent(token: client.token, id: parsed.id)
+                            }
+                            revision += 1
+                            eventsRevision += 1
+                        } else if event.hasPrefix("system.") || event.hasPrefix("update.") {
                             revision += 1
                         } else if event == "camera.status" && applyCameraStatus(payload) {
                             // Updated camera metadata in place without restarting working streams.

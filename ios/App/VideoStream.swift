@@ -2966,11 +2966,25 @@ struct StripBlock: Hashable, Sendable {
     let every: Int
     let startSec: Int64
     let endSec: Int64
+    let width: Int
 
-    static func alignedBlocks(camera: String, from: Date, to: Date, every rawEvery: Int) -> [StripBlock] {
+    init(camera: String, every: Int, startSec: Int64, endSec: Int64, width: Int = 0) {
+        self.camera = camera
+        self.every = every
+        self.startSec = startSec
+        self.endSec = endSec
+        self.width = width
+    }
+
+    static func alignedBlocks(
+        camera: String, from: Date, to: Date, every rawEvery: Int, width: Int = 0
+    ) -> [StripBlock] {
         guard to > from, camera.isIdentifier else { return [] }
         let every = max(2, min(3600, rawEvery))
-        let stepsPerBlock = max(1, min(60, 86_400 / every))
+        // Keep 2s detail blocks compact (60s = 30 frames) so slow links download fast
+        // and blocks never overflow memory; coarse blocks stay 60 steps (e.g. 1h at every=60).
+        let maxSteps = every < 10 ? 30 : 60
+        let stepsPerBlock = max(1, min(maxSteps, 86_400 / every))
         let span = Int64(every * stepsPerBlock)
         let fromSec = Int64(floor(from.timeIntervalSince1970))
         let toSec = Int64(ceil(to.timeIntervalSince1970))
@@ -2978,7 +2992,7 @@ struct StripBlock: Hashable, Sendable {
         var blocks: [StripBlock] = []
         var cur = alignedStart
         while cur < toSec && blocks.count < 64 {
-            blocks.append(StripBlock(camera: camera, every: every, startSec: cur, endSec: cur + span))
+            blocks.append(StripBlock(camera: camera, every: every, startSec: cur, endSec: cur + span, width: width))
             cur += span
         }
         return blocks
@@ -2989,7 +3003,7 @@ struct StripBlock: Hashable, Sendable {
     }
 
     var filename: String {
-        "\(camera)_\(every)_\(startSec).strip"
+        width > 0 ? "\(camera)_\(every)_\(startSec)_w\(width).strip" : "\(camera)_\(every)_\(startSec).strip"
     }
 }
 
@@ -3016,6 +3030,7 @@ struct StripBlock: Hashable, Sendable {
 
     @ObservationIgnored private let memoryLimitBytes: Int
     @ObservationIgnored private let diskLimitBytes: Int
+    @ObservationIgnored private let decodeMaxPixels: Int
     @ObservationIgnored private let maxConcurrentRequests = 3
     @ObservationIgnored private let decodeQueue = DispatchQueue(
         label: "JIris.strips.decode", qos: .userInitiated, attributes: .concurrent)
@@ -3048,10 +3063,12 @@ struct StripBlock: Hashable, Sendable {
     init(
         memoryLimitBytes: Int = 60 * 1024 * 1024,
         diskLimitBytes: Int = 300 * 1024 * 1024,
+        decodeMaxPixels: Int = 480,
         cacheDirectory: URL? = nil
     ) {
         self.memoryLimitBytes = memoryLimitBytes
         self.diskLimitBytes = diskLimitBytes
+        self.decodeMaxPixels = max(120, decodeMaxPixels)
         self.customDirectory = cacheDirectory
         StreamPriority.shared.registerListener(id: priorityListenerID) { [weak self] urgent in
             guard let self else { return }
@@ -3100,13 +3117,15 @@ struct StripBlock: Hashable, Sendable {
     }
 
     /// Loads a range in the background, one picture for every so many seconds. The newest wish comes first.
-    func want(_ api: API, camera: String, from: Date, to: Date, every: Int) {
+    func want(_ api: API, camera: String, from: Date, to: Date, every: Int, width: Int = 0) {
         guard camera.isIdentifier, to > from else { return }
         if activeToken != api.token {
             resetInMemory()
             activeToken = api.token
         }
-        let blocks = StripBlock.alignedBlocks(camera: camera, from: from, to: to, every: every)
+        let effectiveWidth = width > 0 ? width : (LinkQuality.shared.isConstrained ? 320 : 0)
+        let blocks = StripBlock.alignedBlocks(
+            camera: camera, from: from, to: to, every: every, width: effectiveWidth)
         let desiredSet = Set(blocks)
         desiredByCamera[camera] = desiredSet
 
@@ -3135,6 +3154,7 @@ struct StripBlock: Hashable, Sendable {
 
             if block.isComplete(nowSec: nowSec), let folder = diskFolder(for: api.token) {
                 let file = folder.appending(path: block.filename)
+                let maxPixels = decodeMaxPixels
                 readingDisk.insert(block)
                 diskQueue.async { [weak self] in
                     let diskBytes = try? Data(contentsOf: file)
@@ -3149,7 +3169,7 @@ struct StripBlock: Hashable, Sendable {
                         }
                         return
                     }
-                    let decoded = diskBytes.isEmpty ? [] : Self.decodeStripStream(diskBytes)
+                    let decoded = diskBytes.isEmpty ? [] : Self.decodeStripStream(diskBytes, maxPixels: maxPixels)
                     Task { @MainActor [weak self] in
                         guard let self else { return }
                         self.readingDisk.remove(block)
@@ -3249,11 +3269,14 @@ struct StripBlock: Hashable, Sendable {
 
     private func startFetch(_ req: PendingRequest) {
         let block = req.block
-        let query = [
+        var query = [
             URLQueryItem(name: "from", value: Date(timeIntervalSince1970: Double(block.startSec)).ISO8601Format()),
             URLQueryItem(name: "to", value: Date(timeIntervalSince1970: Double(block.endSec)).ISO8601Format()),
             URLQueryItem(name: "every", value: String(block.every)),
         ]
+        if block.width > 0 {
+            query.append(.init(name: "width", value: String(block.width)))
+        }
         guard let urlReq = try? req.api.request(req.api.url("cameras/\(block.camera)/recording/strip", query)) else {
             StreamPriority.shared.releaseStripSlot()
             return
@@ -3273,6 +3296,7 @@ struct StripBlock: Hashable, Sendable {
         let token = req.api.token
         let folder = diskFolder(for: token)
         let diskLimit = diskLimitBytes
+        let maxPixels = decodeMaxPixels
 
         let task = req.api.streamTask(
             urlReq,
@@ -3305,7 +3329,7 @@ struct StripBlock: Hashable, Sendable {
                 guard !batch.isEmpty else { return }
                 self.decodeQueue.async { [weak self] in
                     let images = batch.compactMap { (ts, jpeg) -> (Int64, CGImage)? in
-                        guard let cg = Self.decodeJPEG(jpeg) else { return nil }
+                        guard let cg = Self.decodeJPEG(jpeg, maxPixels: maxPixels) else { return nil }
                         return (ts, cg)
                     }
                     guard !images.isEmpty else { return }
@@ -3422,20 +3446,30 @@ struct StripBlock: Hashable, Sendable {
         }
     }
 
-    private nonisolated static func decodeJPEG(_ data: Data) -> CGImage? {
+    private nonisolated static func decodeJPEG(_ data: Data, maxPixels: Int = 480) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        if maxPixels < 480 {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixels),
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }
         let options: [CFString: Any] = [
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceShouldCache: true,
         ]
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
     }
 
-    private nonisolated static func decodeStripStream(_ data: Data) -> [(Int64, CGImage)] {
+    private nonisolated static func decodeStripStream(_ data: Data, maxPixels: Int = 480) -> [(Int64, CGImage)] {
         var parser = StreamParser()
         var out: [(Int64, CGImage)] = []
         _ = try? parser.feed(data) { record in
-            if record.kind == StreamRecordKind.jpeg.rawValue, let cg = decodeJPEG(record.payload) {
+            if record.kind == StreamRecordKind.jpeg.rawValue,
+                let cg = decodeJPEG(record.payload, maxPixels: maxPixels)
+            {
                 out.append((record.timestampUs, cg))
             }
         }

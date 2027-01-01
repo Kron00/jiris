@@ -142,6 +142,9 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     private let trimLayers = LayerPool()
     private let line = LayerPool()
     private let labels = NSCache<NSString, UIImage>()
+    private let tickLabels = NSCache<NSNumber, UIImage>()
+    private var cachedZoneTime = -Double.infinity
+    private var cachedZoneOffset = 0.0
     private let time = DateFormatter()
     private let hour = DateFormatter()
     private var icons = [String: UIImage]()
@@ -186,6 +189,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         time.timeStyle = .short
         hour.setLocalizedDateFormatFromTemplate("j")
         labels.countLimit = 120
+        tickLabels.countLimit = 240
         clipsToBounds = true
         scroll.showsHorizontalScrollIndicator = false
         scroll.accessibilityElementsHidden = true
@@ -386,7 +390,11 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         let center = bounds.midX
         let step = size.major
         let seconds = size.seconds
-        let zone = Double(TimeZone.current.secondsFromGMT(for: date))
+        if abs(zero - cachedZoneTime) > 60 {
+            cachedZoneTime = zero
+            cachedZoneOffset = Double(TimeZone.current.secondsFromGMT(for: date))
+        }
+        let zone = cachedZoneOffset
         let start = size.date(0, at: date)
         let last = size.date(end, at: date)
         for image in deck.miniatures.allObjects {
@@ -426,21 +434,33 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             if x > end { break }
             let major = index.isMultiple(of: count)
             if major && x >= 29 && x < bounds.width - 29 && abs(x - center) > 32 {
-                let stamp = Date(timeIntervalSince1970: t)
-                let text = (Calendar.current.component(.minute, from: stamp) == 0 ? hour : time).string(from: stamp)
-                let label = label(text)
+                let label = tickLabel(for: t)
                 ticks.put(x - label.size.width / 2, bar - 21, label.size.width, 16, .clear, label.cgImage)
             }
         }
         ticks.put(0, bar, end, 3, railColor, radius: 1)
         func ranges(_ spans: [Span], color: UIColor, y: Double, height: Double) {
+            guard !spans.isEmpty else { return }
+            var low = 0
+            var high = spans.count
+            while low < high {
+                let mid = (low + high) >> 1
+                if spans[mid].to <= start { low = mid + 1 } else { high = mid }
+            }
             var right = -1.0
-            for span in spans where span.to > start && span.from <= last {
-                let x = max(0, size.x(span.from, at: date))
-                let finish = min(end, size.x(span.to, at: date))
-                guard finish > right else { continue }
-                ticks.put(x, y, max(1, finish - x), height, color, radius: 2)
-                right = max(x + 1, finish)
+            var idx = low
+            while idx < spans.count {
+                let span = spans[idx]
+                if span.from > last { break }
+                if span.to > start {
+                    let x = max(0, size.x(span.from, at: date))
+                    let finish = min(end, size.x(span.to, at: date))
+                    if finish > right {
+                        ticks.put(x, y, max(1, finish - x), height, color, radius: 2)
+                        right = max(x + 1, finish)
+                    }
+                }
+                idx += 1
             }
         }
         ranges(deck.days.recorded, color: steel, y: bar, height: 3)
@@ -512,6 +532,16 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         line.put(center - 1.5, 0, 3, bar + 9, orange, radius: 1.5)
         line.put(center - 5, 0, 10, 6, orange, radius: 3)
         line.end()
+    }
+
+    private func tickLabel(for epochSeconds: Double) -> UIImage {
+        let key = NSNumber(value: Int64(epochSeconds.rounded()))
+        if let cached = tickLabels.object(forKey: key) { return cached }
+        let stamp = Date(timeIntervalSince1970: epochSeconds)
+        let text = (Calendar.current.component(.minute, from: stamp) == 0 ? hour : time).string(from: stamp)
+        let rendered = label(text)
+        tickLabels.setObject(rendered, forKey: key)
+        return rendered
     }
 
     private func label(_ text: String, width: CGFloat = 68) -> UIImage {
@@ -597,7 +627,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
 /// blocks. Crossing into the next block must not evict the day under the finger.
 @MainActor final class ScrubPreviews {
     private struct Page: Hashable {
-        enum Kind { case start, coarse, window, day }
+        enum Kind { case start, drag, window, day }
         let camera: String
         let kind: Kind
     }
@@ -607,10 +637,11 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         let usesSlot: Bool
     }
     private typealias Sample = (image: CGImage, time: Date)
-    private var pages: [Page: [Sample]] = [:]
+    // Unified sorted per-camera sample cache so panning left and back right
+    // never discards frames we already downloaded.
+    private var samples: [String: [Sample]] = [:]
     private var fetches: [Page: ActiveFetch] = [:]
     private var latestFetchID: [Page: UUID] = [:]
-    private var replacedPages: [Page: UUID] = [:]
     private var centers: [Page: (at: Date, span: Double, pixels: Int)] = [:]
     private var eventTasks: [String: Task<Void, Never>] = [:]
     private let pictures = NSCache<NSString, UIImage>()
@@ -619,17 +650,17 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
     private(set) var revision = 0
     private(set) var first = true
     private var retry: [String: Date] = [:]
+    private let maxSamplesPerCamera = 280
 
-    init() { pictures.countLimit = 40 }
+    init() { pictures.countLimit = 60 }
 
     func clear() {
         cancelAllFetches(clearCenters: true)
         latestFetchID.removeAll()
-        replacedPages.removeAll()
         eventTasks.values.forEach { $0.cancel() }
         eventTasks.removeAll()
         centers.removeAll()
-        pages.removeAll()
+        samples.removeAll()
         pictures.removeAllObjects()
         retry.removeAll()
         first = true
@@ -643,7 +674,21 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             fetches.removeValue(forKey: key)
             latestFetchID[key] = nil
             if fetch.usesSlot { StreamPriority.shared.releaseStripSlot() }
-            centers[key] = nil
+            if key.kind != .day { centers[key] = nil }
+        }
+        eventTasks.values.forEach { $0.cancel() }
+        eventTasks.removeAll()
+    }
+
+    /// Cancels non-drag background work (event badges, secondary cameras, day overview)
+    /// when a scrub gesture begins so live drag frames get 100% of a slow link.
+    func focusOnScrub(camera: String) {
+        for (key, fetch) in fetches where !(key.camera == camera && (key.kind == .drag || key.kind == .start)) {
+            fetch.task.cancel()
+            fetches.removeValue(forKey: key)
+            latestFetchID[key] = nil
+            if fetch.usesSlot { StreamPriority.shared.releaseStripSlot() }
+            if key.kind != .day { centers[key] = nil }
         }
         eventTasks.values.forEach { $0.cancel() }
         eventTasks.removeAll()
@@ -664,13 +709,15 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
 
     func loadEvents(_ api: API, marks: [Timeline.Mark], at time: Date, window: Double) {
         guard !StreamPriority.shared.videoUrgent else { return }
-        let limit = LinkQuality.shared.isConstrained ? 1 : 4
-        // Visit the visible groups first, then warm the neighbouring hours.
-        // Limit the working set so prefetch cannot evict the photos on screen.
-        let reach = window * 0.6 + 7200
+        let constrained = LinkQuality.shared.isConstrained
+        let limit = constrained ? 1 : 3
+        // On slow links only load badges currently visible on screen; never fetch
+        // off-screen event thumbnails while the user is scrubbing or watching.
+        let reach = constrained ? window * 0.55 : window * 0.6 + 3600
+        let maxInspect = constrained ? 10 : 20
         var right = marks.lowerBound(time)
         var left = right - 1
-        for _ in 0..<24 {
+        for _ in 0..<maxInspect {
             guard eventTasks.count < limit else { break }
             let before = left >= 0 ? time.timeIntervalSince(marks[left].from) : Double.infinity
             let after = right < marks.count ? marks[right].from.timeIntervalSince(time) : Double.infinity
@@ -680,6 +727,13 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             let id = mark.id
             guard id.isIdentifier, event(id) == nil, eventTasks[id] == nil,
                 retry[id, default: .distantPast] <= .now else { continue }
+            // Reuse already-decoded event cards in memory with zero network traffic.
+            if let cached = Frames.cachedEventMemory(token: api.token, id: id, showTag: false, minPixels: 240) {
+                let cropped = Self.cropPicture(cached)
+                pictures.setObject(cropped, forKey: id as NSString)
+                revision &+= 1
+                continue
+            }
             eventTasks[id] = Task { [weak self] in
                 let image = await Self.eventCrop(api, id: id, label: mark.label)
                 guard let self, !Task.isCancelled else { return }
@@ -695,32 +749,33 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         }
     }
 
-    @concurrent private static func eventCrop(_ api: API, id: String, label: String) async -> UIImage? {
-        guard let picture = try? await Frames.event(api, id: id, label: label, points: 72, scale: 8) else { return nil }
+    private nonisolated static func cropPicture(_ picture: DetectionPicture) -> UIImage {
         let image = picture.image
         guard let region = picture.preview else { return UIImage(cgImage: image) }
         let pixels = region.applying(CGAffineTransform(scaleX: CGFloat(image.width), y: CGFloat(image.height)))
         return UIImage(cgImage: image.cropping(to: pixels.integral) ?? image)
     }
 
+    @concurrent private static func eventCrop(_ api: API, id: String, label: String) async -> UIImage? {
+        guard let picture = try? await Frames.event(
+            api, id: id, label: label, points: 72, scale: 3, showTag: false, background: true
+        ) else { return nil }
+        return cropPicture(picture)
+    }
+
     func nearest(_ camera: String, _ time: Date) -> (image: CGImage, time: Date)? {
-        var best: Sample?
-        for kind in [Page.Kind.start, .coarse, .window, .day] {
-            guard let list = pages[Page(camera: camera, kind: kind)], !list.isEmpty else { continue }
-            var low = 0
-            var high = list.count
-            while low < high {
-                let i = (low + high) / 2
-                if list[i].time < time { low = i + 1 } else { high = i }
-            }
-            for i in max(0, low - 1)...min(list.count - 1, low) {
-                if let best, abs(best.time.timeIntervalSince(time)) <= abs(list[i].time.timeIntervalSince(time)) {
-                    continue
-                }
-                best = list[i]
-            }
+        guard let list = samples[camera], !list.isEmpty else { return nil }
+        var low = 0
+        var high = list.count
+        while low < high {
+            let i = (low + high) >> 1
+            if list[i].time < time { low = i + 1 } else { high = i }
         }
-        return best
+        if low == 0 { return list[0] }
+        if low == list.count { return list[list.count - 1] }
+        let before = abs(list[low - 1].time.timeIntervalSince(time))
+        let after = abs(list[low].time.timeIntervalSince(time))
+        return before <= after ? list[low - 1] : list[low]
     }
 
     func retain(_ cameras: Set<String>) {
@@ -730,190 +785,241 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
                 if fetch.usesSlot { StreamPriority.shared.releaseStripSlot() }
             }
             latestFetchID[key] = nil
-            replacedPages[key] = nil
             centers[key] = nil
-            pages[key] = nil
+        }
+        for camera in Array(samples.keys) where !cameras.contains(camera) {
+            samples.removeValue(forKey: camera)
         }
     }
 
-    func prepare(_ api: API, camera: String, primary: Bool, time: Date, window: Double, direction: Double) {
-        let pixels = primary ? 192 : 96
-        let constrained = LinkQuality.shared.isConstrained
-
-        func startPage(
-            _ kind: Page.Kind, center: Date, span: Double, step: Int,
-            from explicitFrom: Date? = nil, to explicitTo: Date? = nil,
-            isColdVisible: Bool = false
-        ) {
-            let key = Page(camera: camera, kind: kind)
-            if let old = centers[key], old.pixels >= pixels, abs(old.at.timeIntervalSince(center)) < span * 0.22,
-                abs(old.span - span) < span * 0.3 { return }
-            if !isColdVisible {
-                guard !StreamPriority.shared.videoUrgent else { return }
-            }
-            let to = explicitTo ?? min(Date.now, center.addingTimeInterval(span / 2))
-            let from = explicitFrom ?? max(to.addingTimeInterval(-span), center.addingTimeInterval(-span / 2))
-            guard to.timeIntervalSince(from) >= 1, camera.isIdentifier else { return }
-
-            var usesSlot = false
-            if !isColdVisible {
-                // Cancel an outdated fetch for this same page before checking slots.
-                if let oldFetch = fetches.removeValue(forKey: key) {
-                    oldFetch.task.cancel()
-                    if oldFetch.usesSlot { StreamPriority.shared.releaseStripSlot() }
-                }
-                guard StreamPriority.shared.acquireStripSlot() else { return }
-                usesSlot = true
-            } else if let oldFetch = fetches.removeValue(forKey: key) {
-                oldFetch.task.cancel()
-                if oldFetch.usesSlot { StreamPriority.shared.releaseStripSlot() }
-            }
-
-            let query = Span(from: from, to: to).query + [URLQueryItem(name: "every", value: String(step))]
-            guard let request = try? api.request(api.url("cameras/\(camera)/recording/strip", query)) else {
-                if usesSlot { StreamPriority.shared.releaseStripSlot() }
-                return
-            }
-
-            centers[key] = (center, span, pixels)
-            let fetchID = UUID()
-            latestFetchID[key] = fetchID
-
-            final class StreamState: @unchecked Sendable {
-                let lock = Mutex<Bool>(false)
-                let sentAt = CFAbsoluteTimeGetCurrent()
-                var responseAt: Double?
-                var statusCode = 0
-                var parser = StreamParser()
-                var totalBytes = 0
-                var emitted = 0
-            }
-
-            let state = StreamState()
-            let priority = isColdVisible ? URLSessionTask.defaultPriority : URLSessionTask.lowPriority
-
-            let task = api.streamTask(
-                request,
-                priority: priority,
-                onResponse: { response in
-                    let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    let now = CFAbsoluteTimeGetCurrent()
-                    if code == 200 {
-                        LinkQuality.shared.recordResponse(ttfb: now - state.sentAt, now: now)
-                    }
-                    state.lock.withLock { _ in
-                        state.statusCode = code
-                        state.responseAt = now
-                    }
-                    return code == 200 ? .allow : .cancel
-                },
-                onData: { [weak self] chunk in
-                    guard let self else { return }
-                    let batch: [(Int64, Data)] = state.lock.withLock { _ in
-                        guard state.statusCode == 200 else { return [] }
-                        state.totalBytes += chunk.count
-                        var found: [(Int64, Data)] = []
-                        _ = try? state.parser.feed(chunk) { record in
-                            guard record.kind == StreamRecordKind.jpeg.rawValue, state.emitted < 160 else { return }
-                            state.emitted += 1
-                            found.append((record.timestampUs, Data(record.payload)))
-                        }
-                        return found
-                    }
-                    guard !batch.isEmpty else { return }
-                    self.decodeQueue.async { [weak self] in
-                        let decoded = batch.compactMap { (ts, jpeg) -> Sample? in
-                            guard let cg = Self.decodeThumbnail(jpeg, pixels: pixels) else { return nil }
-                            return (cg, Date(timeIntervalSince1970: Double(ts) / 1e6))
-                        }
-                        guard !decoded.isEmpty else { return }
-                        Task { @MainActor [weak self] in
-                            guard let self, self.latestFetchID[key] == fetchID else { return }
-                            let wasEmptyForPrimary =
-                                primary && !self.pages.keys.contains(where: { $0.camera == camera })
-                            if self.replacedPages[key] != fetchID {
-                                self.replacedPages[key] = fetchID
-                                self.pages[key] = decoded
-                            } else {
-                                var existing = self.pages[key] ?? []
-                                Self.mergeSamples(decoded, into: &existing)
-                                self.pages[key] = existing
-                            }
-                            #if JIRIS_METRICS && targetEnvironment(simulator)
-                                if wasEmptyForPrimary {
-                                    Diagnostics.mark("first scrub previews")
-                                }
-                            #endif
-                            self.revision &+= 1
-                        }
-                    }
-                },
-                onComplete: { [weak self] error in
-                    guard let self else { return }
-                    let now = CFAbsoluteTimeGetCurrent()
-                    let (ok, totalBytes, respAt): (Bool, Int, Double?) = state.lock.withLock { _ in
-                        let good = error == nil && state.statusCode == 200
-                        return (good, state.totalBytes, state.responseAt)
-                    }
-                    if ok, let respAt, totalBytes >= 24_000 {
-                        LinkQuality.shared.recordThroughput(bytes: totalBytes, elapsed: now - respAt, now: now)
-                    }
-                    Task { @MainActor [weak self] in
-                        guard let self, let active = self.fetches[key], active.id == fetchID else { return }
-                        self.fetches.removeValue(forKey: key)
-                        if active.usesSlot { StreamPriority.shared.releaseStripSlot() }
-                        if !ok && self.replacedPages[key] != fetchID {
-                            self.centers[key] = nil
-                        }
-                        if self.first && primary && kind == .start {
-                            self.first = false
-                        }
-                    }
-                }
-            )
-            fetches[key] = ActiveFetch(id: fetchID, task: task, usesSlot: usesSlot)
-            task.resume()
+    /// Streams a compact viewport pass while the user is actively dragging into an
+    /// uncached or sparse part of the timeline so scrub previews update live instead
+    /// of staying frozen until the finger lifts.
+    func prepareWhileScrubbing(
+        _ api: API, camera: String, time: Date, window: Double, direction: Double, recorded: Bool?
+    ) {
+        guard camera.isIdentifier, recorded != false else { return }
+        let desiredGap = max(12.0, window / 18.0)
+        if let near = nearest(camera, time), abs(near.time.timeIntervalSince(time)) <= desiredGap {
+            return
         }
+        let constrained = LinkQuality.shared.isConstrained
+        let key = Page(camera: camera, kind: .drag)
+        let center = time.addingTimeInterval(direction * window * 0.15)
+        // Avoid re-requesting a region we already requested (whether still in flight
+        // or just completed, e.g. across a recording gap with no frames).
+        if let old = centers[key], abs(old.at.timeIntervalSince(center)) < window * 0.35,
+            abs(old.span - window * 1.1) < window * 0.4
+        {
+            return
+        }
+        let span = max(24.0, window * 1.1)
+        let frames = constrained ? 10.0 : 18.0
+        let step = min(3600, max(2, Int(ceil(span / frames))))
+        let width = constrained ? 240 : 320
+        startFetch(
+            api, key: key, primary: true, center: center, span: span, step: step,
+            pixels: width, requestWidth: width, isInteractive: true)
+    }
+
+    func prepare(_ api: API, camera: String, primary: Bool, time: Date, window: Double, direction: Double) {
+        let constrained = LinkQuality.shared.isConstrained
+        let requestWidth = primary ? (constrained ? 240 : 320) : 240
+        let pixels = primary ? (constrained ? 240 : 320) : 128
 
         if first {
-            // Cold start: load ONLY a handful of JPEGs (5-7 pictures, ~40 KB) covering the
-            // visible viewport of the primary camera first so the film rail fills under 1 s.
+            // Cold start: load 10 compact JPEGs (~50 KB at width=240) covering the
+            // visible viewport so the film rail fills fast with tight coverage.
             guard primary else { return }
             let half = window * 0.55
             let to = min(Date.now, time.addingTimeInterval(half))
             let from = max(to.addingTimeInterval(-window * 1.1), time.addingTimeInterval(-half))
             let span = max(12, to.timeIntervalSince(from))
-            let step = min(3600, max(2, Int(ceil(span / 6.0))))
-            startPage(.start, center: time, span: span, step: step, from: from, to: to, isColdVisible: true)
+            let step = min(3600, max(2, Int(ceil(span / 10.0))))
+            startFetch(
+                api, key: Page(camera: camera, kind: .start), primary: true,
+                center: time, span: span, step: step, pixels: pixels, requestWidth: requestWidth,
+                from: from, to: to, isInteractive: true)
             return
         }
 
         guard !StreamPriority.shared.videoUrgent else { return }
 
         if primary {
-            let limit = constrained ? 28.0 : 72.0
+            let limit = constrained ? 24.0 : 48.0
             let step = max(2, Int(ceil(window / limit)))
-            startPage(
-                .window, center: time.addingTimeInterval(direction * window * 0.15),
-                span: 1.4 * window, step: step)
+            startFetch(
+                api, key: Page(camera: camera, kind: .window), primary: true,
+                center: time.addingTimeInterval(direction * window * 0.15),
+                span: 1.4 * window, step: step, pixels: pixels, requestWidth: requestWidth)
             let end = min(Date.now, time.addingTimeInterval(43200))
-            startPage(.day, center: end.addingTimeInterval(-43200), span: 86400, step: constrained ? 2400 : 720)
+            startFetch(
+                api, key: Page(camera: camera, kind: .day), primary: true,
+                center: end.addingTimeInterval(-43200), span: 86400,
+                step: constrained ? 2400 : 1200, pixels: 240, requestWidth: 240)
         } else if constrained {
-            // On a slow link, keep secondary cameras compact (3-4 pictures around the playhead).
+            // On a slow link, keep secondary cameras compact (4 pictures at width=240, ~20 KB).
             let span = min(window, 600.0)
             let step = max(60, Int(ceil(span / 4.0)))
-            startPage(.window, center: time, span: span, step: step)
+            startFetch(
+                api, key: Page(camera: camera, kind: .window), primary: false,
+                center: time, span: span, step: step, pixels: pixels, requestWidth: requestWidth)
         } else {
-            let step = max(2, Int(ceil(window / 32.0)))
-            startPage(
-                .window, center: time.addingTimeInterval(direction * window * 0.15),
-                span: 1.4 * window, step: step)
+            let step = max(2, Int(ceil(window / 24.0)))
+            startFetch(
+                api, key: Page(camera: camera, kind: .window), primary: false,
+                center: time.addingTimeInterval(direction * window * 0.15),
+                span: 1.4 * window, step: step, pixels: pixels, requestWidth: requestWidth)
             let end = min(Date.now, time.addingTimeInterval(43200))
-            startPage(.day, center: end.addingTimeInterval(-43200), span: 86400, step: 1800)
+            startFetch(
+                api, key: Page(camera: camera, kind: .day), primary: false,
+                center: end.addingTimeInterval(-43200), span: 86400, step: 2400,
+                pixels: pixels, requestWidth: requestWidth)
         }
     }
 
-    private static func mergeSamples(_ incoming: [Sample], into existing: inout [Sample]) {
+    private func startFetch(
+        _ api: API, key: Page, primary: Bool, center: Date, span: Double, step: Int,
+        pixels: Int, requestWidth: Int,
+        from explicitFrom: Date? = nil, to explicitTo: Date? = nil,
+        isInteractive: Bool = false
+    ) {
+        if !isInteractive, let old = centers[key], old.pixels >= pixels,
+            abs(old.at.timeIntervalSince(center)) < span * 0.25,
+            abs(old.span - span) < span * 0.3
+        {
+            return
+        }
+        if !isInteractive {
+            guard !StreamPriority.shared.videoUrgent else { return }
+        }
+        let to = explicitTo ?? min(Date.now, center.addingTimeInterval(span / 2))
+        let from = explicitFrom ?? max(to.addingTimeInterval(-span), center.addingTimeInterval(-span / 2))
+        guard to.timeIntervalSince(from) >= 1, key.camera.isIdentifier else { return }
+
+        var usesSlot = false
+        if !isInteractive {
+            if let oldFetch = fetches.removeValue(forKey: key) {
+                oldFetch.task.cancel()
+                if oldFetch.usesSlot { StreamPriority.shared.releaseStripSlot() }
+            }
+            guard StreamPriority.shared.acquireStripSlot() else { return }
+            usesSlot = true
+        } else if let oldFetch = fetches.removeValue(forKey: key) {
+            oldFetch.task.cancel()
+            if oldFetch.usesSlot { StreamPriority.shared.releaseStripSlot() }
+        }
+
+        var query = Span(from: from, to: to).query + [URLQueryItem(name: "every", value: String(step))]
+        if requestWidth > 0 {
+            query.append(.init(name: "width", value: String(requestWidth)))
+        }
+        guard let request = try? api.request(api.url("cameras/\(key.camera)/recording/strip", query)) else {
+            if usesSlot { StreamPriority.shared.releaseStripSlot() }
+            return
+        }
+
+        centers[key] = (center, span, pixels)
+        let fetchID = UUID()
+        latestFetchID[key] = fetchID
+
+        final class StreamState: @unchecked Sendable {
+            let lock = Mutex<Bool>(false)
+            let sentAt = CFAbsoluteTimeGetCurrent()
+            var responseAt: Double?
+            var statusCode = 0
+            var parser = StreamParser()
+            var totalBytes = 0
+            var emitted = 0
+        }
+
+        let state = StreamState()
+        let priority = isInteractive ? URLSessionTask.highPriority : URLSessionTask.lowPriority
+        let camera = key.camera
+        let kind = key.kind
+        let focusTime = center
+        let limit = maxSamplesPerCamera
+
+        let task = api.streamTask(
+            request,
+            priority: priority,
+            onResponse: { response in
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let now = CFAbsoluteTimeGetCurrent()
+                if code == 200 {
+                    LinkQuality.shared.recordResponse(ttfb: now - state.sentAt, now: now)
+                }
+                state.lock.withLock { _ in
+                    state.statusCode = code
+                    state.responseAt = now
+                }
+                return code == 200 ? .allow : .cancel
+            },
+            onData: { [weak self] chunk in
+                guard let self else { return }
+                let batch: [(Int64, Data)] = state.lock.withLock { _ in
+                    guard state.statusCode == 200 else { return [] }
+                    state.totalBytes += chunk.count
+                    var found: [(Int64, Data)] = []
+                    _ = try? state.parser.feed(chunk) { record in
+                        guard record.kind == StreamRecordKind.jpeg.rawValue, state.emitted < 160 else { return }
+                        state.emitted += 1
+                        found.append((record.timestampUs, Data(record.payload)))
+                    }
+                    return found
+                }
+                guard !batch.isEmpty else { return }
+                self.decodeQueue.async { [weak self] in
+                    let decoded = batch.compactMap { (ts, jpeg) -> Sample? in
+                        guard let cg = Self.decodeThumbnail(jpeg, pixels: pixels) else { return nil }
+                        return (cg, Date(timeIntervalSince1970: Double(ts) / 1e6))
+                    }
+                    guard !decoded.isEmpty else { return }
+                    Task { @MainActor [weak self] in
+                        guard let self, self.latestFetchID[key] == fetchID else { return }
+                        let wasEmptyForPrimary = primary && (self.samples[camera]?.isEmpty ?? true)
+                        var existing = self.samples[camera] ?? []
+                        Self.mergeSamples(decoded, into: &existing, focus: focusTime, limit: limit)
+                        self.samples[camera] = existing
+                        #if JIRIS_METRICS && targetEnvironment(simulator)
+                            if wasEmptyForPrimary {
+                                Diagnostics.mark("first scrub previews")
+                            }
+                        #endif
+                        self.revision &+= 1
+                    }
+                }
+            },
+            onComplete: { [weak self] error in
+                guard let self else { return }
+                let now = CFAbsoluteTimeGetCurrent()
+                let (ok, totalBytes, respAt): (Bool, Int, Double?) = state.lock.withLock { _ in
+                    let good = error == nil && state.statusCode == 200
+                    return (good, state.totalBytes, state.responseAt)
+                }
+                if ok, let respAt, totalBytes >= 24_000 {
+                    LinkQuality.shared.recordThroughput(bytes: totalBytes, elapsed: now - respAt, now: now)
+                }
+                Task { @MainActor [weak self] in
+                    guard let self, let active = self.fetches[key], active.id == fetchID else { return }
+                    self.fetches.removeValue(forKey: key)
+                    if active.usesSlot { StreamPriority.shared.releaseStripSlot() }
+                    if !ok {
+                        self.centers[key] = nil
+                    }
+                    if self.first && primary && kind == .start {
+                        self.first = false
+                    }
+                }
+            }
+        )
+        fetches[key] = ActiveFetch(id: fetchID, task: task, usesSlot: usesSlot)
+        task.resume()
+    }
+
+    private static func mergeSamples(
+        _ incoming: [Sample], into existing: inout [Sample], focus: Date, limit: Int
+    ) {
         for sample in incoming {
             if let last = existing.last, last.time <= sample.time {
                 if last.time == sample.time {
@@ -935,8 +1041,16 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
                 }
             }
         }
-        if existing.count > 160 {
-            existing.removeFirst(existing.count - 160)
+        // Trim only from whichever end is farthest from the current scrub position so
+        // nearby frames stay resident across back-and-forth dragging.
+        while existing.count > limit {
+            let firstDist = abs(existing[0].time.timeIntervalSince(focus))
+            let lastDist = abs(existing[existing.count - 1].time.timeIntervalSince(focus))
+            if firstDist >= lastDist {
+                existing.removeFirst()
+            } else {
+                existing.removeLast()
+            }
         }
     }
 
