@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"image"
 	"image/color"
@@ -9,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,6 +231,168 @@ func TestEventThumbnailWidthAndStripWidth(t *testing.T) {
 	}
 	for _, bad := range []string{"0", "32", "500", "abc"} {
 		b.want(422, owner, "GET", baseStrip+"&width="+bad, nil, nil)
+	}
+}
+
+func TestResizeLimiterBoundsConcurrencyAndRespectsContext(t *testing.T) {
+	limiter := resizeLimiter{max: 2}
+	var current, peak atomic.Int32
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := limiter.acquire(t.Context()); err != nil {
+				t.Errorf("acquire failed: %v", err)
+				return
+			}
+			n := current.Add(1)
+			for {
+				old := peak.Load()
+				if n <= old || peak.CompareAndSwap(old, n) {
+					break
+				}
+			}
+			time.Sleep(15 * time.Millisecond)
+			current.Add(-1)
+			limiter.release()
+		}()
+	}
+	wg.Wait()
+	if got := peak.Load(); got > 2 || got == 0 {
+		t.Fatalf("peak concurrency = %d, want 1..2", got)
+	}
+
+	// Hold both slots and verify a cancelled context fails immediately without leaking slots.
+	if err := limiter.acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := limiter.acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := limiter.acquire(ctx); err == nil {
+		t.Fatal("expected timeout error while limiter is full")
+	}
+	limiter.release()
+	limiter.release()
+	// Both slots are usable again.
+	if err := limiter.acquire(t.Context()); err != nil {
+		t.Fatalf("slot leaked after timeout: %v", err)
+	}
+	limiter.release()
+}
+
+func TestThumbCacheSingleflightAndCacheHit(t *testing.T) {
+	cache := thumbCache{limit: 1 << 20}
+	limiter := resizeLimiter{max: 2}
+	key := thumbKey{id: "ev1", modNano: 100, size: 500, width: 640}
+	var loads atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	want := []byte{0xff, 0xd8, 0x01, 0x02, 0xff, 0xd9}
+
+	const n = 20
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			data, box, err := cache.getOrLoad(t.Context(), key, &limiter, func(context.Context) ([]byte, string, error) {
+				if loads.Add(1) == 1 {
+					close(started)
+				}
+				<-release
+				return want, "0.1,0.2,0.3,0.4", nil
+			})
+			if err != nil {
+				errs <- err
+				return
+			}
+			if !bytes.Equal(data, want) || box != "0.1,0.2,0.3,0.4" {
+				errs <- io.ErrUnexpectedEOF
+			}
+		}()
+	}
+	<-started
+	time.Sleep(25 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("singleflight caller failed: %v", err)
+	}
+	if got := loads.Load(); got != 1 {
+		t.Fatalf("load ran %d times for %d concurrent misses, want 1", got, n)
+	}
+
+	// Subsequent call hits cache without running load or taking a resize slot.
+	if err := limiter.acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := limiter.acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		limiter.release()
+		limiter.release()
+	}()
+	data, box, err := cache.getOrLoad(t.Context(), key, &limiter, func(context.Context) ([]byte, string, error) {
+		loads.Add(1)
+		return nil, "", io.EOF
+	})
+	if err != nil || !bytes.Equal(data, want) || box != "0.1,0.2,0.3,0.4" {
+		t.Fatalf("cache hit failed: err=%v len=%d box=%q", err, len(data), box)
+	}
+	if got := loads.Load(); got != 1 {
+		t.Fatalf("cache hit invoked load: count=%d", got)
+	}
+
+	// Leader cancellation must not break a waiting follower.
+	key2 := thumbKey{id: "ev2", modNano: 100, size: 500, width: 640}
+	limiter2 := resizeLimiter{max: 2}
+	started2 := make(chan struct{})
+	release2 := make(chan struct{})
+	leaderCtx, leaderCancel := context.WithCancel(t.Context())
+	leaderDone := make(chan error, 1)
+	go func() {
+		_, _, err := cache.getOrLoad(leaderCtx, key2, &limiter2, func(ctx context.Context) ([]byte, string, error) {
+			close(started2)
+			select {
+			case <-release2:
+				return want, "0.2,0.2,0.3,0.3", nil
+			case <-ctx.Done():
+				return nil, "", ctx.Err()
+			}
+		})
+		leaderDone <- err
+	}()
+	<-started2
+	followerDone := make(chan error, 1)
+	go func() {
+		data, box, err := cache.getOrLoad(t.Context(), key2, &limiter2, func(context.Context) ([]byte, string, error) {
+			return nil, "", io.EOF
+		})
+		if err != nil {
+			followerDone <- err
+			return
+		}
+		if !bytes.Equal(data, want) || box != "0.2,0.2,0.3,0.3" {
+			followerDone <- io.ErrUnexpectedEOF
+			return
+		}
+		followerDone <- nil
+	}()
+	time.Sleep(20 * time.Millisecond)
+	leaderCancel()
+	if err := <-leaderDone; err == nil {
+		t.Fatal("expected cancelled leader error")
+	}
+	close(release2)
+	if err := <-followerDone; err != nil {
+		t.Fatalf("follower failed after leader cancelled: %v", err)
 	}
 }
 

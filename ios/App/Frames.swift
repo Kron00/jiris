@@ -187,6 +187,14 @@ actor EventFetchPool {
         flights.removeValue(forKey: key)
     }
 
+    func cancel(token: String, id: String) {
+        for (key, flight) in flights where key.token == token && key.id == id {
+            flight.graceTask?.cancel()
+            flight.task?.cancel()
+            flights.removeValue(forKey: key)
+        }
+    }
+
     func cancelBackground() {
         for (key, flight) in flights where flight.interactiveWaiters.isEmpty {
             flight.graceTask?.cancel()
@@ -298,23 +306,37 @@ enum Frames {
     private struct EventPicKey: Hashable, Sendable {
         let token: String
         let id: String
-        let showTag: Bool
+        let style: DetectionPicture.Style
+    }
+
+    private struct EventGenKey: Hashable, Sendable {
+        let token: String
+        let id: String
     }
 
     private struct EventPicEntry: Sendable {
         let picture: DetectionPicture
         let pixelWidth: Int
         var lastUsed: UInt64
+        let expiresAt: Double?
     }
 
     private struct EventPicCacheState: Sendable {
         var entries: [EventPicKey: EventPicEntry] = [:]
+        var generations: [EventGenKey: UInt64] = [:]
         var tick: UInt64 = 0
     }
 
+    private struct TokenCacheState: Sendable {
+        var generations: [String: UInt64] = [:]
+        var revoked: Set<String> = []
+    }
+
     private static let eventPicMemory = Mutex(EventPicCacheState())
+    private static let tokenState = Mutex(TokenCacheState())
     private static let eventMemoryLimit = 48
     private static let eventDiskLimitBytes = 40 * 1024 * 1024
+    static let ephemeralEventTTL: Double = 6.0
     private static let eventDiskQueue = DispatchQueue(label: "JIris.events.disk", qos: .utility)
 
     nonisolated static var isMockSession: Bool {
@@ -323,6 +345,38 @@ enum Frames {
         #else
             return false
         #endif
+    }
+
+    static func activateToken(_ token: String) {
+        tokenState.withLock { state in
+            state.revoked.remove(token)
+            state.generations[token, default: 0] &+= 1
+        }
+    }
+
+    static func revokeToken(_ token: String) {
+        tokenState.withLock { state in
+            state.revoked.insert(token)
+            state.generations[token, default: 0] &+= 1
+        }
+        clearMemory(token)
+    }
+
+    static func tokenGeneration(_ token: String) -> UInt64? {
+        tokenState.withLock { state in
+            guard !state.revoked.contains(token) else { return nil }
+            return state.generations[token, default: 0]
+        }
+    }
+
+    private static func isTokenValid(_ token: String, expected: UInt64) -> Bool {
+        tokenState.withLock { state in
+            !state.revoked.contains(token) && state.generations[token, default: 0] == expected
+        }
+    }
+
+    static func currentEventGeneration(token: String, id: String) -> UInt64 {
+        eventPicMemory.withLock { $0.generations[EventGenKey(token: token, id: id), default: 0] }
     }
 
     static func directory(_ token: String) -> URL {
@@ -344,6 +398,15 @@ enum Frames {
     }
 
     static func clearMemory(_ token: String? = nil) {
+        tokenState.withLock { state in
+            if let token {
+                state.generations[token, default: 0] &+= 1
+            } else {
+                for key in state.generations.keys {
+                    state.generations[key, default: 0] &+= 1
+                }
+            }
+        }
         memory.withLock { map in
             if let token { map.removeValue(forKey: token) } else { map.removeAll() }
         }
@@ -353,8 +416,14 @@ enum Frames {
         eventPicMemory.withLock { state in
             if let token {
                 state.entries = state.entries.filter { $0.key.token != token }
+                for key in state.generations.keys where key.token == token {
+                    state.generations[key, default: 0] &+= 1
+                }
             } else {
                 state.entries.removeAll()
+                for key in state.generations.keys {
+                    state.generations[key, default: 0] &+= 1
+                }
             }
         }
     }
@@ -389,19 +458,28 @@ enum Frames {
     }
 
     @concurrent static func saveEventPage(_ token: String, page: EventPage) async {
+        guard let tokenGen = tokenGeneration(token) else { return }
         rememberEventPage(token, page: page)
         guard !isMockSession, let data = try? JSONEncoder().encode(page) else { return }
         let folder = directory(token)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: folder.appending(path: ".events.json"), options: [.atomic, .completeFileProtection])
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            eventDiskQueue.async {
+                defer { continuation.resume() }
+                guard isTokenValid(token, expected: tokenGen) else { return }
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? data.write(to: folder.appending(path: ".events.json"), options: [.atomic, .completeFileProtection])
+            }
+        }
     }
 
     /// Loads cached event list and decodes the top 3 cached event thumbnails from disk
     /// off the main thread during launch so tapping Events immediately is 0 ms.
     static func warmEventsFromDisk(_ token: String) {
-        guard !isMockSession, let page = loadEventPageSync(token) else { return }
+        guard !isMockSession, let tokenGen = tokenGeneration(token), let page = loadEventPageSync(token) else { return }
         for event in page.events.prefix(3) where event.id.isIdentifier {
-            if cachedEventMemory(token: token, id: event.id, showTag: false, minPixels: 320) != nil { continue }
+            guard isTokenValid(token, expected: tokenGen) else { return }
+            if cachedEventMemory(token: token, id: event.id, style: .outline, minPixels: 320) != nil { continue }
+            let eventGen = currentEventGeneration(token: token, id: event.id)
             guard let disk = readEventDisk(token: token, id: event.id),
                 let source = CGImageSourceCreateWithData(disk.bytes as CFData, nil)
             else { continue }
@@ -411,8 +489,9 @@ enum Frames {
                 maxPixels: target, displayWidth: 370, style: .outline
             ) {
                 rememberEventPicture(
-                    token: token, id: event.id, showTag: false,
-                    picture: decoded, pixelWidth: decoded.image.width)
+                    token: token, id: event.id, style: .outline,
+                    picture: decoded, pixelWidth: decoded.image.width,
+                    cacheable: true, expectedGeneration: eventGen, expectedTokenGeneration: tokenGen)
             }
         }
     }
@@ -431,12 +510,18 @@ enum Frames {
     }
 
     static func cachedEventMemory(
-        token: String?, id: String, showTag: Bool, minPixels: Int = 0
+        token: String?, id: String, style: DetectionPicture.Style, minPixels: Int = 0,
+        now: Double = CFAbsoluteTimeGetCurrent()
     ) -> DetectionPicture? {
         guard let token else { return nil }
-        let key = EventPicKey(token: token, id: id, showTag: showTag)
+        let key = EventPicKey(token: token, id: id, style: style)
         return eventPicMemory.withLock { state in
-            guard var entry = state.entries[key], entry.pixelWidth >= minPixels else { return nil }
+            guard var entry = state.entries[key] else { return nil }
+            if let expiresAt = entry.expiresAt, now >= expiresAt {
+                state.entries.removeValue(forKey: key)
+                return nil
+            }
+            guard entry.pixelWidth >= minPixels else { return nil }
             state.tick &+= 1
             entry.lastUsed = state.tick
             state.entries[key] = entry
@@ -444,14 +529,20 @@ enum Frames {
         }
     }
 
-    /// Returns any decoded event picture in RAM (prefers untagged card picture) so
+    /// Returns any decoded event picture in RAM (prefers outline card picture) so
     /// EventView renders immediately on Frame 1 with its detection focus bounds.
-    static func anyCachedEventMemory(token: String?, id: String) -> DetectionPicture? {
+    static func anyCachedEventMemory(
+        token: String?, id: String, now: Double = CFAbsoluteTimeGetCurrent()
+    ) -> DetectionPicture? {
         guard let token else { return nil }
         return eventPicMemory.withLock { state in
-            for showTag in [false, true] {
-                let key = EventPicKey(token: token, id: id, showTag: showTag)
+            for style: DetectionPicture.Style in [.outline, .tagged, .notification] {
+                let key = EventPicKey(token: token, id: id, style: style)
                 if var entry = state.entries[key] {
+                    if let expiresAt = entry.expiresAt, now >= expiresAt {
+                        state.entries.removeValue(forKey: key)
+                        continue
+                    }
                     state.tick &+= 1
                     entry.lastUsed = state.tick
                     state.entries[key] = entry
@@ -462,31 +553,52 @@ enum Frames {
         }
     }
 
-    private static func rememberEventPicture(
-        token: String, id: String, showTag: Bool, picture: DetectionPicture, pixelWidth: Int
-    ) {
-        let key = EventPicKey(token: token, id: id, showTag: showTag)
-        eventPicMemory.withLock { state in
-            state.tick &+= 1
-            if let existing = state.entries[key], existing.pixelWidth > pixelWidth {
-                return
+    @discardableResult
+    static func rememberEventPicture(
+        token: String, id: String, style: DetectionPicture.Style, picture: DetectionPicture,
+        pixelWidth: Int, cacheable: Bool,
+        expectedGeneration: UInt64? = nil,
+        expectedTokenGeneration: UInt64? = nil,
+        now: Double = CFAbsoluteTimeGetCurrent()
+    ) -> Bool {
+        if let expectedTokenGeneration, !isTokenValid(token, expected: expectedTokenGeneration) {
+            return false
+        }
+        let key = EventPicKey(token: token, id: id, style: style)
+        let genKey = EventGenKey(token: token, id: id)
+        return eventPicMemory.withLock { state in
+            if let expectedGeneration, state.generations[genKey, default: 0] != expectedGeneration {
+                return false
             }
-            state.entries[key] = EventPicEntry(picture: picture, pixelWidth: pixelWidth, lastUsed: state.tick)
+            state.tick &+= 1
+            if let existing = state.entries[key] {
+                let existingExpired = existing.expiresAt.map { now >= $0 } ?? false
+                if !existingExpired && existing.pixelWidth > pixelWidth && (existing.expiresAt == nil || !cacheable) {
+                    return false
+                }
+            }
+            let expiresAt: Double? = cacheable ? nil : (now + ephemeralEventTTL)
+            state.entries[key] = EventPicEntry(
+                picture: picture, pixelWidth: pixelWidth, lastUsed: state.tick, expiresAt: expiresAt)
             while state.entries.count > eventMemoryLimit {
                 guard let oldest = state.entries.min(by: { $0.value.lastUsed < $1.value.lastUsed })?.key else {
                     break
                 }
                 state.entries.removeValue(forKey: oldest)
             }
+            return true
         }
     }
 
     static func invalidateEvent(token: String?, id: String) {
         guard let token, id.isIdentifier else { return }
         eventPicMemory.withLock { state in
-            state.entries.removeValue(forKey: EventPicKey(token: token, id: id, showTag: false))
-            state.entries.removeValue(forKey: EventPicKey(token: token, id: id, showTag: true))
+            state.generations[EventGenKey(token: token, id: id), default: 0] &+= 1
+            for style: DetectionPicture.Style in [.outline, .tagged, .notification] {
+                state.entries.removeValue(forKey: EventPicKey(token: token, id: id, style: style))
+            }
         }
+        Task { await EventFetchPool.shared.cancel(token: token, id: id) }
         guard !isMockSession else { return }
         let file = eventDiskFile(token: token, id: id)
         eventDiskQueue.async {
@@ -516,16 +628,22 @@ enum Frames {
         return (Data(data[headerEnd...]), boxHeader, storedWidth)
     }
 
-    private static func writeEventDisk(
-        token: String, id: String, bytes: Data, boxHeader: String?, storedWidth: Int
+    static func writeEventDisk(
+        token: String, id: String, bytes: Data, boxHeader: String?, storedWidth: Int,
+        expectedGeneration: UInt64? = nil, expectedTokenGeneration: UInt64? = nil
     ) {
         guard !isMockSession, id.isIdentifier, !bytes.isEmpty, bytes.count <= 2 * 1024 * 1024 else { return }
+        guard let capturedTokenGen = expectedTokenGeneration ?? tokenGeneration(token) else { return }
+        let capturedEventGen = expectedGeneration ?? currentEventGeneration(token: token, id: id)
         let folder = directory(token).appending(path: "events")
         let file = folder.appending(path: id + ".jimg")
         let boxData = Data((boxHeader ?? "").utf8)
         guard boxData.count <= Int(UInt16.max) else { return }
         let clampedWidth = min(Int(UInt16.max), max(0, storedWidth))
         eventDiskQueue.async {
+            guard isTokenValid(token, expected: capturedTokenGen),
+                currentEventGeneration(token: token, id: id) == capturedEventGen
+            else { return }
             if let existing = try? Data(contentsOf: file), existing.count >= 8, existing.prefix(4) == diskMagic {
                 let existingWidth = (Int(existing[4]) << 8) | Int(existing[5])
                 let existingBoxLen = (Int(existing[6]) << 8) | Int(existing[7])
@@ -644,10 +762,16 @@ enum Frames {
     }
 
     @concurrent static func saveCameras(_ token: String, cameras: [Camera]) async {
-        guard let data = try? JSONEncoder().encode(cameras) else { return }
+        guard let tokenGen = tokenGeneration(token), let data = try? JSONEncoder().encode(cameras) else { return }
         let folder = directory(token)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: folder.appending(path: ".cameras.json"), options: [.atomic, .completeFileProtection])
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            eventDiskQueue.async {
+                defer { continuation.resume() }
+                guard isTokenValid(token, expected: tokenGen) else { return }
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? data.write(to: folder.appending(path: ".cameras.json"), options: [.atomic, .completeFileProtection])
+            }
+        }
     }
 
     static func loadUserSync(_ token: String) -> User? {
@@ -659,18 +783,31 @@ enum Frames {
     }
 
     @concurrent static func saveUser(_ token: String, user: User) async {
-        guard let data = try? JSONEncoder().encode(user) else { return }
+        guard let tokenGen = tokenGeneration(token), let data = try? JSONEncoder().encode(user) else { return }
         let folder = directory(token)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: folder.appending(path: ".user.json"), options: [.atomic, .completeFileProtection])
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            eventDiskQueue.async {
+                defer { continuation.resume() }
+                guard isTokenValid(token, expected: tokenGen) else { return }
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? data.write(to: folder.appending(path: ".user.json"), options: [.atomic, .completeFileProtection])
+            }
+        }
     }
 
     @concurrent static func rememberFirst(_ api: API, id: String) async {
-        guard let token = api.token, id.isIdentifier else { return }
+        guard let token = api.token, id.isIdentifier, let tokenGen = tokenGeneration(token) else { return }
         let folder = directory(token)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? Data(id.utf8).write(
-            to: folder.appending(path: ".first"), options: [.atomic, .completeFileProtection])
+        let bytes = Data(id.utf8)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            eventDiskQueue.async {
+                defer { continuation.resume() }
+                guard isTokenValid(token, expected: tokenGen) else { return }
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? bytes.write(
+                    to: folder.appending(path: ".first"), options: [.atomic, .completeFileProtection])
+            }
+        }
     }
 
     @concurrent static func first(_ api: API) async -> UIImage? {
@@ -680,10 +817,22 @@ enum Frames {
         return await cached(api, id: id, width: 1120)
     }
 
+    static func drainDiskQueue() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            eventDiskQueue.async { continuation.resume() }
+        }
+    }
+
     @concurrent static func clear(_ token: String) async {
         clearMemory(token)
         await EventFetchPool.shared.cancelAll()
-        try? FileManager.default.removeItem(at: directory(token))
+        let folder = directory(token)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            eventDiskQueue.async {
+                try? FileManager.default.removeItem(at: folder)
+                continuation.resume()
+            }
+        }
     }
 
     @concurrent static func cached(_ api: API, id: String, width: Int) async -> UIImage? {
@@ -696,16 +845,20 @@ enum Frames {
     }
 
     @concurrent static func snapshot(_ api: API, id: String, width: Int, at: Date? = nil) async throws -> UIImage? {
+        let tokenGen = api.token.flatMap { tokenGeneration($0) }
         var query = [URLQueryItem(name: "width", value: String(min(1920, max(64, width))))]
         if let at { query.append(.init(name: "at", value: at.ISO8601Format())) }
         let data = try await api.image("cameras/\(id)/snapshot", query: query)
         try Task.checkCancellation()
         guard let image = decode(data, width: width) else { return nil }
-        if at == nil, let token = api.token, id.isIdentifier {
+        if at == nil, let token = api.token, let tokenGen, id.isIdentifier, isTokenValid(token, expected: tokenGen) {
             rememberMemory(token, id: id, image: image)
             let folder = directory(token)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? data.write(to: folder.appending(path: id), options: [.atomic, .completeFileProtection])
+            eventDiskQueue.async {
+                guard isTokenValid(token, expected: tokenGen) else { return }
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? data.write(to: folder.appending(path: id), options: [.atomic, .completeFileProtection])
+            }
         }
         return image
     }
@@ -720,13 +873,16 @@ enum Frames {
         let minAccept = points <= 160 ? 240 : (points <= 480 ? 540 : 800)
 
         let style: DetectionPicture.Style = showTag ? .tagged : .outline
+        let tokenGen = api.token.flatMap { tokenGeneration($0) }
+        let eventGen = api.token.map { currentEventGeneration(token: $0, id: id) }
+
         if let token = api.token,
             let cached = cachedEventMemory(token: token, id: id, style: style, minPixels: minAccept)
         {
             return cached
         }
 
-        if let token = api.token, !isMockSession,
+        if let token = api.token, let tokenGen, let eventGen, !isMockSession,
             let disk = readEventDisk(token: token, id: id),
             disk.storedWidth == 0 || disk.storedWidth >= minAccept
         {
@@ -739,7 +895,8 @@ enum Frames {
             {
                 rememberEventPicture(
                     token: token, id: id, style: style, picture: decoded,
-                    pixelWidth: decoded.image.width, cacheable: true)
+                    pixelWidth: decoded.image.width, cacheable: true,
+                    expectedGeneration: eventGen, expectedTokenGeneration: tokenGen)
                 return decoded
             }
         }
@@ -762,7 +919,7 @@ enum Frames {
                 let cacheControl = response.value(forHTTPHeaderField: "Cache-Control") ?? ""
                 return EventFetchPool.Payload(
                     bytes: bytes, boxHeader: box, width: serverWidth,
-                    cacheable: cacheControl.contains("max-age") || !cacheControl.contains("no-store"))
+                    cacheable: cacheControl.contains("max-age") && !cacheControl.contains("no-store"))
             }
         } else {
             let (bytes, response) = try await api.data(request)
@@ -777,14 +934,16 @@ enum Frames {
                 maxPixels: targetPixels, displayWidth: points, style: style
             )
         else { return nil }
-        if let token = api.token {
-            rememberEventPicture(
+        if let token = api.token, let tokenGen, let eventGen {
+            let stored = rememberEventPicture(
                 token: token, id: id, style: style, picture: decoded,
-                pixelWidth: decoded.image.width, cacheable: payload.cacheable)
-            if payload.cacheable {
+                pixelWidth: decoded.image.width, cacheable: payload.cacheable,
+                expectedGeneration: eventGen, expectedTokenGeneration: tokenGen)
+            if stored && payload.cacheable {
                 writeEventDisk(
                     token: token, id: id, bytes: payload.bytes, boxHeader: payload.boxHeader,
-                    storedWidth: payload.width == 0 ? 0 : decoded.image.width)
+                    storedWidth: decoded.image.width,
+                    expectedGeneration: eventGen, expectedTokenGeneration: tokenGen)
             }
         }
         return decoded

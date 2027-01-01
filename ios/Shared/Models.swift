@@ -151,6 +151,28 @@ struct Event: Codable, Identifiable, Equatable, Sendable {
     let zones: [String]?
     let starred, reviewed, hasRecording: Bool?
     let note: String?
+
+    /// Merges a live SSE update into an existing row. When `preserveUserFlags` is true
+    /// (ongoing live detector update, where older servers omit user-set fields),
+    /// keeps local `starred`, `reviewed`, and `note` instead of clearing them.
+    func mergingLiveUpdate(_ incoming: Event, preserveUserFlags: Bool) -> Event {
+        guard preserveUserFlags else { return incoming }
+        let mergedStarred: Bool? = (starred == true || incoming.starred == true) ? true : incoming.starred
+        let mergedReviewed: Bool? = (reviewed == true || incoming.reviewed == true) ? true : incoming.reviewed
+        let mergedNote: String? = (incoming.note?.isEmpty == false) ? incoming.note : note
+        return Event(
+            id: incoming.id,
+            cameraId: incoming.cameraId,
+            label: incoming.label,
+            startedAt: incoming.startedAt,
+            endedAt: incoming.endedAt,
+            zones: incoming.zones,
+            starred: mergedStarred,
+            reviewed: mergedReviewed,
+            hasRecording: incoming.hasRecording ?? hasRecording,
+            note: mergedNote
+        )
+    }
 }
 struct EventEdit: Encodable {
     var starred, reviewed: Bool?

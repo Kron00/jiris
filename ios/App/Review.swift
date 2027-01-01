@@ -600,9 +600,9 @@ import UIKit
             // reopening Timeline or switching back to this camera restores strips instantly.
             let ovFrom = position.addingTimeInterval(-1800)
             let ovTo = min(Date.now, position.addingTimeInterval(1800))
-            overview.want(api, camera: camera, from: ovFrom, to: ovTo, every: 60, width: 240)
+            overview.want(api, camera: camera, from: ovFrom, to: ovTo, every: 60, width: 0)
             for id in ids.prefix(6) where id != camera {
-                overview.want(api, camera: id, from: from, to: to, every: 6, width: 240)
+                overview.want(api, camera: id, from: from, to: to, every: 6, width: 0)
             }
         }
     }

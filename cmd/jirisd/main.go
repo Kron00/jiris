@@ -207,6 +207,7 @@ func eventsOf(ctx context.Context, server *api.Server, manager *cameras.Manager,
 	alerts.Init()
 	go alerts.Run(ctx)
 	watcher.Notify = func(kind string, e model.Event) {
+		e = eventToSend(ctx, db, e)
 		server.Events.Send("event."+kind, e.CameraID, e)
 		alerts.Add(kind, e)
 	}
@@ -220,6 +221,15 @@ func eventsOf(ctx context.Context, server *api.Server, manager *cameras.Manager,
 	}
 	go server.Exports.Run(ctx)
 	return watcher, nil
+}
+
+// eventToSend reloads the persisted event so watcher updates keep user-set
+// flags (starred, reviewed, note) when broadcast over SSE.
+func eventToSend(ctx context.Context, db *store.Store, e model.Event) model.Event {
+	if stored, err := db.Event(context.WithoutCancel(ctx), e.ID); err == nil {
+		return stored
+	}
+	return e
 }
 
 // everyMinute follows the schedule of the profiles, deletes what nobody needs, and tells the owner of problems.

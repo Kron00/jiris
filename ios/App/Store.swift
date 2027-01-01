@@ -171,6 +171,7 @@ final class LaunchBootstrap: @unchecked Sendable {
         }
     }
     func applyBootstrap(_ snapshot: LaunchSnapshot) {
+        if let token = snapshot.session?.token { Frames.activateToken(token) }
         session = snapshot.session
         bootstrapping = false
         guard let session = snapshot.session, !session.needsPassword else { return }
@@ -216,9 +217,23 @@ final class LaunchBootstrap: @unchecked Sendable {
     var user: User?
     var cameras: [Camera] = []
     var profiles: [Profile] = []
+    struct EventUpdate: Equatable, Sendable {
+        let event: Event
+        let preserveUserFlags: Bool
+    }
+
     var revision = 0
     var eventsRevision = 0
-    var updatedEvent: Event?
+    private(set) var eventUpdateRevision = 0
+    @ObservationIgnored private(set) var recentEventUpdates: [(seq: Int, update: EventUpdate)] = []
+
+    func recordEventUpdate(_ event: Event, preserveUserFlags: Bool) {
+        eventUpdateRevision &+= 1
+        recentEventUpdates.append((eventUpdateRevision, EventUpdate(event: event, preserveUserFlags: preserveUserFlags)))
+        if recentEventUpdates.count > 64 {
+            recentEventUpdates.removeFirst(recentEventUpdates.count - 64)
+        }
+    }
     var notice: String?
     var push: PushTarget?
     var recordingsCamera: String?
@@ -314,6 +329,7 @@ final class LaunchBootstrap: @unchecked Sendable {
                 server: server, token: grant.token, needsPassword: code != nil, fingerprint: fingerprint,
                 tokenID: grant.id)
             if !isolatedTest { try Vault.save(value) }
+            Frames.activateToken(value.token)
             session = value
         }
     }
@@ -357,8 +373,9 @@ final class LaunchBootstrap: @unchecked Sendable {
         review?.forget(token: token)
         Strips.shared.clear(token: token)
         Frames.cancelAllEventFetches()
+        recentEventUpdates.removeAll()
         if let token {
-            Frames.clearMemory(token)
+            Frames.revokeToken(token)
             Task { await Frames.clear(token) }
         }
         if !isolatedTest { Vault.clear() }
@@ -593,7 +610,7 @@ final class LaunchBootstrap: @unchecked Sendable {
                                 // Ongoing event may have a sharper thumbnail on the server.
                                 Frames.invalidateEvent(token: client.token, id: parsed.id)
                             }
-                            updatedEvent = parsed
+                            recordEventUpdate(parsed, preserveUserFlags: parsed.endedAt == nil)
                             revision += 1
                         } else if event.hasPrefix("event.") {
                             if event == "event.ended",

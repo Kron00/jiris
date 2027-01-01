@@ -61,6 +61,7 @@ type Server struct {
 	streaming  sync.Mutex
 	streams    map[string]int // how many direct streams each token has
 	thumbs     thumbCache
+	resizer    resizeLimiter
 }
 
 type problem struct {

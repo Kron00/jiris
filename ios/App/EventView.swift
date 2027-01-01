@@ -328,8 +328,11 @@ struct EventView: View {
         var query = Span(from: span.from.addingTimeInterval(-2), to: span.to.addingTimeInterval(2)).query + [
             URLQueryItem(name: "every", value: String(every)),
         ]
-        let width = LinkQuality.shared.isConstrained ? 240 : 320
-        query.append(.init(name: "width", value: String(width)))
+        let constrained = LinkQuality.shared.isConstrained
+        let decodeWidth = constrained ? 240 : 320
+        if constrained {
+            query.append(.init(name: "width", value: String(decodeWidth)))
+        }
         guard let req = try? api.request(api.url("cameras/\(camera)/recording/strip", query)),
             let (data, _) = try? await api.data(req), !Task.isCancelled
         else { return }
@@ -343,7 +346,7 @@ struct EventView: View {
                 let opts: [CFString: Any] = [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceShouldCacheImmediately: true,
-                    kCGImageSourceThumbnailMaxPixelSize: width,
+                    kCGImageSourceThumbnailMaxPixelSize: decodeWidth,
                 ]
                 if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary) {
                     out.append((Date(timeIntervalSince1970: Double(record.timestampUs) / 1e6), cg))
@@ -367,20 +370,30 @@ struct EventView: View {
     private func load() async {
         let item = event
         if recorded { play(from: range.from) }
-        // Keep the slow downlink dedicated to the event video until its first frame appears.
-        if preview != nil {
-            await waitForVideoOrTimeout()
+        // When opened without a cached preview (e.g. from a notification), fetch the
+        // detection still first so the user sees it immediately instead of waiting on strips.
+        if preview == nil {
+            if let photo = try? await Frames.event(
+                store.api, id: item.id, label: item.label, points: 800, scale: scale,
+                background: false
+            ), !Task.isCancelled, event.id == item.id {
+                focus = photo.boxBounds
+                preview = UIImage(cgImage: photo.image)
+            }
             guard !Task.isCancelled, event.id == item.id else { return }
         }
+        // Keep the slow downlink dedicated to the event video until its first frame appears.
+        await waitForVideoOrTimeout()
+        guard !Task.isCancelled, event.id == item.id else { return }
         if recorded {
             await loadClipStrip(api: store.api, camera: item.cameraId, span: range)
             guard !Task.isCancelled, event.id == item.id else { return }
         }
-        // Only fetch a tagged hero still when we do not already have a preview or the link is fast.
-        if preview == nil || !LinkQuality.shared.isConstrained {
+        // On fast links, optionally upgrade a card-sized preview to a tagged hero still.
+        if !LinkQuality.shared.isConstrained {
             if let photo = try? await Frames.event(
                 store.api, id: item.id, label: item.label, points: 800, scale: scale,
-                background: preview != nil
+                background: true
             ), !Task.isCancelled, event.id == item.id {
                 focus = photo.boxBounds
                 preview = UIImage(cgImage: photo.image)
@@ -440,7 +453,7 @@ struct EventView: View {
             if let i = source.firstIndex(where: { $0.id == id }) { source[i] = result }
             if let i = day.firstIndex(where: { $0.id == id }) { day[i] = result }
             if patch.note != nil { draft = nil }
-            store.updatedEvent = result
+            store.recordEventUpdate(result, preserveUserFlags: false)
             store.revision += 1
         }
     }

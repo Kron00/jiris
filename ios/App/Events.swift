@@ -48,7 +48,9 @@ struct EventPreview {
             }
             if let token = key.api.token {
                 for event in page.events.prefix(3) where preview.pictures[event.id] == nil {
-                    if let cached = Frames.cachedEventMemory(token: token, id: event.id, showTag: false, minPixels: 540) {
+                    if let cached = Frames.cachedEventMemory(
+                        token: token, id: event.id, style: .outline, minPixels: 540)
+                    {
                         preview.pictures[event.id] = cached
                     }
                 }
@@ -66,6 +68,78 @@ struct EventPreview {
                 publish(preview)
             }
         }
+    }
+}
+
+/// Tracks paged event rows, deduplicating overlapping page boundaries and dropping
+/// stale pagination replies if page 1 refreshed or filters changed while in flight.
+struct EventsPageState: Equatable, Sendable {
+    var rows: [Event] = []
+    var next: String?
+    private(set) var generation = 0
+    private(set) var loadingFirst = false
+    private(set) var loadingMore = false
+
+    init(page: EventPage? = nil) {
+        if let page {
+            rows = Self.deduplicated(page.events)
+            next = page.next
+        }
+    }
+
+    var isLoading: Bool { loadingFirst || loadingMore }
+
+    mutating func beginFirst() -> Int {
+        generation &+= 1
+        loadingFirst = true
+        loadingMore = false
+        return generation
+    }
+
+    mutating func beginMore() -> (generation: Int, cursor: String)? {
+        guard !loadingFirst, !loadingMore, let cursor = next else { return nil }
+        loadingMore = true
+        return (generation, cursor)
+    }
+
+    mutating func cancelFirst(generation expected: Int) {
+        if generation == expected { loadingFirst = false }
+    }
+
+    mutating func cancelMore(generation expected: Int) {
+        if generation == expected { loadingMore = false }
+    }
+
+    @discardableResult
+    mutating func applyFirst(generation expected: Int, page: EventPage) -> Bool {
+        guard generation == expected else { return false }
+        loadingFirst = false
+        loadingMore = false
+        rows = Self.deduplicated(page.events)
+        next = page.next
+        return true
+    }
+
+    @discardableResult
+    mutating func applyMore(generation expected: Int, cursor expectedCursor: String, page: EventPage) -> Bool {
+        guard generation == expected, next == expectedCursor else {
+            if generation == expected { loadingMore = false }
+            return false
+        }
+        loadingMore = false
+        var seen = Set(rows.map(\.id))
+        var merged = rows
+        for item in page.events where seen.insert(item.id).inserted {
+            merged.append(item)
+        }
+        rows = merged
+        next = page.next
+        return true
+    }
+
+    static func deduplicated(_ events: [Event]) -> [Event] {
+        var seen = Set<String>()
+        return events.filter { seen.insert($0.id).inserted }
     }
 }
 
@@ -87,11 +161,12 @@ struct EventsView: View {
     @State private var scroll = ScrollPosition()
     @Environment(Store.self) var store
     @State private var filter = EventFilter()
-    @State private var rows: [Event] = []
+    @State private var paging = EventsPageState()
     @State private var sections: [DaySection] = []
-    @State private var next: String?
     @State private var prepared: EventPreview?
     @State private var loadedKey: LoadKey?
+    @State private var appliedUpdateSeq = 0
+    @State private var moreTask: Task<Void, Never>?
     @State private var cardWidth: CGFloat = 370
     @State private var filtering = false
     @State private var loaded = false
@@ -111,11 +186,11 @@ struct EventsView: View {
         } else {
             initialPage = nil
         }
-        let initialRows = initialPage?.events ?? []
-        _rows = State(initialValue: initialRows)
-        _sections = State(initialValue: Self.group(initialRows))
-        _next = State(initialValue: initialPage?.next)
+        let initialState = EventsPageState(page: initialPage)
+        _paging = State(initialValue: initialState)
+        _sections = State(initialValue: Self.group(initialState.rows))
         _loaded = State(initialValue: initialPage != nil)
+        _appliedUpdateSeq = State(initialValue: preview == nil ? 0 : Store.shared.eventUpdateRevision)
     }
 
     private static let dayName: DateFormatter = {
@@ -146,7 +221,7 @@ struct EventsView: View {
     private func card(_ event: Event, cameraTitles: [String: String], cardPoints: CGFloat, index: Int?) -> some View {
         EventLink(item: event, initial: prepared?.pictures[event.id], widthHint: cardPoints) { picture in
             store.selectedEvent = EventSelection(
-                event: event, rows: rows,
+                event: event, rows: paging.rows,
                 preview: picture.map { UIImage(cgImage: $0.image) },
                 boxBounds: picture?.boxBounds)
         } content: { photo in
@@ -189,11 +264,11 @@ struct EventsView: View {
         let currentScale = scale
         let lookahead = LinkQuality.shared.isConstrained ? 1 : 2
         let start = index + 1
-        let end = min(rows.count, start + lookahead)
+        let end = min(paging.rows.count, start + lookahead)
         guard start < end else { return }
-        let upcoming = Array(rows[start..<end])
+        let upcoming = Array(paging.rows[start..<end])
         for item in upcoming {
-            if Frames.cachedEventMemory(token: api.token, id: item.id, showTag: false, minPixels: 540) != nil {
+            if Frames.cachedEventMemory(token: api.token, id: item.id, style: .outline, minPixels: 540) != nil {
                 continue
             }
             Task.detached(priority: .utility) {
@@ -207,8 +282,9 @@ struct EventsView: View {
     var body: some View {
         let count = height == .compact && !type.isAccessibilitySize ? 2 : 1
         let columnWidth = max(160, (cardWidth - CGFloat(count - 1) * Iris.inset) / CGFloat(count))
-        let cameraTitles = Dictionary(uniqueKeysWithValues: store.cameras.map { ($0.id, $0.title) })
-        let rowIndexByID = Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($0.element.id, $0.offset) })
+        let cameraTitles = Dictionary(store.cameras.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        let rowIndexByID = Dictionary(
+            paging.rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
         let currentKey = LoadKey(api: store.api, query: filter.query, revision: store.eventsRevision)
         NavigationStack {
             ScrollView {
@@ -229,7 +305,10 @@ struct EventsView: View {
                         }
                     }
                 }.padding(.horizontal, Iris.inset).padding(.vertical, 8)
-                if let next { Button(L.more) { Task { await load(cursor: next) } } }
+                if paging.next != nil {
+                    Button(L.more) { loadMore() }
+                        .disabled(paging.isLoading)
+                }
             }
             .onGeometryChange(for: CGFloat.self) { proxy in
                 max(160, (proxy.size.width - 2 * Iris.inset).rounded(.up))
@@ -241,7 +320,7 @@ struct EventsView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .scrollEdgeEffectHidden(true, for: .top)
             .overlay {
-                if rows.isEmpty {
+                if paging.rows.isEmpty {
                     if loaded {
                         EmptyScene(title: L.noEvents, symbol: "bell")
                     } else if let failure {
@@ -297,31 +376,17 @@ struct EventsView: View {
                     loadedKey = nil
                 }
             }
-            .onChange(of: store.updatedEvent) { _, updated in
-                guard let updated else { return }
-                let matchesFilter =
-                    (filter.camera.isEmpty || updated.cameraId == filter.camera)
-                    && (filter.label.isEmpty || updated.label == filter.label)
-                    && (filter.zone.isEmpty || (updated.zones?.contains(filter.zone) ?? false))
-                    && (!filter.starred || updated.starred == true)
-                    && (!filter.unreviewed || updated.reviewed != true)
-                if let idx = rows.firstIndex(where: { $0.id == updated.id }) {
-                    if !matchesFilter {
-                        rows.remove(at: idx)
-                        sections = Self.group(rows)
-                    } else if rows[idx] != updated {
-                        rows[idx] = updated
-                        sections = Self.group(rows)
-                    }
-                    if filter == EventFilter(), let token = store.api.token {
-                        let page = EventPage(events: rows, next: next)
-                        Task.detached(priority: .utility) { await Frames.saveEventPage(token, page: page) }
-                    }
-                } else if matchesFilter && (filter.starred || filter.unreviewed) {
-                    Task { await load(for: currentKey) }
-                }
+            .onChange(of: store.eventUpdateRevision) { _, _ in
+                applyPendingUpdates(for: currentKey)
             }
-            .onDisappear { Frames.cancelBackgroundEventFetches() }
+            .onAppear {
+                applyPendingUpdates(for: currentKey)
+            }
+            .onDisappear {
+                moreTask?.cancel()
+                moreTask = nil
+                Frames.cancelBackgroundEventFetches()
+            }
             .task(id: currentKey) {
                 if loadedKey == currentKey { return }
                 if filter == EventFilter(),
@@ -330,40 +395,103 @@ struct EventsView: View {
                     loadedKey = currentKey
                     return
                 }
-                await load(for: currentKey)
+                await loadFirst(for: currentKey)
             }
-            .refreshable { await load(for: currentKey) }
+            .refreshable { await loadFirst(for: currentKey) }
         }
     }
 
-    private func load(cursor: String? = nil, for key: LoadKey? = nil) async {
-        if rows.isEmpty {
-            loaded = false
-            failure = nil
-        }
-        let isUnfilteredFirst = cursor == nil && filter == EventFilter()
-        let api = store.api
-        var succeeded = false
-        await store.perform {
-            var query = filter.query
-            if let cursor { query.append(.init(name: "cursor", value: cursor)) }
-            let page = try await api.send(Route<EventPage>("events", query: query))
-            try Task.checkCancellation()
-            if cursor == nil { prepared = nil }
-            let updated = cursor == nil ? page.events : rows + page.events
-            if updated != rows {
-                rows = updated
-                sections = Self.group(updated)
+    private func applyPendingUpdates(for currentKey: LoadKey) {
+        let pending = store.recentEventUpdates.filter { $0.seq > appliedUpdateSeq }
+        guard !pending.isEmpty else { return }
+        appliedUpdateSeq = pending.last!.seq
+        var changed = false
+        var needsReload = false
+        for entry in pending {
+            let incoming = entry.update.event
+            let existingIndex = paging.rows.firstIndex(where: { $0.id == incoming.id })
+            let effective = existingIndex.map {
+                paging.rows[$0].mergingLiveUpdate(incoming, preserveUserFlags: entry.update.preserveUserFlags)
+            } ?? incoming
+            let matchesFilter =
+                (filter.camera.isEmpty || effective.cameraId == filter.camera)
+                && (filter.label.isEmpty || effective.label == filter.label)
+                && (filter.zone.isEmpty || (effective.zones?.contains(filter.zone) ?? false))
+                && (!filter.starred || effective.starred == true)
+                && (!filter.unreviewed || effective.reviewed != true)
+            if let idx = existingIndex {
+                if !matchesFilter {
+                    paging.rows.remove(at: idx)
+                    changed = true
+                } else if paging.rows[idx] != effective {
+                    paging.rows[idx] = effective
+                    changed = true
+                }
+            } else if matchesFilter && (filter.starred || filter.unreviewed) {
+                needsReload = true
             }
-            loaded = true
-            next = page.next
-            succeeded = true
-            if isUnfilteredFirst, let token = api.token {
+        }
+        if changed {
+            sections = Self.group(paging.rows)
+            if filter == EventFilter(), let token = store.api.token {
+                let page = EventPage(events: paging.rows, next: paging.next)
                 Task.detached(priority: .utility) { await Frames.saveEventPage(token, page: page) }
             }
         }
-        if succeeded, let key { loadedKey = key }
+        if needsReload {
+            Task { await loadFirst(for: currentKey) }
+        }
+    }
+
+    private func loadFirst(for key: LoadKey) async {
+        moreTask?.cancel()
+        moreTask = nil
+        if paging.rows.isEmpty {
+            loaded = false
+            failure = nil
+        }
+        let gen = paging.beginFirst()
+        let seqBeforeFetch = store.eventUpdateRevision
+        let isUnfiltered = filter == EventFilter()
+        let query = filter.query
+        let api = store.api
+        var succeeded = false
+        await store.perform {
+            let page = try await api.send(Route<EventPage>("events", query: query))
+            try Task.checkCancellation()
+            guard paging.applyFirst(generation: gen, page: page) else { return }
+            prepared = nil
+            appliedUpdateSeq = max(appliedUpdateSeq, seqBeforeFetch)
+            sections = Self.group(paging.rows)
+            loaded = true
+            succeeded = true
+            if isUnfiltered, let token = api.token {
+                Task.detached(priority: .utility) { await Frames.saveEventPage(token, page: page) }
+            }
+        }
+        if !succeeded { paging.cancelFirst(generation: gen) }
+        if succeeded { loadedKey = key }
         if !loaded && !Task.isCancelled { failure = store.notice }
+    }
+
+    private func loadMore() {
+        guard let request = paging.beginMore() else { return }
+        let query = filter.query + [URLQueryItem(name: "cursor", value: request.cursor)]
+        let api = store.api
+        moreTask?.cancel()
+        moreTask = Task {
+            var succeeded = false
+            await store.perform {
+                let page = try await api.send(Route<EventPage>("events", query: query))
+                try Task.checkCancellation()
+                if paging.applyMore(generation: request.generation, cursor: request.cursor, page: page) {
+                    sections = Self.group(paging.rows)
+                    loaded = true
+                    succeeded = true
+                }
+            }
+            if !succeeded { paging.cancelMore(generation: request.generation) }
+        }
     }
 }
 
@@ -418,7 +546,7 @@ struct EventLink<Content: View>: View {
         self.content = content
         let minPixels = widthHint <= 160 ? 240 : 540
         let cached = initial ?? Frames.cachedEventMemory(
-            token: Store.shared.api.token, id: item.id, showTag: false, minPixels: minPixels)
+            token: Store.shared.api.token, id: item.id, style: .outline, minPixels: minPixels)
         _picture = State(initialValue: cached)
     }
 
@@ -444,7 +572,7 @@ struct EventPhoto: View {
 
     var body: some View {
         let shown = picture ?? initial ?? Frames.cachedEventMemory(
-            token: store.api.token, id: event.id, showTag: false, minPixels: minAcceptPixels)
+            token: store.api.token, id: event.id, style: .outline, minPixels: minAcceptPixels)
         Color.black.overlay {
             if let shown {
                 let still = Image(decorative: shown.image, scale: 1).resizable().scaledToFit()
@@ -462,17 +590,17 @@ struct EventPhoto: View {
             }
         }
         .task(id: event.id) {
-            if let ready = picture ?? initial {
-                if picture == nil { picture = ready }
+            if let cached = Frames.cachedEventMemory(
+                token: store.api.token, id: event.id, style: .outline, minPixels: minAcceptPixels)
+            {
+                if picture == nil || picture?.image !== cached.image { picture = cached }
                 #if JIRIS_METRICS && targetEnvironment(simulator)
                     Diagnostics.mark("event picture cached")
                 #endif
                 return
             }
-            if let cached = Frames.cachedEventMemory(
-                token: store.api.token, id: event.id, showTag: false, minPixels: minAcceptPixels)
-            {
-                picture = cached
+            if let initial, initial.image.width >= minAcceptPixels {
+                if picture == nil { picture = initial }
                 #if JIRIS_METRICS && targetEnvironment(simulator)
                     Diagnostics.mark("event picture cached")
                 #endif
@@ -481,8 +609,12 @@ struct EventPhoto: View {
             let result = try? await Frames.event(
                 store.api, id: event.id, label: event.label, points: widthHint, scale: scale, showTag: false)
             guard !Task.isCancelled else { return }
-            picture = result
-            failed = result == nil
+            if let result {
+                picture = result
+                failed = false
+            } else if picture == nil {
+                failed = true
+            }
             #if JIRIS_METRICS && targetEnvironment(simulator)
                 if result != nil { Diagnostics.mark("event picture") }
             #endif

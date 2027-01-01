@@ -2,7 +2,8 @@ package api
 
 import (
 	"bytes"
-	"io"
+	"context"
+	"errors"
 	"net/http"
 	"os"
 	"slices"
@@ -175,37 +176,53 @@ func (a *Server) thumbnail(w http.ResponseWriter, r *http.Request, s *access.Ses
 			return &model.Invalid{Code: "invalid", Field: "width", Message: "use a width from 64 to 1920"}
 		}
 	}
-	file, err := os.Open(a.Watcher.Picture(e.ID))
-	if err != nil {
-		return store.ErrNotFound
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "image/jpeg")
-	if e.EndedAt != nil && time.Since(info.ModTime()) > time.Minute { // it does not get better any more
-		w.Header().Set("Cache-Control", "private, max-age=604800")
-	}
+	path := a.Watcher.Picture(e.ID)
 	bucket, quality := eventThumbWidth(width)
 	if bucket == 0 {
+		file, err := os.Open(path)
+		if err != nil {
+			return store.ErrNotFound
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		if e.EndedAt != nil && time.Since(info.ModTime()) > time.Minute { // it does not get better any more
+			w.Header().Set("Cache-Control", "private, max-age=604800")
+		}
 		if box := watch.BoxOf(file); box != "" {
 			w.Header().Set("Jiris-Box", box)
 		}
 		http.ServeContent(w, r, "", info.ModTime(), file)
 		return nil
 	}
-	key := thumbKey{id: e.ID, modNano: info.ModTime().UnixNano(), size: info.Size(), width: bucket}
-	data, box, ok := a.thumbs.get(key)
-	if !ok {
-		raw, err := io.ReadAll(file)
-		if err != nil {
-			return err
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return store.ErrNotFound
 		}
-		box = watch.BoxOfBytes(raw)
-		data, _ = downscaleJPEG(raw, bucket, quality)
-		a.thumbs.put(key, data, box)
+		return err
+	}
+	key := thumbKey{id: e.ID, modNano: info.ModTime().UnixNano(), size: info.Size(), width: bucket}
+	data, box, err := a.thumbs.getOrLoad(r.Context(), key, &a.resizer, func(context.Context) ([]byte, string, error) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, "", store.ErrNotFound
+			}
+			return nil, "", err
+		}
+		out, _ := downscaleJPEG(raw, bucket, quality)
+		return out, watch.BoxOfBytes(raw), nil
+	})
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	if e.EndedAt != nil && time.Since(info.ModTime()) > time.Minute { // it does not get better any more
+		w.Header().Set("Cache-Control", "private, max-age=604800")
 	}
 	if box != "" {
 		w.Header().Set("Jiris-Box", box)

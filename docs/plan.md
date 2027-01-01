@@ -64,6 +64,9 @@ For agents. Update it when you finish a part.
   (`internal/watch/box.go`). Phones draw it.
 - On iPhone, detection alerts show the camera name first and the event type beneath it. The small
   picture frames the subject. A long press shows the full still with only the detection box.
+- On slow lines, the recorder scales event thumbnails and strip frames down on demand (`?width=`) behind
+  a bounded resize queue and LRU cache, while the iOS app caches events and thumbnails in memory and on
+  disk and streams compact scrub previews while dragging.
 - After a security audit: ffmpeg runs in a jail, the tunnel reaches only the recorder, a PC whose kernel
   hangs restarts, and the owner can let the PC restart for a new kernel (`updates.restart`, off until the
   owner says yes).

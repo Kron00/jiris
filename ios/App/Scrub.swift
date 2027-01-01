@@ -649,6 +649,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         label: "JIris.scrub.decode", qos: .userInitiated, attributes: .concurrent)
     private(set) var revision = 0
     private(set) var first = true
+    private(set) var stripRequestsStarted = 0
     private var retry: [String: Date] = [:]
     private let maxSamplesPerCamera = 280
 
@@ -728,7 +729,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             guard id.isIdentifier, event(id) == nil, eventTasks[id] == nil,
                 retry[id, default: .distantPast] <= .now else { continue }
             // Reuse already-decoded event cards in memory with zero network traffic.
-            if let cached = Frames.cachedEventMemory(token: api.token, id: id, showTag: false, minPixels: 240) {
+            if let cached = Frames.cachedEventMemory(token: api.token, id: id, style: .outline, minPixels: 240) {
                 let cropped = Self.cropPicture(cached)
                 pictures.setObject(cropped, forKey: id as NSString)
                 revision &+= 1
@@ -816,20 +817,23 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         let span = max(24.0, window * 1.1)
         let frames = constrained ? 10.0 : 18.0
         let step = min(3600, max(2, Int(ceil(span / frames))))
-        let width = constrained ? 240 : 320
+        let pixels = constrained ? 240 : 320
+        let requestWidth = constrained ? 240 : 0
         startFetch(
             api, key: key, primary: true, center: center, span: span, step: step,
-            pixels: width, requestWidth: width, isInteractive: true)
+            pixels: pixels, requestWidth: requestWidth, isInteractive: true)
     }
 
     func prepare(_ api: API, camera: String, primary: Bool, time: Date, window: Double, direction: Double) {
         let constrained = LinkQuality.shared.isConstrained
-        let requestWidth = primary ? (constrained ? 240 : 320) : 240
+        // Only ask the server to downscale strip JPEGs on slow links; fast LAN streams
+        // the pre-encoded 480px strip directly from disk with zero server CPU work.
+        let requestWidth = constrained ? 240 : 0
         let pixels = primary ? (constrained ? 240 : 320) : 128
 
         if first {
-            // Cold start: load 10 compact JPEGs (~50 KB at width=240) covering the
-            // visible viewport so the film rail fills fast with tight coverage.
+            // Cold start: load 10 compact JPEGs covering the visible viewport so the
+            // film rail fills fast with tight coverage.
             guard primary else { return }
             let half = window * 0.55
             let to = min(Date.now, time.addingTimeInterval(half))
@@ -856,7 +860,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             startFetch(
                 api, key: Page(camera: camera, kind: .day), primary: true,
                 center: end.addingTimeInterval(-43200), span: 86400,
-                step: constrained ? 2400 : 1200, pixels: 240, requestWidth: 240)
+                step: constrained ? 2400 : 1200, pixels: 240, requestWidth: requestWidth)
         } else if constrained {
             // On a slow link, keep secondary cameras compact (4 pictures at width=240, ~20 KB).
             let span = min(window, 600.0)
@@ -884,7 +888,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
         from explicitFrom: Date? = nil, to explicitTo: Date? = nil,
         isInteractive: Bool = false
     ) {
-        if !isInteractive, let old = centers[key], old.pixels >= pixels,
+        if let old = centers[key], old.pixels >= pixels,
             abs(old.at.timeIntervalSince(center)) < span * 0.25,
             abs(old.span - span) < span * 0.3
         {
@@ -1014,6 +1018,7 @@ final class ScrubRail: UIView, UIScrollViewDelegate {
             }
         )
         fetches[key] = ActiveFetch(id: fetchID, task: task, usesSlot: usesSlot)
+        stripRequestsStarted &+= 1
         task.resume()
     }
 

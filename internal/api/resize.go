@@ -3,12 +3,52 @@ package api
 import (
 	"bytes"
 	"container/list"
+	"context"
 	"image"
 	"image/jpeg"
 	"sync"
+	"time"
 )
 
-const thumbCacheMaxBytes = 16 << 20
+const (
+	thumbCacheMaxBytes       = 16 << 20
+	defaultResizeConcurrency = 2
+)
+
+// resizeLimiter bounds concurrent JPEG decodes/encodes across thumbnails and
+// strips so request bursts cannot starve recording or health checks.
+type resizeLimiter struct {
+	once sync.Once
+	sem  chan struct{}
+	max  int
+}
+
+func (l *resizeLimiter) init() {
+	l.once.Do(func() {
+		n := l.max
+		if n <= 0 {
+			n = defaultResizeConcurrency
+		}
+		l.sem = make(chan struct{}, n)
+	})
+}
+
+func (l *resizeLimiter) acquire(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	l.init()
+	select {
+	case l.sem <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (l *resizeLimiter) release() {
+	<-l.sem
+}
 
 type thumbKey struct {
 	id      string
@@ -23,14 +63,24 @@ type thumbEntry struct {
 	box  string
 }
 
-// thumbCache keeps recently resized event thumbnails in memory so repeated
-// list loads and slow-link retries never decode or re-encode the same file twice.
+type thumbCall struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	data    []byte
+	box     string
+	err     error
+}
+
+// thumbCache keeps recently resized event thumbnails in memory and coalesces
+// concurrent misses for the same key so identical requests decode once.
 type thumbCache struct {
-	mu    sync.Mutex
-	limit int
-	used  int
-	order *list.List
-	items map[thumbKey]*list.Element
+	mu       sync.Mutex
+	limit    int
+	used     int
+	order    *list.List
+	items    map[thumbKey]*list.Element
+	inflight map[thumbKey]*thumbCall
 }
 
 func (c *thumbCache) get(key thumbKey) ([]byte, string, bool) {
@@ -54,6 +104,13 @@ func (c *thumbCache) put(key thumbKey, data []byte, box string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.putLocked(key, data, box)
+}
+
+func (c *thumbCache) putLocked(key thumbKey, data []byte, box string) {
+	if len(data) == 0 || len(data) > 1<<20 {
+		return
+	}
 	if c.limit == 0 {
 		c.limit = thumbCacheMaxBytes
 	}
@@ -81,6 +138,82 @@ func (c *thumbCache) put(key thumbKey, data []byte, box string) {
 		entry := c.order.Remove(back).(*thumbEntry)
 		delete(c.items, entry.key)
 		c.used -= len(entry.data)
+	}
+}
+
+// getOrLoad returns a cached thumbnail immediately or coalesces concurrent misses
+// for the same key behind one bounded decode slot.
+func (c *thumbCache) getOrLoad(
+	ctx context.Context,
+	key thumbKey,
+	limiter *resizeLimiter,
+	load func(context.Context) ([]byte, string, error),
+) ([]byte, string, error) {
+	c.mu.Lock()
+	if c.items != nil {
+		if el, ok := c.items[key]; ok {
+			c.order.MoveToFront(el)
+			entry := el.Value.(*thumbEntry)
+			c.mu.Unlock()
+			return entry.data, entry.box, nil
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		c.mu.Unlock()
+		return nil, "", err
+	}
+	if c.inflight == nil {
+		c.inflight = map[thumbKey]*thumbCall{}
+	}
+	call, shared := c.inflight[key]
+	if shared {
+		call.waiters++
+		c.mu.Unlock()
+	} else {
+		workCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		call = &thumbCall{
+			done:    make(chan struct{}),
+			cancel:  cancel,
+			waiters: 1,
+		}
+		c.inflight[key] = call
+		c.mu.Unlock()
+
+		go func() {
+			defer cancel()
+			var data []byte
+			var box string
+			err := limiter.acquire(workCtx)
+			if err == nil {
+				func() {
+					defer limiter.release()
+					data, box, err = load(workCtx)
+				}()
+			}
+			c.mu.Lock()
+			if c.inflight[key] == call {
+				delete(c.inflight, key)
+			}
+			if err == nil {
+				c.putLocked(key, data, box)
+			}
+			call.data, call.box, call.err = data, box, err
+			close(call.done)
+			c.mu.Unlock()
+		}()
+	}
+
+	select {
+	case <-call.done:
+		return call.data, call.box, call.err
+	case <-ctx.Done():
+		c.mu.Lock()
+		call.waiters--
+		if call.waiters == 0 {
+			call.cancel()
+		}
+		c.mu.Unlock()
+		return nil, "", ctx.Err()
 	}
 }
 

@@ -1353,3 +1353,159 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(a.boxHeader == "0.1,0.2,0.3,0.4" && b.boxHeader == "0.1,0.2,0.3,0.4")
     #expect(counter.withLock { $0 } == 1)
 }
+
+@MainActor @Test func coldStartScrubPreviewDoesNotCancelAndRestartOnRepeatedPrepareCalls() throws {
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "scrub-start-test")
+    let previews = ScrubPreviews()
+    defer { previews.clear() }
+    let now = Date.now.addingTimeInterval(-60)
+
+    // Repeated frame() ticks while the cold-start strip request is still in flight
+    // must keep the single in-flight request alive instead of cancelling and restarting it.
+    for _ in 0..<5 {
+        previews.prepare(api, camera: "cam0", primary: true, time: now, window: 300, direction: 0)
+    }
+    #expect(previews.first)
+    #expect(previews.stripRequestsStarted == 1)
+
+    // Jumping far outside the initial span starts a fresh request for the new range.
+    previews.prepare(
+        api, camera: "cam0", primary: true, time: now.addingTimeInterval(-3600), window: 300, direction: 0)
+    #expect(previews.stripRequestsStarted == 2)
+}
+
+@Test func eventsPageStateDeduplicatesAndDropsStalePaginationOnConcurrentRefresh() {
+    let base = Date(timeIntervalSince1970: 1_700_000_000)
+    func makeEvent(_ id: String, offset: Double) -> Event {
+        Event(
+            id: id, cameraId: "cam0", label: "person", startedAt: base.addingTimeInterval(offset),
+            endedAt: base.addingTimeInterval(offset + 5), zones: nil, starred: false,
+            reviewed: false, hasRecording: true, note: nil)
+    }
+
+    var state = EventsPageState(
+        page: EventPage(events: [makeEvent("e1", offset: 30), makeEvent("e2", offset: 20)], next: "c1"))
+
+    // 1. Tapping "More" twice issues only one in-flight page load.
+    let firstMore = state.beginMore()
+    #expect(firstMore?.cursor == "c1")
+    #expect(state.beginMore() == nil)
+
+    // 2. Overlapping boundary event ("e2") is deduplicated safely on append.
+    let applied = state.applyMore(
+        generation: firstMore!.generation, cursor: firstMore!.cursor,
+        page: EventPage(events: [makeEvent("e2", offset: 20), makeEvent("e3", offset: 10)], next: "c2"))
+    #expect(applied)
+    #expect(state.rows.map(\.id) == ["e1", "e2", "e3"])
+    #expect(state.next == "c2")
+
+    // 3. Page 1 refresh racing with in-flight "More" drops the stale page-2 response.
+    let slowMore = state.beginMore()
+    #expect(slowMore?.cursor == "c2")
+    let refreshGen = state.beginFirst()
+    #expect(state.beginMore() == nil)
+    let freshApplied = state.applyFirst(
+        generation: refreshGen,
+        page: EventPage(events: [makeEvent("e0", offset: 40), makeEvent("e1", offset: 30)], next: "c1-new"))
+    #expect(freshApplied)
+    let staleApplied = state.applyMore(
+        generation: slowMore!.generation, cursor: slowMore!.cursor,
+        page: EventPage(events: [makeEvent("e4", offset: 0)], next: nil))
+    #expect(!staleApplied)
+    #expect(state.rows.map(\.id) == ["e0", "e1"])
+    #expect(state.next == "c1-new")
+}
+
+@MainActor @Test func liveEventUpdatePreservesUserFlagsAndAppliesRapidUpdatesInOrder() {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let existing = Event(
+        id: "ev1", cameraId: "cam0", label: "motion", startedAt: now, endedAt: nil,
+        zones: ["drive"], starred: true, reviewed: true, hasRecording: true, note: "delivery")
+
+    // Older server sends live ongoing event.updated without user-set flags.
+    let liveFromOldServer = Event(
+        id: "ev1", cameraId: "cam0", label: "person", startedAt: now, endedAt: nil,
+        zones: ["drive", "porch"], starred: false, reviewed: false, hasRecording: true, note: nil)
+    let mergedLive = existing.mergingLiveUpdate(liveFromOldServer, preserveUserFlags: true)
+    #expect(mergedLive.label == "person")
+    #expect(mergedLive.zones == ["drive", "porch"])
+    #expect(mergedLive.starred == true)
+    #expect(mergedLive.reviewed == true)
+    #expect(mergedLive.note == "delivery")
+
+    // Explicit user PATCH can clear starred/reviewed/note.
+    let userUnstar = Event(
+        id: "ev1", cameraId: "cam0", label: "person", startedAt: now, endedAt: nil,
+        zones: ["drive", "porch"], starred: false, reviewed: false, hasRecording: true, note: "")
+    let mergedPatch = existing.mergingLiveUpdate(userUnstar, preserveUserFlags: false)
+    #expect(mergedPatch.starred == false)
+    #expect(mergedPatch.reviewed == false)
+    #expect(mergedPatch.note == "")
+
+    // Rapid updates for distinct events are all retained in sequence.
+    let store = Store.shared
+    let startSeq = store.eventUpdateRevision
+    let evA = Event(
+        id: "rapid-a", cameraId: "cam0", label: "person", startedAt: now, endedAt: nil,
+        zones: nil, starred: true, reviewed: false, hasRecording: true, note: nil)
+    let evB = Event(
+        id: "rapid-b", cameraId: "cam0", label: "car", startedAt: now, endedAt: now.addingTimeInterval(5),
+        zones: nil, starred: false, reviewed: true, hasRecording: true, note: nil)
+    store.recordEventUpdate(evA, preserveUserFlags: true)
+    store.recordEventUpdate(evB, preserveUserFlags: false)
+    let delivered = store.recentEventUpdates.filter { $0.seq > startSeq }
+    #expect(delivered.map(\.update.event.id) == ["rapid-a", "rapid-b"])
+    #expect(delivered.map(\.update.preserveUserFlags) == [true, false])
+}
+
+@Test func nonCacheableThumbnailsExpireUseActualWidthAndDropStaleInvalidations() async throws {
+    let token = "thumb-ttl-test-\(UUID().uuidString)"
+    Frames.activateToken(token)
+    defer { Task { await Frames.clear(token) } }
+
+    let smallCG = try makeTestImage(width: 320, height: 180, shade: 90)
+    let sharpCG = try makeTestImage(width: 640, height: 360, shade: 180)
+    let smallPic = DetectionPicture(image: smallCG, label: "Person", preview: nil, boxBounds: nil)
+    let sharpPic = DetectionPicture(image: sharpCG, label: "Person", preview: nil, boxBounds: nil)
+
+    // 1. Early 320px non-cacheable still records real width (320) and expires after TTL.
+    let t0 = 10_000.0
+    let gen0 = Frames.currentEventGeneration(token: token, id: "ev1")
+    #expect(Frames.rememberEventPicture(
+        token: token, id: "ev1", style: .outline, picture: smallPic,
+        pixelWidth: smallPic.image.width, cacheable: false,
+        expectedGeneration: gen0, now: t0))
+    #expect(Frames.cachedEventMemory(token: token, id: "ev1", style: .outline, minPixels: 540, now: t0 + 1) == nil)
+    #expect(Frames.cachedEventMemory(token: token, id: "ev1", style: .outline, minPixels: 240, now: t0 + 1) != nil)
+    #expect(Frames.cachedEventMemory(
+        token: token, id: "ev1", style: .outline, minPixels: 240, now: t0 + Frames.ephemeralEventTTL + 0.5) == nil)
+
+    // 2. Distinct DetectionPicture styles (.outline, .tagged, .notification) do not collide.
+    #expect(Frames.rememberEventPicture(
+        token: token, id: "ev2", style: .outline, picture: sharpPic,
+        pixelWidth: sharpPic.image.width, cacheable: true, now: t0))
+    #expect(Frames.cachedEventMemory(token: token, id: "ev2", style: .outline, minPixels: 540, now: t0 + 999) != nil)
+    #expect(Frames.cachedEventMemory(token: token, id: "ev2", style: .tagged, minPixels: 540, now: t0 + 999) == nil)
+    #expect(Frames.cachedEventMemory(token: token, id: "ev2", style: .notification, minPixels: 540, now: t0 + 999) == nil)
+
+    // 3. Stale in-flight decode finishing after invalidateEvent is dropped instead of repopulating cache.
+    let staleGen = Frames.currentEventGeneration(token: token, id: "ev3")
+    Frames.invalidateEvent(token: token, id: "ev3")
+    #expect(!Frames.rememberEventPicture(
+        token: token, id: "ev3", style: .outline, picture: smallPic,
+        pixelWidth: smallPic.image.width, cacheable: true, expectedGeneration: staleGen, now: t0))
+    #expect(Frames.cachedEventMemory(token: token, id: "ev3", style: .outline, minPixels: 240, now: t0) == nil)
+
+    // 4. Logout revocation blocks late disk/memory writes after Frames.clear without another clear.
+    let tokenGenBeforeLogout = try #require(Frames.tokenGeneration(token))
+    Frames.revokeToken(token)
+    await Frames.clear(token)
+    let page = EventPage(events: [], next: nil)
+    await Frames.saveEventPage(token, page: page)
+    Frames.writeEventDisk(
+        token: token, id: "ev4", bytes: Data([0xFF, 0xD8, 0xFF, 0xD9]), boxHeader: nil, storedWidth: 640,
+        expectedTokenGeneration: tokenGenBeforeLogout)
+    await Frames.drainDiskQueue()
+    #expect(Frames.preloadedEventPage(token) == nil)
+    #expect(!FileManager.default.fileExists(atPath: Frames.directory(token).path))
+}

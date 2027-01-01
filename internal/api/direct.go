@@ -161,7 +161,11 @@ func (a *Server) getStrip(w http.ResponseWriter, r *http.Request, s *access.Sess
 		}
 		data := jpeg
 		if bucket > 0 {
+			if err := a.resizer.acquire(r.Context()); err != nil {
+				return err
+			}
 			data, _ = downscaleJPEG(jpeg, bucket, quality)
+			a.resizer.release()
 		}
 		if err := out.Put(direct.Small, direct.Key, at, data); err != nil {
 			return err
