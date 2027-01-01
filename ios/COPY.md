@@ -320,41 +320,41 @@ The existing English entries are from Neon. A new key gets a placeholder, and a 
 | `push.archive` | APNs system alert | Archive unavailable. Recordings stay on the recorder until recovery | 95 | — |
 | `push.archive.body` | APNs alert body | Check the NAS connection or sign-in. Recordings stay on the recorder | 90 | — |
 | `push.archive.title` | APNs alert title | Network archive unavailable | 35 | — |
-| `push.bear.body` | APNs alert body | Camera reporting bear | 90 | One %@ camera name |
-| `push.bear.title` | APNs alert title | Detected bear | 35 | — |
-| `push.bicycle.body` | APNs alert body | Camera reporting bicycle | 90 | One %@ camera name |
-| `push.bicycle.title` | APNs alert title | Detected bicycle | 35 | — |
-| `push.bird.body` | APNs alert body | Camera reporting bird | 90 | One %@ camera name |
-| `push.bird.title` | APNs alert title | Detected bird | 35 | — |
-| `push.bus.body` | APNs alert body | Camera reporting bus | 90 | One %@ camera name |
-| `push.bus.title` | APNs alert title | Detected bus | 35 | — |
+| `push.bear.body` | Camera title, APNs fallback body | Camera reporting bear | 90 | One %@ camera name |
+| `push.bear.title` | Detection line, APNs fallback title | Detected bear | 16 | — |
+| `push.bicycle.body` | Camera title, APNs fallback body | Camera reporting bicycle | 90 | One %@ camera name |
+| `push.bicycle.title` | Detection line, APNs fallback title | Detected bicycle | 16 | — |
+| `push.bird.body` | Camera title, APNs fallback body | Camera reporting bird | 90 | One %@ camera name |
+| `push.bird.title` | Detection line, APNs fallback title | Detected bird | 16 | — |
+| `push.bus.body` | Camera title, APNs fallback body | Camera reporting bus | 90 | One %@ camera name |
+| `push.bus.title` | Detection line, APNs fallback title | Detected bus | 16 | — |
 | `push.camera_offline` | APNs system alert | Camera offline | 80 | — |
 | `push.camera_offline.body` | APNs alert body | Camera that went offline | 90 | One %@ camera name |
 | `push.camera_offline.title` | APNs alert title | Camera offline | 35 | No arguments |
-| `push.car.body` | APNs alert body | Camera reporting car | 90 | One %@ camera name |
-| `push.car.title` | APNs alert title | Detected car | 35 | — |
-| `push.cat.body` | APNs alert body | Camera reporting cat | 90 | One %@ camera name |
-| `push.cat.title` | APNs alert title | Detected cat | 35 | — |
+| `push.car.body` | Camera title, APNs fallback body | Camera reporting car | 90 | One %@ camera name |
+| `push.car.title` | Detection line, APNs fallback title | Detected car | 16 | — |
+| `push.cat.body` | Camera title, APNs fallback body | Camera reporting cat | 90 | One %@ camera name |
+| `push.cat.title` | Detection line, APNs fallback title | Detected cat | 16 | — |
 | `push.disk` | APNs system alert | Disk issue | 80 | — |
 | `push.disk.body` | APNs alert body | Check the recording disk | 90 | No arguments |
 | `push.disk.title` | APNs alert title | Recording disk problem | 35 | No arguments |
-| `push.cow.body` | APNs alert body | Camera reporting cow | 90 | One %@ camera name |
-| `push.cow.title` | APNs alert title | Detected cow | 35 | — |
-| `push.dog.body` | APNs alert body | Camera reporting dog | 90 | One %@ camera name |
-| `push.dog.title` | APNs alert title | Detected dog | 35 | — |
-| `push.horse.body` | APNs alert body | Camera reporting horse | 90 | One %@ camera name |
-| `push.horse.title` | APNs alert title | Detected horse | 35 | — |
-| `push.motion.body` | APNs alert body | Camera reporting motion | 90 | One %@ camera name |
-| `push.motion.title` | APNs alert title | Detected motion | 35 | — |
-| `push.motorcycle.body` | APNs alert body | Camera reporting motorcycle | 90 | One %@ camera name |
-| `push.motorcycle.title` | APNs alert title | Detected motorcycle | 35 | — |
-| `push.other.body` | APNs alert body | Camera reporting an unrecognized object | 90 | One %@ camera name |
-| `push.other.title` | APNs alert title | Detected an unrecognized object | 35 | — |
-| `push.package.body` | APNs alert body | Camera reporting package | 90 | One %@ camera name |
-| `push.package.title` | APNs alert title | Detected package | 35 | — |
-| `push.person.body` | APNs alert body | Camera reporting person | 90 | One %@ camera name |
-| `push.person.title` | APNs alert title | Detected person | 35 | — |
-| `push.sheep.body` | APNs alert body | Camera reporting sheep | 90 | One %@ camera name |
-| `push.sheep.title` | APNs alert title | Detected sheep | 35 | — |
-| `push.truck.body` | APNs alert body | Camera reporting truck | 90 | One %@ camera name |
-| `push.truck.title` | APNs alert title | Detected truck | 35 | — |
+| `push.cow.body` | Camera title, APNs fallback body | Camera reporting cow | 90 | One %@ camera name |
+| `push.cow.title` | Detection line, APNs fallback title | Detected cow | 16 | — |
+| `push.dog.body` | Camera title, APNs fallback body | Camera reporting dog | 90 | One %@ camera name |
+| `push.dog.title` | Detection line, APNs fallback title | Detected dog | 16 | — |
+| `push.horse.body` | Camera title, APNs fallback body | Camera reporting horse | 90 | One %@ camera name |
+| `push.horse.title` | Detection line, APNs fallback title | Detected horse | 16 | — |
+| `push.motion.body` | Camera title, APNs fallback body | Camera reporting motion | 90 | One %@ camera name |
+| `push.motion.title` | Detection line, APNs fallback title | Detected motion | 16 | — |
+| `push.motorcycle.body` | Camera title, APNs fallback body | Camera reporting motorcycle | 90 | One %@ camera name |
+| `push.motorcycle.title` | Detection line, APNs fallback title | Detected motorcycle | 16 | — |
+| `push.other.body` | Camera title, APNs fallback body | Camera reporting an unrecognized object | 90 | One %@ camera name |
+| `push.other.title` | Detection line, APNs fallback title | Detected an unrecognized object | 16 | — |
+| `push.package.body` | Camera title, APNs fallback body | Camera reporting package | 90 | One %@ camera name |
+| `push.package.title` | Detection line, APNs fallback title | Detected package | 16 | — |
+| `push.person.body` | Camera title, APNs fallback body | Camera reporting person | 90 | One %@ camera name |
+| `push.person.title` | Detection line, APNs fallback title | Detected person | 16 | — |
+| `push.sheep.body` | Camera title, APNs fallback body | Camera reporting sheep | 90 | One %@ camera name |
+| `push.sheep.title` | Detection line, APNs fallback title | Detected sheep | 16 | — |
+| `push.truck.body` | Camera title, APNs fallback body | Camera reporting truck | 90 | One %@ camera name |
+| `push.truck.title` | Detection line, APNs fallback title | Detected truck | 16 | — |

@@ -25,8 +25,7 @@ struct DetectionBox: Equatable, Sendable {
         bounds.applying(CGAffineTransform(scaleX: size.width, y: size.height))
     }
 
-    /// iOS uses this normalized rectangle only for the collapsed thumbnail. Keep the full
-    /// image for the expanded notification. Work in pixels so a square really is square.
+    /// Timeline crops keep the entire highlight in view.
     func preview(in size: CGSize, including tag: CGRect = .null) -> CGRect {
         let frame = CGRect(origin: .zero, size: size)
         let focus = pixels(in: size).union(tag).intersection(frame)
@@ -37,6 +36,20 @@ struct DetectionBox: Equatable, Sendable {
         let x = max(0, min(size.width - width, focus.midX - width / 2))
         let y = max(0, min(size.height - height, focus.midY - height / 2))
         return CGRect(x: x / size.width, y: y / size.height, width: width / size.width, height: height / size.height)
+    }
+
+    /// Only the small notification tile is clipped. Keep the full JPEG for a long press.
+    func notificationPreview(in size: CGSize, person: Bool) -> CGRect {
+        let subject = pixels(in: size)
+        // Leave room on both sides. For a standing person, frame the upper body with
+        // a little headroom. Keep at least a 3x tile's worth of source pixels.
+        let side = min(size.width, size.height,
+            ceil(max(120, subject.width * 1.28, subject.height * (person ? 0.78 : 1.28))))
+        let centered = subject.midY - side / 2
+        let top = person ? min(centered, subject.minY - side * 0.14) : centered
+        let x = min(size.width - side, max(0, (subject.midX - side / 2).rounded()))
+        let y = min(size.height - side, max(0, top.rounded()))
+        return CGRect(x: x / size.width, y: y / size.height, width: side / size.width, height: side / size.height)
     }
 }
 
@@ -54,6 +67,8 @@ extension L {
 /// The bitmap already includes the mark. A late network reply or a subsequent event edit
 /// cannot apply its coordinates to a different still, a recording or a camera preview.
 struct DetectionPicture: Sendable {
+    enum Style { case tagged, outline, notification }
+
     let image: CGImage
     let label: String?
     let preview: CGRect?
@@ -61,7 +76,7 @@ struct DetectionPicture: Sendable {
 
     static func decode(
         _ source: CGImageSource, response: HTTPURLResponse, word: String?, maxPixels: Int, displayWidth: CGFloat,
-        showTag: Bool = true
+        style: Style = .tagged
     ) -> Self? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -74,14 +89,13 @@ struct DetectionPicture: Sendable {
         }
         guard let word, word != "motion",
             let box = DetectionBox(response.value(forHTTPHeaderField: "Jiris-Box")),
-            let result = draw(image, box: box, label: L.boxLabel(word), displayWidth: displayWidth,
-                showTag: showTag && displayWidth >= 200)
+            let result = draw(image, box: box, word: word, displayWidth: displayWidth, style: style)
         else { return Self(image: image, label: nil, preview: nil) }
         return result
     }
 
     private static func draw(
-        _ image: CGImage, box: DetectionBox, label: String, displayWidth: CGFloat, showTag: Bool
+        _ image: CGImage, box: DetectionBox, word: String, displayWidth: CGFloat, style: Style
     ) -> Self? {
         let size = CGSize(width: image.width, height: image.height)
         guard min(size.width, size.height) >= 48,
@@ -92,13 +106,34 @@ struct DetectionPicture: Sendable {
 
         let frame = CGRect(origin: .zero, size: size)
         context.draw(image, in: frame)
+        let label = L.boxLabel(word)
         let scale = max(0.5, size.width / min(350, max(120, displayWidth)))
-        let stroke = max(2, scale * (showTag && displayWidth >= 220 ? 2.4 : 1.6))
         let orange = CGColor(red: 1, green: 0.46, blue: 0.16, alpha: 1)
         let rect = box.pixels(in: size)
         context.saveGState()
         context.translateBy(x: 0, y: size.height)
         context.scaleBy(x: 1, y: -1)
+        if style == .notification {
+            let crop = box.notificationPreview(in: size, person: word == "person")
+            // Aim for one point in the tile, capped at the expanded photo's line weight.
+            let stroke = max(1, min(crop.width * size.width / 40, scale * 1.6).rounded())
+            let inset = stroke / 2
+            let outline = rect.insetBy(dx: -inset, dy: -inset).integral.insetBy(dx: inset, dy: inset)
+            let radius = min(stroke * 1.5, min(outline.width, outline.height) / 2)
+            let path = CGPath(roundedRect: outline, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            context.addPath(path)
+            context.setStrokeColor(CGColor(gray: 0, alpha: 0.35))
+            context.setLineWidth(stroke + 2)
+            context.strokePath()
+            context.addPath(path)
+            context.setStrokeColor(orange)
+            context.setLineWidth(stroke)
+            context.strokePath()
+            guard let marked = context.makeImage() else { return nil }
+            return Self(image: marked, label: label, preview: crop, boxBounds: box.bounds)
+        }
+        let showTag = style == .tagged && displayWidth >= 200
+        let stroke = max(2, scale * (showTag && displayWidth >= 220 ? 2.4 : 1.6))
         context.setLineJoin(.round)
         context.setStrokeColor(CGColor(gray: 0, alpha: 0.68))
         context.stroke(rect, width: stroke * 1.6)

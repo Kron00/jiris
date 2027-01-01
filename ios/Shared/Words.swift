@@ -1,4 +1,5 @@
 import Foundation
+import UserNotifications
 
 extension L {
     static func failure(_ error: APIError) -> String {
@@ -141,6 +142,29 @@ extension L {
 }
 
 enum PushInfo {
+    /// Apply the camera-first layout even if the picture is unavailable. APNs still has
+    /// a complete, localized alert of its own if iOS skips the service extension.
+    static func prepare(_ content: UNMutableNotificationContent) -> String? {
+        guard let aps = content.userInfo["aps"] as? [String: Any],
+            let alert = aps["alert"] as? [String: Any], let key = alert["loc-key"] as? String
+        else { return nil }
+        guard known(key, title: alert["title-loc-key"] as? String) else {
+            content.title = L.activity
+            content.body = L.alertFallback
+            return nil
+        }
+        guard let word = (L.labels + ["other"]).first(where: { key == "push.\($0).body" }) else { return nil }
+        if content.threadIdentifier.isEmpty, let camera = content.userInfo["camera_id"] as? String, camera.isIdentifier {
+            content.threadIdentifier = camera
+        }
+        if let arguments = alert["loc-args"] as? [String], let name = arguments.first,
+            !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            content.title = name
+            content.body = String(localized: String.LocalizationValue("push." + word + ".title"))
+        }
+        return word
+    }
+
     static func known(_ key: String, title: String?) -> Bool {
         if key == "push.camera_offline" || key == "push.disk" || key == "push.archive" { return title == nil }
         return (L.labels + ["other", "camera_offline", "disk", "archive"]).contains { label in
