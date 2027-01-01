@@ -36,6 +36,8 @@ type Manager struct {
 	Segment time.Duration
 	// Changed gets each new status. It must not block.
 	Changed func(id string, s model.Status)
+	// SubChanged runs when a camera's sub-stream dimensions change. It must not block.
+	SubChanged func(id string)
 
 	mutex   sync.Mutex
 	running map[string]*camera
@@ -52,17 +54,19 @@ type Manager struct {
 }
 
 type camera struct {
-	settings model.Camera
-	ctx      context.Context
-	cancel   context.CancelFunc
-	done     chan struct{}
-	main     *hub
-	sub      *hub
-	mutex    sync.Mutex
-	status   model.Status
-	open     []record.Segment // the file that is recorded right now, after those that are not in the index yet
-	subRuns  bool
-	subUsed  time.Time
+	settings  model.Camera
+	ctx       context.Context
+	cancel    context.CancelFunc
+	done      chan struct{}
+	main      *hub
+	sub       *hub
+	mutex     sync.Mutex
+	status    model.Status
+	subWidth  int
+	subHeight int
+	open      []record.Segment // the file that is recorded right now, after those that are not in the index yet
+	subRuns   bool
+	subUsed   time.Time
 }
 
 // Start repairs what a power cut left, then connects all cameras. They run until ctx ends.
@@ -146,6 +150,19 @@ func (m *Manager) Status(id string) model.Status {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	return c.status
+}
+
+// Dimensions returns the known main and sub video dimensions for a camera.
+func (m *Manager) Dimensions(id string) (mainW, mainH, subW, subH int) {
+	m.mutex.Lock()
+	c := m.running[id]
+	m.mutex.Unlock()
+	if c == nil {
+		return 0, 0, 0, 0
+	}
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return c.status.Width, c.status.Height, c.subWidth, c.subHeight
 }
 
 func (m *Manager) set(c *camera, change func(*model.Status)) {

@@ -19,6 +19,10 @@ const maxStreams, maxOwnStreams = 512, 64
 
 // watching counts a stream until done is called.
 func (a *Server) watching(s *access.Session) (done func(), err error) {
+	return a.watchingOwner(s.TokenID)
+}
+
+func (a *Server) watchingOwner(owner string) (done func(), err error) {
 	a.streaming.Lock()
 	defer a.streaming.Unlock()
 	if a.streams == nil {
@@ -28,15 +32,15 @@ func (a *Server) watching(s *access.Session) (done func(), err error) {
 	for _, n := range a.streams {
 		all += n
 	}
-	if all >= maxStreams || a.streams[s.TokenID] >= maxOwnStreams {
+	if all >= maxStreams || a.streams[owner] >= maxOwnStreams {
 		return nil, cameras.ErrBusy
 	}
-	a.streams[s.TokenID]++
+	a.streams[owner]++
 	return func() {
 		a.streaming.Lock()
 		defer a.streaming.Unlock()
-		if a.streams[s.TokenID]--; a.streams[s.TokenID] <= 0 {
-			delete(a.streams, s.TokenID)
+		if a.streams[owner]--; a.streams[owner] <= 0 {
+			delete(a.streams, owner)
 		}
 	}, nil
 }
@@ -68,17 +72,21 @@ func (a *Server) streamLive(w http.ResponseWriter, r *http.Request, s *access.Se
 	if !s.Sees(id) {
 		return store.ErrNotFound
 	}
+	return a.serveLiveStream(w, r, id, s.TokenID, a.may(r, s, id))
+}
+
+func (a *Server) serveLiveStream(w http.ResponseWriter, r *http.Request, id, owner string, allowed func() bool) error {
 	sound, err := optional("audio", r.URL.Query().Get("audio"))
 	if err != nil {
 		return err
 	}
-	done, err := a.watching(s)
+	done, err := a.watchingOwner(owner)
 	if err != nil {
 		return err
 	}
 	defer done()
 	out := direct.New(w)
-	return sent(out, r, a.Cameras.StreamLive(r.Context(), out, id, small(r), sound != nil && *sound, a.may(r, s, id)))
+	return sent(out, r, a.Cameras.StreamLive(r.Context(), out, id, small(r), sound != nil && *sound, allowed))
 }
 
 func (a *Server) streamRecording(w http.ResponseWriter, r *http.Request, s *access.Session) error {

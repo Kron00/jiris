@@ -44,3 +44,21 @@ A reader skips kinds that it does not know.
   long as their recordings, also when those are on the NAS. For each step of `every` seconds, counted from
   1970, comes the first picture in it. At most 2000 in one answer. A step without a picture is left out.
   An answer about a time that is over can be kept as long as one likes: it never changes.
+
+## Local display socket
+
+The local camera wall (`jiris-display`) connects to `jirisd` over a dedicated Unix socket at
+`/run/jiris-display/display.sock` (`2750` `jiris:jiris-display` directory, `0660` socket). It is kept outside
+`/run/jiris` so `cloudflared` (`jiris-tunnel.service`) and `jiris-detect.service` cannot reach it, and it never
+grants access to `/run/jiris/local.sock` or admin/user data.
+
+The display socket is strictly read-only (`GET` only) and exposes only three routes:
+
+| Request | What comes |
+|---|---|
+| `GET /api/v1/display/state` | View-only JSON: `mode` (`off`, `wake`, `always`), `setup_ready`, ordered `cameras` (`id`, `name`, `online`, `sub_width`, `sub_height`, `main_width`, `main_height`), and `last_wake_at` (RFC 3339 or `null`, non-motion detected objects only) |
+| `GET /api/v1/display/events` | Minimal SSE stream emitting only `event: state`, `event: wake` (non-motion detected object starts), and periodic keepalive comments |
+| `GET /api/v1/cameras/{id}/live/stream` | Direct live video (`?stream=sub` or `?stream=main`), without a bearer token on this local-only socket |
+
+Every other path and every non-`GET` method on `display.sock` is refused (`403`). `/api/v1/display/state` and
+`/api/v1/display/events` are not reachable over HTTP, HTTPS, the tunnel, or `/run/jiris/local.sock`.

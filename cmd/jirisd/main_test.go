@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -9,6 +11,56 @@ import (
 	"github.com/Kron00/jiris/internal/model"
 	"github.com/Kron00/jiris/internal/store"
 )
+
+func TestDisplaySocketPathAndListenUnix(t *testing.T) {
+	// Unset env uses default path and marks explicit=false.
+	t.Setenv("JIRIS_DISPLAY_SOCKET", "")
+	os.Unsetenv("JIRIS_DISPLAY_SOCKET")
+	if path, explicit := displaySocketPath(); path != defaultDisplaySocket || explicit {
+		t.Fatalf("unset env: got (%q, %v), want (%q, false)", path, explicit, defaultDisplaySocket)
+	}
+
+	// Explicit empty env disables the display socket.
+	t.Setenv("JIRIS_DISPLAY_SOCKET", "")
+	if path, explicit := displaySocketPath(); path != "" || !explicit {
+		t.Fatalf("empty env: got (%q, %v), want (\"\", true)", path, explicit)
+	}
+
+	// Explicit custom path is honored.
+	dir, err := os.MkdirTemp("", "jiris-sock-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	custom := filepath.Join(dir, "display.sock")
+	t.Setenv("JIRIS_DISPLAY_SOCKET", custom)
+	if path, explicit := displaySocketPath(); path != custom || !explicit {
+		t.Fatalf("custom env: got (%q, %v), want (%q, true)", path, explicit, custom)
+	}
+
+	// listenUnix creates socket with exact mode and replaces stale socket files.
+	if err := os.WriteFile(custom, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := listenUnix(custom, 0o660)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	info, err := os.Stat(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o660 {
+		t.Fatalf("socket mode = %o, want 0660", mode)
+	}
+
+	// Missing parent directory returns os.ErrNotExist so optional default skips cleanly.
+	_, err = listenUnix(filepath.Join(dir, "missing", "display.sock"), 0o660)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing parent dir err = %v, want os.ErrNotExist", err)
+	}
+}
 
 func TestEventToSendPreservesUserFlags(t *testing.T) {
 	db, err := store.Open(filepath.Join(t.TempDir(), "jiris.db"))

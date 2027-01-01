@@ -23,6 +23,7 @@ type Stream struct {
 type message struct {
 	name, cameraID string
 	data           []byte
+	displayOnly    bool
 }
 
 func NewStream() *Stream { return &Stream{Beat: 20 * time.Second, apps: map[int]chan message{}} }
@@ -33,11 +34,20 @@ func (s *Stream) Send(name, cameraID string, v any) {
 	if err != nil {
 		return
 	}
+	s.broadcast(message{name: name, cameraID: cameraID, data: data})
+}
+
+// SendDisplay notifies display-socket SSE subscribers without sending anything on the public /stream.
+func (s *Stream) SendDisplay(name, cameraID string) {
+	s.broadcast(message{name: name, cameraID: cameraID, displayOnly: true})
+}
+
+func (s *Stream) broadcast(m message) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	for id, app := range s.apps {
 		select {
-		case app <- message{name, cameraID, data}:
+		case app <- m:
 		default:
 			close(app)
 			delete(s.apps, id)
@@ -76,6 +86,9 @@ func (a *Server) openStream(w http.ResponseWriter, r *http.Request, s *access.Se
 		case m, ok := <-messages:
 			if !ok {
 				return nil
+			}
+			if m.displayOnly {
+				continue
 			}
 			if m.cameraID != "" && !s.Sees(m.cameraID) {
 				continue

@@ -52,9 +52,10 @@ type Server struct {
 	Apply func(model.Settings) error
 	// Data is the folder of the small files that this program and the updater share.
 	Data string
-	// For tests. Nil uses the real clock and real local network interfaces.
+	// For tests. Nil uses the real clock, real local network interfaces, and SetupDone file.
 	Now          func() time.Time
 	LocalSubnets func() []netip.Prefix
+	SetupReady   func() bool
 
 	refreshing sync.Mutex
 	applied    map[string]bool        // the cameras that run
@@ -170,7 +171,14 @@ func (a *Server) Handler() http.Handler {
 	mux.Handle("/", a.wrap("", func(http.ResponseWriter, *http.Request, *access.Session) error {
 		return fail(http.StatusNotFound, "not_found", "there is nothing at this address")
 	}))
-	return mux
+	display := a.displayHandler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fromDisplay(r) {
+			display.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 var errTailscale = fail(http.StatusForbidden, "use_tailscale", "agents come over Tailscale")
@@ -347,24 +355,32 @@ func patch(r *http.Request, v any) error {
 }
 
 type (
-	tunnelKey struct{}
-	localKey  struct{}
+	tunnelKey  struct{}
+	localKey   struct{}
+	displayKey struct{}
 )
 
-// Entrance notes which connections come through the Cloudflare tunnel: those on the Unix socket that
-// only cloudflared can open. Connections on the socket local are from root on this PC. Use it as
-// http.Server.ConnContext.
-func Entrance(local string) func(context.Context, net.Conn) context.Context {
+// Entrance notes which Unix socket a connection arrived on: local is for root on this PC,
+// display is the restricted read-only socket for the local screen, and any other Unix socket
+// is treated as the Cloudflare tunnel (untrusted internet). Use it as http.Server.ConnContext.
+func Entrance(local, display string) func(context.Context, net.Conn) context.Context {
 	return func(ctx context.Context, c net.Conn) context.Context {
 		if _, ok := c.(*net.UnixConn); !ok {
 			return ctx
 		}
-		if local != "" && c.LocalAddr().String() == local {
+		addr := c.LocalAddr().String()
+		// Check display before local so a misconfigured identical path fails closed (read-only).
+		if display != "" && addr == display {
+			return context.WithValue(ctx, displayKey{}, true)
+		}
+		if local != "" && addr == local {
 			return context.WithValue(ctx, localKey{}, true)
 		}
 		return context.WithValue(ctx, tunnelKey{}, true)
 	}
 }
+
+func fromDisplay(r *http.Request) bool { return r.Context().Value(displayKey{}) != nil }
 
 // address is who asks. Cloudflare's header counts only in the tunnel. Anybody else could make it up.
 func address(r *http.Request) string {

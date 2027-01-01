@@ -27,7 +27,7 @@ PrivateTmp=yes
 InaccessiblePaths=-/etc/jiris -/srv/jiris
 # cloudflared gets its routes from Cloudflare. So whoever has that account could point it at SSH, a
 # camera, the router or a socket of this PC. In /run it sees only the folder of the recorder, where it
-# can open one socket. The socket of Tailscale, for example, answers everybody and can open connections.
+# can open one socket. Neither /run/jiris-display nor the socket of Tailscale is visible here.
 TemporaryFileSystem=/run:ro
 BindReadOnlyPaths=/run/jiris
 # Not lo: every address of this PC goes through it, also the public ones, which no list can know.

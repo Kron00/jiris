@@ -91,6 +91,11 @@ type RemoteSettings struct {
 	Stun string `json:"stun"`
 }
 
+// DisplaySettings control the local camera wall on a monitor plugged into the box.
+type DisplaySettings struct {
+	Mode string `json:"mode"`
+}
+
 // HomeSettings say where the house is, for quiet notifications when somebody is home.
 type HomeSettings struct {
 	Latitude  *float64 `json:"latitude"`
@@ -196,6 +201,7 @@ type Settings struct {
 	Storage  StorageSettings `json:"storage"`
 	Updates  UpdateSettings  `json:"updates"`
 	Remote   RemoteSettings  `json:"remote"`
+	Display  DisplaySettings `json:"display"`
 	Push     *PushSettings   `json:"push"`
 	Email    *EmailSettings  `json:"email"`
 	MQTT     *MQTTSettings   `json:"mqtt"`
@@ -203,7 +209,9 @@ type Settings struct {
 
 func NewSettings(name string) Settings {
 	return Settings{Name: name, Timezone: "UTC", Storage: StorageSettings{KeepFreePercent: 5},
-		Updates: UpdateSettings{Mode: "automatic", FromHour: 3, ToHour: 5, Restart: "off"}, Remote: RemoteSettings{Stun: "stun:stun.cloudflare.com:3478"}}
+		Updates: UpdateSettings{Mode: "automatic", FromHour: 3, ToHour: 5, Restart: "off"},
+		Remote:  RemoteSettings{Stun: "stun:stun.cloudflare.com:3478"},
+		Display: DisplaySettings{Mode: "off"}}
 }
 
 var hostname = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
@@ -260,6 +268,12 @@ func (s *Settings) Check() error {
 	}
 	if r.Stun != "" && !strings.HasPrefix(r.Stun, "stun:") {
 		return invalid("remote.stun", "use an address such as stun:stun.cloudflare.com:3478, or nothing")
+	}
+	if s.Display.Mode == "" {
+		s.Display.Mode = "off"
+	}
+	if m := s.Display.Mode; m != "off" && m != "wake" && m != "always" {
+		return invalid("display.mode", "use off, wake or always")
 	}
 	if p := s.Push; p != nil {
 		if !appleID.MatchString(p.KeyID) || !appleID.MatchString(p.TeamID) || p.Topic == "" {

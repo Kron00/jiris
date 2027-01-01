@@ -173,7 +173,7 @@ func (m *Manager) hub(c *camera, sub bool) *hub {
 	c.subUsed = time.Now()
 	if !c.subRuns {
 		c.subRuns = true
-		go c.runSub()
+		go m.runSub(c)
 	}
 	return c.sub
 }
@@ -188,7 +188,34 @@ func (s silent) Frame(f *media.Frame) {
 	}
 }
 
-func (c *camera) runSub() {
+type subReader struct {
+	m    *Manager
+	c    *camera
+	next media.Reader
+}
+
+func (r subReader) Start(tracks []*media.Track) {
+	for _, t := range tracks {
+		if t.Video && t.Codec != nil {
+			_, w, h := describe(t.Codec)
+			if w > 0 && h > 0 {
+				r.c.mutex.Lock()
+				changed := r.c.subWidth != w || r.c.subHeight != h
+				r.c.subWidth, r.c.subHeight = w, h
+				r.c.mutex.Unlock()
+				if changed && r.m.SubChanged != nil {
+					r.m.SubChanged(r.c.settings.ID)
+				}
+			}
+			break
+		}
+	}
+	r.next.Start(tracks)
+}
+
+func (r subReader) Frame(f *media.Frame) { r.next.Frame(f) }
+
+func (m *Manager) runSub(c *camera) {
 	ctx, cancel := context.WithCancel(c.ctx)
 	defer cancel()
 	go func() { // ends the connection when nobody watches any more
@@ -217,6 +244,7 @@ func (c *camera) runSub() {
 	if !s.Audio {
 		reader = silent{c.sub}
 	}
+	reader = subReader{m: m, c: c, next: reader}
 	for wait := time.Second; ctx.Err() == nil; wait = min(wait*2, 30*time.Second) {
 		err := src.Run(ctx, reader)
 		c.sub.stop()

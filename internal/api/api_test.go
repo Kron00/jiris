@@ -54,6 +54,8 @@ func newBox(t *testing.T) *box {
 	b := &box{T: t, folder: t.TempDir(), db: db}
 	b.manager = &cameras.Manager{Store: db, Folder: b.folder, Segment: 3 * time.Second, Changed: func(id string, s model.Status) {
 		events.Send("camera.status", id, map[string]any{"id": id, "status": s})
+	}, SubChanged: func(id string) {
+		events.SendDisplay("display.sub", id)
 	}}
 	if err := b.manager.Start(ctx); err != nil {
 		t.Fatal(err)
