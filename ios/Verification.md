@@ -26,6 +26,10 @@ Sign in as `admin`, `operator` or `viewer` with the fixture password `demo`. For
 
 ## Checks
 
+`testRecorderKeyboardCoversTabsAndDismissalRestoresThem` needs the keyboard on the screen. When the simulator thinks that it has a hardware keyboard, the test fails. Then run `xcrun simctl spawn "$DEVICE_ID" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false`, and the same with `HardwareKeyboardLastSeen`.
+
+Measure start times only when the load of the Mac is low. Right after a simulator boots, the launch screen stays 3 to 5 s instead of 1 s.
+
 Set `DEVICE_ID` to the single iPhone 17 simulator selected with the device tools. Set `DERIVED` to a dedicated folder outside the checkout. Keep the fixture running for UI tests.
 
 ```sh

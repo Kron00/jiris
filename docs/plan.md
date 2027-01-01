@@ -39,6 +39,13 @@ For agents. Update it when you finish a part.
   camera switching, recent events and a link to that camera on the timeline (`ios/App/Viewer.swift`).
   Event clips use the same player and open at the marked still before muted playback. The viewer
   can scrub, replay, move between events or open the timeline at the event (`ios/App/EventView.swift`).
+- The app opens on the wall with the last pictures, and live video comes over them. With the real recorder through
+  the tunnel, in a simulator: 0.5 to 1.4 s after the tap, before about 2 s. In the Timeline the picture follows the
+  finger, is sharp 0.6 to 0.9 s after letting go (before 1.5 to 2.5 s), and the previous event plays after 0.8 s.
+- The app draws its own tab bar (`HomeBar` in `ios/App/JIris.swift`) and has no `TabView`. The bar of iOS 26 is
+  glass, and it flashed up at each start before it could be hidden.
+- A picture may only uncover the player when a frame of its own request is decoded (`VideoStream.hasPicture`).
+  Before, a switch in the Timeline showed the old camera again for up to 0.3 s.
 - The iOS app asks before pairing with an unfamiliar recorder or a pinned local address. It queues
   offline sign-outs in Keychain. Admins can revoke a user's access and see which tokens belong to agents.
 
@@ -66,9 +73,11 @@ For agents. Update it when you finish a part.
 1. Days with the real cameras of the owner, and then tune zones and limits.
 2. Events from a graphics chip in a real PC. So far the Coral and the CPU.
 3. A picture part around the motion for a Coral, for persons far away (`docs/detection.md`).
-4. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
+4. A small recording next to the 4K one, for slow lines. Recordings are only 4K with 4 to 6 Mbit/s, so a phone with
+   5 Mbit/s waits 1 to 2 s after a jump. Live video has the small stream already.
+5. PTZ, two-way audio, reading number plates. The owner wants a simple app first, so these come
    only when somebody needs them.
-5. Drivers for a PCIe Coral and for NVIDIA are not in 0.1 (`docs/detection.md`).
+6. Drivers for a PCIe Coral and for NVIDIA are not in 0.1 (`docs/detection.md`).
 
 ## Choices
 
