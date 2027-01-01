@@ -47,6 +47,7 @@ type Alerts struct {
 	// For tests. Empty: Apple's servers.
 	APNs   string
 	Client *http.Client
+	Now    func() time.Time
 
 	// Test hooks for tuning APNs TLS/HTTP2 behavior without replacing the persistent transport.
 	apnsTLS          *tls.Config
@@ -64,7 +65,12 @@ type Alerts struct {
 	mutex     sync.Mutex
 	last      map[string]time.Time // rule and camera to the last alert
 	fired     map[string]time.Time // rule and event
+	pushed    map[string]time.Time // user and event (decided once per user/event)
 	lastPrune time.Time
+
+	// In-memory presence LAN-proof challenge and burst backoff state.
+	presence *PresenceTracker
+	backoff  *Backoff
 
 	// Cached *time.Location by IANA timezone name.
 	tzMu    sync.RWMutex
@@ -267,6 +273,9 @@ func (a *Alerts) Init() {
 	a.queue = make(chan news, 200)
 	a.last = map[string]time.Time{}
 	a.fired = map[string]time.Time{}
+	a.pushed = map[string]time.Time{}
+	a.presence = NewPresenceTracker()
+	a.backoff = NewBackoff()
 	a.tzCache = map[string]*time.Location{}
 	a.warmSignal = make(chan struct{}, 1)
 	a.warmImmediate = make(chan struct{}, 1)
@@ -280,6 +289,56 @@ func (a *Alerts) Init() {
 	}
 	a.Client = &http.Client{Timeout: 20 * time.Second}
 	a.pool = a.newAPNsPool()
+}
+
+func (a *Alerts) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
+}
+
+func (a *Alerts) presenceTracker() *PresenceTracker {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if a.presence == nil {
+		a.presence = NewPresenceTracker()
+	}
+	return a.presence
+}
+
+func (a *Alerts) backoffTracker() *Backoff {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if a.backoff == nil {
+		a.backoff = NewBackoff()
+	}
+	return a.backoff
+}
+
+// IsPresenceTrusted says whether a user's presence row is currently a trusted home claim.
+func (a *Alerts) IsPresenceTrusted(p store.Presence, now time.Time) bool {
+	return a.presenceTracker().IsTrustedHome(p, now)
+}
+
+// OnPresenceUpdate updates LAN-proof challenge state and resets burst backoff when a user's presence state changes.
+func (a *Alerts) OnPresenceUpdate(userID, tokenID, prevState, newState, source string, now time.Time) {
+	a.presenceTracker().OnPresenceUpdate(userID, tokenID, prevState, newState, source, now)
+	if prevState != newState {
+		a.backoffTracker().ResetUser(userID)
+	}
+}
+
+// OnPresenceDelete clears challenge state and resets burst backoff when a phone leaves presence.
+func (a *Alerts) OnPresenceDelete(userID string) {
+	a.presenceTracker().OnPresenceDelete(userID)
+	a.backoffTracker().ResetUser(userID)
+}
+
+// OnUserDeleted clears all in-memory notification state for a deleted user.
+func (a *Alerts) OnUserDeleted(userID string) {
+	a.presenceTracker().OnPresenceDelete(userID)
+	a.backoffTracker().ResetUser(userID)
 }
 
 func (a *Alerts) firstAttemptTimeout() time.Duration {
@@ -753,17 +812,43 @@ func (a *Alerts) handle(ctx context.Context, n news) {
 		return
 	}
 	zone := a.location(settings.Timezone)
-	now := time.Now()
+	now := a.now()
 	nowInZone := now.In(zone)
 	profile := a.Profile()
+	var pushActions []model.Action
+	var otherRules []model.AlertRule
 	for _, rule := range rules {
 		if !rule.Fits(n.event, profile, nowInZone) || !a.first(rule, n.event, now) {
 			continue
 		}
+		var nonPush []model.Action
+		for _, action := range rule.Actions {
+			if action.Kind == "push" {
+				pushActions = append(pushActions, action)
+			} else {
+				nonPush = append(nonPush, action)
+			}
+		}
+		if len(nonPush) > 0 {
+			copyRule := rule
+			copyRule.Actions = nonPush
+			otherRules = append(otherRules, copyRule)
+		}
+	}
+	if len(pushActions) > 0 {
+		go func(actions []model.Action) {
+			ctx, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			if err := a.pushEvent(ctx, settings, actions, n.event, false); err != nil {
+				slog.Error("an alert did not get out", "action", "push", "problem", err.Error())
+			}
+		}(pushActions)
+	}
+	for _, rule := range otherRules {
 		go func(rule model.AlertRule) {
 			ctx, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
-			for _, result := range a.fire(ctx, settings, rule, n.event) {
+			for _, result := range a.fire(ctx, settings, rule, n.event, false) {
 				if result.Problem != "" {
 					slog.Error("an alert did not get out", "rule", rule.Name, "action", result.Action, "problem", result.Problem)
 				}
@@ -782,6 +867,11 @@ func (a *Alerts) first(rule model.AlertRule, e model.Event, now time.Time) bool 
 				delete(a.fired, key)
 			}
 		}
+		for key, at := range a.pushed {
+			if now.Sub(at) > time.Hour {
+				delete(a.pushed, key)
+			}
+		}
 		a.lastPrune = now
 	}
 	once, camera := rule.ID+"/"+e.ID, rule.ID+"/"+e.CameraID
@@ -789,6 +879,21 @@ func (a *Alerts) first(rule model.AlertRule, e model.Event, now time.Time) bool 
 		return false
 	}
 	a.fired[once], a.last[camera] = now, now
+	return true
+}
+
+// claimPush claims the single push decision slot for (userID, eventID).
+func (a *Alerts) claimPush(userID, eventID string, now time.Time) bool {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if a.pushed == nil {
+		a.pushed = map[string]time.Time{}
+	}
+	key := userID + "/" + eventID
+	if _, done := a.pushed[key]; done {
+		return false
+	}
+	a.pushed[key] = now
 	return true
 }
 
@@ -809,10 +914,10 @@ func (a *Alerts) Test(ctx context.Context, rule model.AlertRule, cameraID string
 	if len(rule.Labels) > 0 {
 		label = rule.Labels[0]
 	}
-	return a.fire(ctx, settings, rule, model.Event{ID: store.NewID(), CameraID: cameraID, Label: label, StartedAt: time.Now().UTC(), Zones: []string{}}), nil
+	return a.fire(ctx, settings, rule, model.Event{ID: store.NewID(), CameraID: cameraID, Label: label, StartedAt: a.now().UTC(), Zones: []string{}}, true), nil
 }
 
-func (a *Alerts) fire(ctx context.Context, settings model.Settings, rule model.AlertRule, e model.Event) []Result {
+func (a *Alerts) fire(ctx context.Context, settings model.Settings, rule model.AlertRule, e model.Event, isTest bool) []Result {
 	name := settings.Name
 	if e.CameraID != "" {
 		var c model.Camera
@@ -829,7 +934,7 @@ func (a *Alerts) fire(ctx context.Context, settings model.Settings, rule model.A
 		var err error
 		switch action.Kind {
 		case "push":
-			err = a.push(ctx, settings, action, e, name)
+			err = a.pushEvent(ctx, settings, []model.Action{action}, e, isTest)
 		case "email":
 			err = a.email(ctx, settings, action, e, name)
 		case "webhook":
@@ -873,7 +978,7 @@ type apnsAlert struct {
 
 type apnsAPS struct {
 	Alert             apnsAlert `json:"alert"`
-	Sound             string    `json:"sound"`
+	Sound             string    `json:"sound,omitempty"`
 	ThreadID          string    `json:"thread-id"`
 	Category          string    `json:"category"`
 	MutableContent    int       `json:"mutable-content"`
@@ -881,13 +986,20 @@ type apnsAPS struct {
 }
 
 type apnsMessage struct {
-	APS      apnsAPS `json:"aps"`
-	EventID  string  `json:"event_id"`
-	CameraID string  `json:"camera_id"`
-	Picture  string  `json:"picture,omitempty"`
+	APS         apnsAPS `json:"aps"`
+	EventID     string  `json:"event_id"`
+	CameraID    string  `json:"camera_id"`
+	Picture     string  `json:"picture,omitempty"`
+	QuietIfHome bool    `json:"quiet_if_home,omitempty"`
 }
 
-func (a *Alerts) push(ctx context.Context, settings model.Settings, action model.Action, e model.Event, camera string) error {
+type apnsHeaders struct {
+	priority   string
+	expiration string
+	collapseID string
+}
+
+func (a *Alerts) pushEvent(ctx context.Context, settings model.Settings, actions []model.Action, e model.Event, isTest bool) error {
 	if settings.Push == nil || settings.Push.Key == "" {
 		return errors.New("push is not set up: settings.push needs the key of Apple")
 	}
@@ -899,90 +1011,294 @@ func (a *Alerts) push(ctx context.Context, settings model.Settings, action model
 	if err != nil {
 		return err
 	}
-	candidates := make([]store.Push, 0, len(targets))
-	for _, target := range targets {
-		if action.UserIDs == nil || slices.Contains(action.UserIDs, target.UserID) {
-			candidates = append(candidates, target)
+
+	camera := settings.Name
+	if e.CameraID != "" {
+		var c model.Camera
+		if err := a.Store.Get(ctx, store.Cameras, e.CameraID, &c); err == nil {
+			camera = c.Name
 		}
 	}
-	if len(candidates) == 0 {
+
+	type recipient struct {
+		target       store.Push
+		session      *access.Session
+		wantsPicture bool
+	}
+	byUser := map[string][]recipient{}
+	userOrder := []string{}
+	anyWantsPicture := false
+	isProblem := isProblemLabel(e.Label)
+
+	for _, target := range targets {
+		session, err := a.Access.ByID(ctx, target.TokenID)
+		if err != nil || e.CameraID != "" && !session.Sees(e.CameraID) {
+			continue
+		}
+		matched := false
+		wantsPicture := false
+		for _, action := range actions {
+			if action.UserIDs != nil {
+				if !slices.Contains(action.UserIDs, target.UserID) {
+					continue
+				}
+			} else if isProblem && !session.Can("admin") {
+				// Who can repair it hears of a problem, and the family does not, unless a rule names them.
+				continue
+			}
+			matched = true
+			if action.Picture == nil || *action.Picture {
+				wantsPicture = true
+			}
+		}
+		if !matched {
+			continue
+		}
+		if _, exists := byUser[target.UserID]; !exists {
+			userOrder = append(userOrder, target.UserID)
+		}
+		byUser[target.UserID] = append(byUser[target.UserID], recipient{
+			target:       target,
+			session:      session,
+			wantsPicture: wantsPicture,
+		})
+		if wantsPicture {
+			anyWantsPicture = true
+		}
+	}
+	if len(userOrder) == 0 {
 		return errors.New("no phone has notifications turned on")
+	}
+
+	now := a.now()
+	if !isTest {
+		claimed := userOrder[:0]
+		for _, uid := range userOrder {
+			if a.claimPush(uid, e.ID, now) {
+				claimed = append(claimed, uid)
+			} else {
+				delete(byUser, uid)
+			}
+		}
+		userOrder = claimed
+		if len(userOrder) == 0 {
+			return nil
+		}
+	}
+
+	slices.Sort(userOrder)
+
+	hasPicture := false
+	if anyWantsPicture && a.Picture != nil {
+		_, err := os.Stat(a.Picture(e.ID))
+		hasPicture = err == nil
 	}
 
 	words := e.Label
 	if !slices.Contains(inApp, words) {
 		words = "other"
 	}
-	isProblem := action.UserIDs == nil && slices.Contains(Problems, e.Label)
-	hasPicture := false
-	if action.Picture == nil || *action.Picture {
-		_, err := os.Stat(a.Picture(e.ID))
-		hasPicture = err == nil
+
+	// Load shared presence / mute context once for this dispatch (skipped for rule tests and system alerts).
+	var (
+		sharedLookupErr   error
+		presenceByUser    map[string]store.Presence
+		householdPresence []store.Presence
+		cameraMutes       map[string]time.Time
+	)
+	if !isTest && !isProblem {
+		users, usersErr := store.List[model.User](ctx, a.Store, store.Users)
+		allPres, presErr := a.Store.AllPresence(ctx)
+		var mutesErr error
+		if e.CameraID != "" {
+			cameraMutes, mutesErr = a.Store.CameraMutes(ctx, e.CameraID, now)
+		}
+		sharedLookupErr = errors.Join(usersErr, presErr, mutesErr)
+		if sharedLookupErr == nil {
+			unrestricted := map[string]bool{}
+			for _, u := range users {
+				if u.CameraIDs == nil {
+					unrestricted[u.ID] = true
+				}
+			}
+			presenceByUser = make(map[string]store.Presence, len(allPres))
+			for _, p := range allPres {
+				presenceByUser[p.UserID] = p
+				if unrestricted[p.UserID] {
+					householdPresence = append(householdPresence, p)
+				}
+			}
+		}
 	}
-	baseMsg := apnsMessage{
-		APS: apnsAPS{
-			Alert: apnsAlert{
-				TitleLocKey: "push." + words + ".title",
-				LocKey:      "push." + words + ".body",
-				LocArgs:     []string{camera},
-			},
-			Sound:             "default",
-			ThreadID:          e.CameraID,
-			Category:          "EVENT",
-			MutableContent:    1,
-			InterruptionLevel: "time-sensitive",
-		},
-		EventID:  e.ID,
-		CameraID: e.CameraID,
+
+	type userPlan struct {
+		userID      string
+		decision    Decision
+		ownPresence *store.Presence
+		backoffKey  BackoffKey
+		loudGen     uint64
 	}
-	expiration := strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10)
+	plans := make(map[string]userPlan, len(userOrder))
+	backedOffFromQuietIfHome := map[string]time.Time{}
+	var pendingChallenges []ChallengeTarget
+	zone := a.location(settings.Timezone)
+	tracker := a.presenceTracker()
+	bk := a.backoffTracker()
+
+	for _, uid := range userOrder {
+		recs := byUser[uid]
+		user := recs[0].session.User
+		prefs := model.NewNotificationPrefs()
+		var prefsErr error
+		if !isTest && !isProblem {
+			if err := a.Store.Get(ctx, store.Notifications, uid, &prefs); err != nil && !errors.Is(err, store.ErrNotFound) {
+				prefsErr = err
+			}
+		}
+		lookupErr := errors.Join(sharedLookupErr, prefsErr)
+		var ownPres *store.Presence
+		if p, ok := presenceByUser[uid]; ok {
+			cp := p
+			ownPres = &cp
+		}
+		_, muted := cameraMutes[uid]
+
+		dec := Decide(DecideInput{
+			Now:           now,
+			Location:      zone,
+			Event:         e,
+			User:          user,
+			IsTest:        isTest,
+			LookupErr:     lookupErr,
+			Prefs:         prefs,
+			Muted:         muted,
+			OwnPresence:   ownPres,
+			OtherHome:     householdPresence,
+			IsTrustedHome: tracker.IsTrustedHome,
+		})
+		if len(dec.ChallengeUsers) > 0 {
+			pendingChallenges = append(pendingChallenges, dec.ChallengeUsers...)
+		}
+
+		plan := userPlan{userID: uid, decision: dec, ownPresence: ownPres}
+		if dec.Delivery == DeliveryLoud && !isTest && lookupErr == nil {
+			key := BackoffKey{UserID: uid, CameraID: e.CameraID, IsPerson: e.Label == "person"}
+			loud, gen, lastLoudAt := bk.Allow(key, now)
+			if !loud {
+				if dec.QuietIfHome {
+					backedOffFromQuietIfHome[uid] = lastLoudAt
+				}
+				plan.decision.Delivery = DeliveryQuiet
+				plan.decision.QuietIfHome = false
+			} else {
+				plan.backoffKey = key
+				plan.loudGen = gen
+			}
+		}
+		plans[uid] = plan
+	}
+
+	// Start 30 s LAN-proof challenges for household members whose home claim quieted another user.
+	for _, ct := range pendingChallenges {
+		if lastLoudAt, backedOff := backedOffFromQuietIfHome[ct.UserID]; backedOff && tracker.ProvedLANSince(ct.UserID, ct.TokenID, lastLoudAt) {
+			continue
+		}
+		tracker.StartChallenge(ct.UserID, ct.TokenID, now)
+	}
+
+	loudExpiration := strconv.FormatInt(now.Add(time.Hour).Unix(), 10)
 	pushSettings := settings.Push
 
-	type outcome struct {
-		sent bool
-		err  error
+	type job struct {
+		userID string
+		rec    recipient
+		plan   userPlan
 	}
-	deliverOne := func(target store.Push) outcome {
-		session, err := a.Access.ByID(ctx, target.TokenID)
-		if err != nil || e.CameraID != "" && !session.Sees(e.CameraID) {
-			return outcome{}
+	jobs := make([]job, 0, len(targets))
+	for _, uid := range userOrder {
+		plan := plans[uid]
+		for _, rec := range byUser[uid] {
+			jobs = append(jobs, job{userID: uid, rec: rec, plan: plan})
 		}
-		// Who can repair it hears of a problem, and the family does not, unless the rule names them.
-		if isProblem && !session.Can("admin") {
-			return outcome{}
+	}
+
+	type outcome struct {
+		userID string
+		sent   bool
+		err    error
+	}
+	deliverOne := func(j job) outcome {
+		msg := apnsMessage{
+			APS: apnsAPS{
+				Alert: apnsAlert{
+					TitleLocKey: "push." + words + ".title",
+					LocKey:      "push." + words + ".body",
+					LocArgs:     []string{camera},
+				},
+				ThreadID:       e.CameraID,
+				Category:       "EVENT",
+				MutableContent: 1,
+			},
+			EventID:  e.ID,
+			CameraID: e.CameraID,
 		}
-		msg := baseMsg
-		if hasPicture {
+		var headers apnsHeaders
+		switch j.plan.decision.Delivery {
+		case DeliveryActive:
+			msg.APS.InterruptionLevel = "active"
+			msg.APS.Sound = "default"
+			headers = apnsHeaders{priority: "10", expiration: loudExpiration, collapseID: e.ID}
+		case DeliveryQuiet:
+			msg.APS.InterruptionLevel = "passive"
+			headers = apnsHeaders{priority: "5", expiration: "0", collapseID: "quiet-" + e.CameraID}
+		default: // DeliveryLoud
+			msg.APS.InterruptionLevel = "time-sensitive"
+			msg.APS.Sound = "default"
+			headers = apnsHeaders{priority: "10", expiration: loudExpiration, collapseID: e.ID}
+			if j.plan.decision.QuietIfHome && (j.plan.ownPresence == nil || j.plan.ownPresence.TokenID == j.rec.target.TokenID) {
+				msg.QuietIfHome = true
+			}
+		}
+		if hasPicture && j.rec.wantsPicture {
 			// The phone fetches it from the box. Apple sees neither the picture nor a token that opens more than it.
-			if media, err := a.Access.PictureToken(ctx, session, e.ID); err == nil {
+			if media, err := a.Access.PictureToken(ctx, j.rec.session, e.ID); err == nil {
 				msg.Picture = "/api/v1/events/" + e.ID + "/thumbnail?access_token=" + media
 			}
 		}
-		if err := a.apns(ctx, pushSettings, bearer, expiration, target, e.ID, msg); err != nil {
-			return outcome{err: err}
+		if err := a.apns(ctx, pushSettings, bearer, headers, j.rec.target, msg); err != nil {
+			return outcome{userID: j.userID, err: err}
 		}
-		return outcome{sent: true}
+		return outcome{userID: j.userID, sent: true}
 	}
 
-	outcomes := make([]outcome, len(candidates))
-	if len(candidates) == 1 {
-		outcomes[0] = deliverOne(candidates[0])
+	outcomes := make([]outcome, len(jobs))
+	if len(jobs) == 1 {
+		outcomes[0] = deliverOne(jobs[0])
 	} else {
 		// Fan out across all target phones concurrently over multiplexed HTTP/2 streams.
 		var wg sync.WaitGroup
-		for i, target := range candidates {
-			wg.Go(func() { outcomes[i] = deliverOne(target) })
+		for i, j := range jobs {
+			wg.Go(func() { outcomes[i] = deliverOne(j) })
 		}
 		wg.Wait()
 	}
 
+	sentByUser := map[string]int{}
 	var problems []error
 	sent := 0
 	for _, out := range outcomes {
 		if out.sent {
 			sent++
+			sentByUser[out.userID]++
 		} else if out.err != nil {
 			problems = append(problems, out.err)
+		}
+	}
+	// If a loud APNs send failed on every phone of a user, reset backoff so failed delivery never eats the buzz slot.
+	for _, uid := range userOrder {
+		plan := plans[uid]
+		if plan.loudGen != 0 && sentByUser[uid] == 0 {
+			bk.OnLoudSendFailed(plan.backoffKey, plan.loudGen)
 		}
 	}
 	if sent == 0 && len(problems) == 0 {
@@ -991,7 +1307,7 @@ func (a *Alerts) push(ctx context.Context, settings model.Settings, action model
 	return errors.Join(problems...)
 }
 
-func (a *Alerts) apns(ctx context.Context, pushSettings *model.PushSettings, bearer, expiration string, target store.Push, id string, message apnsMessage) error {
+func (a *Alerts) apns(ctx context.Context, pushSettings *model.PushSettings, bearer string, headers apnsHeaders, target store.Push, message apnsMessage) error {
 	data, err := json.Marshal(message)
 	if err != nil {
 		return err
@@ -1059,9 +1375,9 @@ func (a *Alerts) apns(ctx context.Context, pushSettings *model.PushSettings, bea
 		r.Header.Set("authorization", "bearer "+bearer)
 		r.Header.Set("apns-topic", topic)
 		r.Header.Set("apns-push-type", "alert")
-		r.Header.Set("apns-priority", "10")
-		r.Header.Set("apns-expiration", expiration)
-		r.Header.Set("apns-collapse-id", id)
+		r.Header.Set("apns-priority", headers.priority)
+		r.Header.Set("apns-expiration", headers.expiration)
+		r.Header.Set("apns-collapse-id", headers.collapseID)
 
 		w, err := client.Do(r)
 		if err != nil {

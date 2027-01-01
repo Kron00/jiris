@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/pem"
+	"math"
 	"net/url"
 	"regexp"
 	"slices"
@@ -90,10 +91,108 @@ type RemoteSettings struct {
 	Stun string `json:"stun"`
 }
 
+// HomeSettings say where the house is, for quiet notifications when somebody is home.
+type HomeSettings struct {
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
+	RadiusM   int      `json:"radius_m"`
+}
+
+func (h *HomeSettings) check() error {
+	if h.Latitude == nil || math.IsNaN(*h.Latitude) || math.IsInf(*h.Latitude, 0) {
+		return invalid("home.latitude", "use a latitude from -90 to 90")
+	}
+	if err := between("home.latitude", *h.Latitude, -90, 90); err != nil {
+		return err
+	}
+	if h.Longitude == nil || math.IsNaN(*h.Longitude) || math.IsInf(*h.Longitude, 0) {
+		return invalid("home.longitude", "use a longitude from -180 to 180")
+	}
+	if err := between("home.longitude", *h.Longitude, -180, 180); err != nil {
+		return err
+	}
+	if h.RadiusM == 0 {
+		h.RadiusM = 200
+	}
+	return between("home.radius_m", h.RadiusM, 100, 1000)
+}
+
+// NightWindow is the local-time range when alerts always buzz, even if somebody is home.
+// When To is earlier than From, it wraps across midnight.
+type NightWindow struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+func parseClock(text string) (int, error) {
+	if len(text) != 5 || text[2] != ':' {
+		return 0, invalid("", "use a time such as 23:00")
+	}
+	t, err := time.Parse("15:04", text)
+	if err != nil {
+		return 0, err
+	}
+	return t.Hour()*60 + t.Minute(), nil
+}
+
+func (n *NightWindow) Check() error {
+	from, err := parseClock(n.From)
+	if err != nil {
+		return invalid("night.from", "use a time such as 23:00")
+	}
+	to, err := parseClock(n.To)
+	if err != nil {
+		return invalid("night.to", "use a time such as 06:00")
+	}
+	if from == to {
+		return invalid("night.to", "from and to must be different")
+	}
+	return nil
+}
+
+// Has says whether now (in the box's local timezone) falls inside [From, To).
+// Comparing local wall-clock minutes handles overnight wrap and DST transitions cleanly.
+func (n *NightWindow) Has(now time.Time) bool {
+	if n == nil {
+		return false
+	}
+	from, err1 := parseClock(n.From)
+	to, err2 := parseClock(n.To)
+	if err1 != nil || err2 != nil || from == to {
+		return false
+	}
+	at := now.Hour()*60 + now.Minute()
+	if from < to {
+		return at >= from && at < to
+	}
+	return at >= from || at < to
+}
+
+// NotificationPrefs are one user's notification preferences.
+type NotificationPrefs struct {
+	QuietWhenHome bool         `json:"quiet_when_home"`
+	Night         *NightWindow `json:"night"`
+}
+
+func NewNotificationPrefs() NotificationPrefs {
+	return NotificationPrefs{
+		QuietWhenHome: false,
+		Night:         &NightWindow{From: "23:00", To: "06:00"},
+	}
+}
+
+func (p *NotificationPrefs) Check() error {
+	if p.Night != nil {
+		return p.Night.Check()
+	}
+	return nil
+}
+
 // Settings of the box. The API never sends the passwords and the token.
 type Settings struct {
 	Name     string          `json:"name"`
 	Timezone string          `json:"timezone"`
+	Home     *HomeSettings   `json:"home"`
 	Storage  StorageSettings `json:"storage"`
 	Updates  UpdateSettings  `json:"updates"`
 	Remote   RemoteSettings  `json:"remote"`
@@ -118,6 +217,11 @@ func (s *Settings) Check() error {
 	}
 	if _, err := time.LoadLocation(s.Timezone); err != nil || s.Timezone == "" || s.Timezone == "Local" {
 		return invalid("timezone", "use a name such as America/Chicago")
+	}
+	if h := s.Home; h != nil {
+		if err := h.check(); err != nil {
+			return err
+		}
 	}
 	if err := between("storage.keep_free_percent", s.Storage.KeepFreePercent, 1, 50); err != nil {
 		return err

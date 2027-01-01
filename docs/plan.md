@@ -80,6 +80,14 @@ For agents. Update it when you finish a part.
   scenes (`detector/evaluate.py --distant`), `mobiledet-320` person AP50 jumped from 0.16 to 0.39 day
   (0.12 to 0.30 night) and `dfine-n-640` from 0.33 to 0.55 day (0.25 to 0.38 night); first-person
   frame-to-event latency dropped from 614 ms to 150 ms.
+- Presence, quiet notifications, per-camera mutes, and burst backoff on the box and API
+  (`api/openapi.yaml`, `internal/store/presence.go`, `internal/api/presence.go`, `internal/alert/decide.go`):
+  adds admin-only `settings.home`, per-user `/me/notifications`, `/me/presence` (with single-phone
+  ownership, monotonic timestamps, and strict local-subnet LAN validation), `/me/mutes/{id}`,
+  rollback-safe SQLite migration 5 (`presence`, `mutes`), per-`(user, event)` push decisions with
+  30 s LAN-proof challenges, 12 h home trust expiry, and 0/5/15/30/+15 min burst backoff, plus
+  exact APNs headers/payloads for loud (`time-sensitive` + optional `quiet_if_home`), system
+  (`active`), and quiet (`passive`) deliveries.
 
 ## Next
 

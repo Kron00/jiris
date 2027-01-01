@@ -91,3 +91,57 @@ func TestRules(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeAndNotificationPrefsValidation(t *testing.T) {
+	s := NewSettings("Box")
+	if err := Patch(&s, []byte(`{"home":{"latitude":37.4,"longitude":-122.1}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(); err != nil || s.Home == nil || s.Home.RadiusM != 200 {
+		t.Fatalf("default radius_m failed: err=%v home=%+v", err, s.Home)
+	}
+	for _, bad := range []string{
+		`{"home":{"latitude":91,"longitude":0,"radius_m":200}}`,
+		`{"home":{"latitude":-91,"longitude":0,"radius_m":200}}`,
+		`{"home":{"latitude":0,"longitude":181,"radius_m":200}}`,
+		`{"home":{"latitude":0,"longitude":-181,"radius_m":200}}`,
+		`{"home":{"latitude":0,"longitude":0,"radius_m":99}}`,
+		`{"home":{"latitude":0,"longitude":0,"radius_m":1001}}`,
+		`{"home":{"radius_m":200}}`,
+	} {
+		copy := NewSettings("Box")
+		if err := Patch(&copy, []byte(bad)); err != nil {
+			t.Fatalf("patch %s: %v", bad, err)
+		}
+		if err := copy.Check(); err == nil {
+			t.Errorf("expected invalid for %s", bad)
+		}
+	}
+	// Clearing home to null works.
+	if err := Patch(&s, []byte(`{"home":null}`)); err != nil || s.Check() != nil || s.Home != nil {
+		t.Fatalf("clear home: %+v", s.Home)
+	}
+
+	// NightWindow validation.
+	prefs := NewNotificationPrefs()
+	if err := prefs.Check(); err != nil || prefs.QuietWhenHome || prefs.Night == nil || prefs.Night.From != "23:00" || prefs.Night.To != "06:00" {
+		t.Fatalf("defaults: %+v %v", prefs, err)
+	}
+	for _, bad := range []string{
+		`{"night":{"from":"9:00","to":"06:00"}}`,
+		`{"night":{"from":"24:00","to":"06:00"}}`,
+		`{"night":{"from":"23:00","to":"23:00"}}`,
+		`{"night":{"from":"23:00"}}`,
+	} {
+		copy := NotificationPrefs{}
+		if err := Patch(&copy, []byte(bad)); err != nil {
+			continue
+		}
+		if err := copy.Check(); err == nil {
+			t.Errorf("expected invalid night for %s", bad)
+		}
+	}
+	if err := Patch(&prefs, []byte(`{"quiet_when_home":true,"night":null}`)); err != nil || prefs.Check() != nil || !prefs.QuietWhenHome || prefs.Night != nil {
+		t.Fatalf("patch night=null: %+v", prefs)
+	}
+}
