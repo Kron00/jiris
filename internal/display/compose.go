@@ -309,6 +309,12 @@ func (c *Canvas) BlitVideoBGR0(dst image.Rectangle, src []byte, srcW, srcH int) 
 // WriteToFramebuffer copies the fully composed offscreen frame into dst according to info.
 // Honors line_length, xoffset, yoffset, bits_per_pixel, and RGB channel offsets.
 func (c *Canvas) WriteToFramebuffer(dst []byte, info FBInfo) error {
+	return c.WriteRowsToFramebuffer(dst, info, 0, min(c.Height, info.Height))
+}
+
+// WriteRowsToFramebuffer copies rows [startY, endY) of the offscreen frame into dst.
+// Used for banded framebuffer flushes that re-verify ActiveVT() == "tty8" between bands.
+func (c *Canvas) WriteRowsToFramebuffer(dst []byte, info FBInfo, startY, endY int) error {
 	if info.Width <= 0 || info.Height <= 0 || info.LineLength <= 0 {
 		return fmt.Errorf("invalid framebuffer geometry %dx%d line=%d", info.Width, info.Height, info.LineLength)
 	}
@@ -318,10 +324,15 @@ func (c *Canvas) WriteToFramebuffer(dst []byte, info FBInfo) error {
 	}
 	copyW := min(c.Width, info.Width)
 	copyH := min(c.Height, info.Height)
+	startY = max(0, startY)
+	endY = min(copyH, endY)
+	if startY >= endY {
+		return nil
+	}
 
 	if info.Format.IsBGR0() {
 		rowBytes := copyW * 4
-		for y := range copyH {
+		for y := startY; y < endY; y++ {
 			dstOff := (info.YOffset+y)*info.LineLength + info.XOffset*4
 			if dstOff < 0 || dstOff+rowBytes > len(dst) {
 				break
@@ -332,7 +343,7 @@ func (c *Canvas) WriteToFramebuffer(dst []byte, info FBInfo) error {
 		return nil
 	}
 
-	for y := range copyH {
+	for y := startY; y < endY; y++ {
 		dstRow := (info.YOffset+y)*info.LineLength + info.XOffset*bpp
 		if dstRow < 0 || dstRow+copyW*bpp > len(dst) {
 			break

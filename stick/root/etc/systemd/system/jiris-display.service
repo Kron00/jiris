@@ -34,7 +34,7 @@ CPUWeight=20
 IOWeight=20
 MemoryMax=1.5G
 OOMScoreAdjust=500
-TasksMax=256
+TasksMax=512
 
 UMask=0027
 NoNewPrivileges=yes

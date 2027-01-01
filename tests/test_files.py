@@ -221,6 +221,7 @@ class FileTests(unittest.TestCase):
             "CPUWeight=20",
             "MemoryMax=1.5G",
             "OOMScoreAdjust=500",
+            "TasksMax=512",
             "PrivateNetwork=yes",
             "RestrictAddressFamilies=AF_UNIX",
             "DevicePolicy=closed",

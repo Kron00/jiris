@@ -154,9 +154,10 @@ func (h *LinuxHardware) OpenFB() (Framebuffer, error) {
 		mapped = m
 	}
 	return &linuxFB{
-		file:   f,
-		info:   info,
-		mapped: mapped,
+		file:         f,
+		info:         info,
+		mapped:       mapped,
+		isWallActive: func() bool { return h.ActiveVT() == "tty8" },
 	}, nil
 }
 
@@ -193,12 +194,15 @@ func readFBInfo(fd int) (FBInfo, error) {
 	return info, nil
 }
 
+const fbFlushBandRows = 64
+
 type linuxFB struct {
-	mu     sync.Mutex
-	file   *os.File
-	info   FBInfo
-	mapped []byte
-	buf    []byte // fallback buffer when mmap is unavailable
+	mu           sync.Mutex
+	file         *os.File
+	info         FBInfo
+	mapped       []byte
+	buf          []byte // fallback buffer when mmap is unavailable
+	isWallActive func() bool
 }
 
 func (fb *linuxFB) Info() FBInfo {
@@ -207,24 +211,52 @@ func (fb *linuxFB) Info() FBInfo {
 	return fb.info
 }
 
+// Flush writes the composed canvas to /dev/fb0 in horizontal bands, checking that tty8
+// is still active before each band so a mid-flush Ctrl+Alt+F1 aborts cleanly.
 func (fb *linuxFB) Flush(canvas *Canvas) error {
 	fb.mu.Lock()
 	defer fb.mu.Unlock()
 	if fb.file == nil {
 		return os.ErrClosed
 	}
+	copyH := min(canvas.Height, fb.info.Height)
 	if fb.mapped != nil {
-		return canvas.WriteToFramebuffer(fb.mapped, fb.info)
+		return flushBanded(canvas, fb.mapped, fb.info, copyH, fbFlushBandRows, fb.isWallActive, nil)
 	}
 	need := fb.info.LineLength * (fb.info.YOffset + fb.info.Height)
 	if len(fb.buf) != need {
 		fb.buf = make([]byte, need)
 	}
-	if err := canvas.WriteToFramebuffer(fb.buf, fb.info); err != nil {
+	return flushBanded(canvas, fb.buf, fb.info, copyH, fbFlushBandRows, fb.isWallActive, func(y0, y1 int) error {
+		off := (fb.info.YOffset + y0) * fb.info.LineLength
+		end := (fb.info.YOffset + y1) * fb.info.LineLength
+		if off < 0 || end > len(fb.buf) || off >= end {
+			return nil
+		}
+		_, err := fb.file.WriteAt(fb.buf[off:end], int64(off))
 		return err
+	})
+}
+
+func flushBanded(canvas *Canvas, dst []byte, info FBInfo, copyH, bandRows int, isWallActive func() bool, commit func(y0, y1 int) error) error {
+	if bandRows <= 0 {
+		bandRows = fbFlushBandRows
 	}
-	_, err := fb.file.WriteAt(fb.buf, 0)
-	return err
+	for y0 := 0; y0 < copyH; y0 += bandRows {
+		if isWallActive != nil && !isWallActive() {
+			return nil
+		}
+		y1 := min(copyH, y0+bandRows)
+		if err := canvas.WriteRowsToFramebuffer(dst, info, y0, y1); err != nil {
+			return err
+		}
+		if commit != nil {
+			if err := commit(y0, y1); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (fb *linuxFB) ClearBlack() error {

@@ -316,19 +316,48 @@ func trimWindow(ts []time.Time, now time.Time, win time.Duration) []time.Time {
 	return ts
 }
 
+// DecodeMetricKind identifies decoder health telemetry emitted to MainHealthMonitor.
+type DecodeMetricKind int
+
+const (
+	MetricInput DecodeMetricKind = iota
+	MetricOutput
+	MetricReconnect
+)
+
+// MetricFunc receives input/output/reconnect telemetry from a running decoder.
+type MetricFunc func(kind DecodeMetricKind, dur time.Duration)
+
+// ResetConnection clears per-connection backlog, FPS window, and stall counters on
+// stream reconnect so residual pipeline frames from an earlier connection never
+// accumulate into a false permanent fallback to the sub-stream.
+func (m *MainHealthMonitor) ResetConnection(now time.Time) {
+	m.inCount = 0
+	m.outCount = 0
+	m.inTimes = m.inTimes[:0]
+	m.outTimes = m.outTimes[:0]
+	m.lagSince = time.Time{}
+	m.lowFPSSince = time.Time{}
+	m.maxStdinStall = 0
+	if !m.firstOutAt.IsZero() {
+		// Re-arm warmup window after a reconnect so initial probe frames do not trip low-FPS.
+		m.firstOutAt = now
+	}
+}
+
 // DecoderFactory starts one streaming decoder for (cameraID, stream, width, height).
 // Tests can replace this to avoid spawning real ffmpeg processes.
-type DecoderFactory func(ctx context.Context, cameraID, stream string, width, height int, onFrame func(DecodedFrame), onMetrics func(inDur time.Duration, isOutput bool)) error
+type DecoderFactory func(ctx context.Context, cameraID, stream string, width, height int, onFrame func(DecodedFrame), onMetrics MetricFunc) error
 
 // JailedFFmpegDecoder returns a DecoderFactory backed by StreamOpener + jailed software ffmpeg.
 // Never uses VAAPI or any graphics device in the jail.
 func JailedFFmpegDecoder(opener StreamOpener) DecoderFactory {
-	return func(ctx context.Context, cameraID, stream string, width, height int, onFrame func(DecodedFrame), onMetrics func(time.Duration, bool)) error {
+	return func(ctx context.Context, cameraID, stream string, width, height int, onFrame func(DecodedFrame), onMetrics MetricFunc) error {
 		return runStreamDecodeLoop(ctx, opener, cameraID, stream, width, height, onFrame, onMetrics)
 	}
 }
 
-func runStreamDecodeLoop(ctx context.Context, opener StreamOpener, cameraID, stream string, width, height int, onFrame func(DecodedFrame), onMetrics func(time.Duration, bool)) error {
+func runStreamDecodeLoop(ctx context.Context, opener StreamOpener, cameraID, stream string, width, height int, onFrame func(DecodedFrame), onMetrics MetricFunc) error {
 	backoff := 500 * time.Millisecond
 	for ctx.Err() == nil {
 		started := time.Now()
@@ -352,7 +381,7 @@ func runStreamDecodeLoop(ctx context.Context, opener StreamOpener, cameraID, str
 	return ctx.Err()
 }
 
-func decodeOneConnection(ctx context.Context, opener StreamOpener, cameraID, stream string, width, height int, onFrame func(DecodedFrame), onMetrics func(time.Duration, bool)) error {
+func decodeOneConnection(ctx context.Context, opener StreamOpener, cameraID, stream string, width, height int, onFrame func(DecodedFrame), onMetrics MetricFunc) error {
 	connCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -361,6 +390,9 @@ func decodeOneConnection(ctx context.Context, opener StreamOpener, cameraID, str
 		return err
 	}
 	defer body.Close()
+	if onMetrics != nil {
+		onMetrics(MetricReconnect, 0)
+	}
 
 	var (
 		recBuf   []byte
@@ -397,11 +429,14 @@ func decodeOneConnection(ctx context.Context, opener StreamOpener, cameraID, str
 				if proc != nil {
 					proc.close(false)
 					proc = nil
+					if onMetrics != nil {
+						onMetrics(MetricReconnect, 0)
+					}
 				}
 				settings, hasSet, haveKey = parsed, true, false
-				proc, err = startJailedFFmpeg(connCtx, settings.Format, width, height, threads, func(pix []byte) {
+				proc, err = startJailedFFmpeg(connCtx, cameraID, stream, settings.Format, width, height, threads, func(pix []byte) {
 					if onMetrics != nil {
-						onMetrics(0, true)
+						onMetrics(MetricOutput, 0)
 					}
 					if onFrame != nil {
 						onFrame(DecodedFrame{
@@ -414,6 +449,7 @@ func decodeOneConnection(ctx context.Context, opener StreamOpener, cameraID, str
 					}
 				}, cancel)
 				if err != nil {
+					slog.Warn("failed to start display ffmpeg decoder", "camera", cameraID, "stream", stream, "error", err)
 					return err
 				}
 			}
@@ -437,7 +473,7 @@ func decodeOneConnection(ctx context.Context, opener StreamOpener, cameraID, str
 				return err
 			}
 			if onMetrics != nil {
-				onMetrics(time.Since(t0), false)
+				onMetrics(MetricInput, time.Since(t0))
 			}
 		case direct.End:
 			return nil
@@ -448,6 +484,25 @@ func decodeOneConnection(ctx context.Context, opener StreamOpener, cameraID, str
 	return connCtx.Err()
 }
 
+// ffmpegArgs builds the nice+ffmpeg invocation for software decoding into raw BGR0.
+// Input, output, and filter threads are explicitly bounded so 9+ camera grids stay
+// well below jiris-display.service's TasksMax budget even on high-core-count CPUs.
+func ffmpegArgs(format string, width, height, threads int) []string {
+	return []string{
+		"-n", "10", "ffmpeg", "-v", "error", "-nostdin",
+		"-threads", strconv.Itoa(threads),
+		"-filter_threads", "1",
+		"-filter_complex_threads", "1",
+		"-flags", "low_delay",
+		"-probesize", "32768", "-analyzeduration", "0",
+		"-f", format, "-i", "pipe:0",
+		"-threads", "1",
+		"-an", "-sn", "-dn", "-fps_mode", "passthrough",
+		"-vf", VideoFilter(width, height),
+		"-f", "rawvideo", "-pix_fmt", "bgr0", "pipe:1",
+	}
+}
+
 type ffmpegProc struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
@@ -456,19 +511,9 @@ type ffmpegProc struct {
 	stderr bytes.Buffer
 }
 
-func startJailedFFmpeg(parent context.Context, format string, width, height, threads int, onFrame func([]byte), onFatal func()) (*ffmpegProc, error) {
+func startJailedFFmpeg(parent context.Context, cameraID, stream, format string, width, height, threads int, onFrame func([]byte), onFatal func()) (*ffmpegProc, error) {
 	ctx, cancel := context.WithCancel(parent)
-	vf := VideoFilter(width, height)
-	args := []string{
-		"-n", "10", "ffmpeg", "-v", "error", "-nostdin",
-		"-threads", strconv.Itoa(threads),
-		"-flags", "low_delay",
-		"-probesize", "32768", "-analyzeduration", "0",
-		"-f", format, "-i", "pipe:0",
-		"-an", "-sn", "-dn", "-fps_mode", "passthrough",
-		"-vf", vf,
-		"-f", "rawvideo", "-pix_fmt", "bgr0", "pipe:1",
-	}
+	args := ffmpegArgs(format, width, height, threads)
 	cmd := exec.CommandContext(ctx, "nice", args...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -499,15 +544,19 @@ func startJailedFFmpeg(parent context.Context, format string, width, height, thr
 		defer close(p.done)
 		defer func() {
 			cancel()
-			_ = cmd.Wait()
+			waitErr := cmd.Wait()
+			if parent.Err() == nil && waitErr != nil {
+				if msg := bytes.TrimSpace(p.stderr.Bytes()); len(msg) > 0 {
+					slog.Warn("display ffmpeg exited with error", "camera", cameraID, "stream", stream, "error", waitErr, "stderr", string(msg))
+				}
+			}
 		}()
-		// Triple-buffer ring so decoded frames are handed off with zero per-frame allocations
-		// and the compositor never reads a buffer being overwritten by io.ReadFull.
-		bufs := [3][]byte{make([]byte, frameBytes), make([]byte, frameBytes), make([]byte, frameBytes)}
-		idx := 0
+		// Single reusable read buffer: onFrame copies synchronously under DecoderPool's mutex
+		// so downstream snapshots are never aliased to this buffer.
+		buf := make([]byte, frameBytes)
 		for {
 			timer := time.AfterFunc(decoderReadTimeout, cancel)
-			_, err := io.ReadFull(stdout, bufs[idx])
+			_, err := io.ReadFull(stdout, buf)
 			timer.Stop()
 			if err != nil {
 				if parent.Err() == nil && onFatal != nil {
@@ -515,8 +564,7 @@ func startJailedFFmpeg(parent context.Context, format string, width, height, thr
 				}
 				return
 			}
-			onFrame(bufs[idx])
-			idx = (idx + 1) % len(bufs)
+			onFrame(buf)
 		}
 	}()
 	return p, nil
@@ -574,8 +622,7 @@ type frameSlot struct {
 	stream string
 	width  int
 	height int
-	pix    []byte
-	spare  []byte
+	pix    []byte // strictly owned by DecoderPool.mu; never aliased outside
 }
 
 // DecoderPool manages active ffmpeg decoders independently of temporary focus/footer overlays.
@@ -684,7 +731,7 @@ func (p *DecoderPool) ClearFrame(cameraID string) {
 	p.mu.Unlock()
 }
 
-// Frame returns a snapshot of the latest decoded frame for cameraID, if any.
+// Frame returns a genuinely immutable copy of the latest decoded frame for cameraID, if any.
 func (p *DecoderPool) Frame(cameraID string) (DecodedFrame, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -692,32 +739,68 @@ func (p *DecoderPool) Frame(cameraID string) (DecodedFrame, bool) {
 	if !ok || len(s.pix) == 0 {
 		return DecodedFrame{}, false
 	}
+	cp := make([]byte, len(s.pix))
+	copy(cp, s.pix)
 	return DecodedFrame{
 		CameraID: cameraID,
 		Stream:   s.stream,
 		Width:    s.width,
 		Height:   s.height,
-		Pix:      s.pix,
+		Pix:      cp,
 	}, true
 }
 
-// SnapshotFrames returns immutable references to all currently decoded frames for composing.
+// SnapshotFrames returns genuinely immutable, non-aliased copies of all currently decoded frames.
+// Subsequent incoming frames can never mutate any slice returned here.
 func (p *DecoderPool) SnapshotFrames() map[string]DecodedFrame {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := make(map[string]DecodedFrame, len(p.frames))
 	for id, s := range p.frames {
 		if len(s.pix) > 0 {
+			cp := make([]byte, len(s.pix))
+			copy(cp, s.pix)
 			out[id] = DecodedFrame{
 				CameraID: id,
 				Stream:   s.stream,
 				Width:    s.width,
 				Height:   s.height,
-				Pix:      s.pix,
+				Pix:      cp,
 			}
 		}
 	}
 	return out
+}
+
+// CopyFramesInto copies the latest decoded frames into caller-owned reusable buffers in dst
+// under DecoderPool's mutex, giving tear-free isolation with zero per-frame allocations.
+func (p *DecoderPool) CopyFramesInto(dst map[string]DecodedFrame) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for id := range dst {
+		if s, ok := p.frames[id]; !ok || len(s.pix) == 0 {
+			delete(dst, id)
+		}
+	}
+	for id, s := range p.frames {
+		if len(s.pix) == 0 {
+			continue
+		}
+		buf := dst[id].Pix
+		if cap(buf) < len(s.pix) {
+			buf = make([]byte, len(s.pix))
+		} else {
+			buf = buf[:len(s.pix)]
+		}
+		copy(buf, s.pix)
+		dst[id] = DecodedFrame{
+			CameraID: id,
+			Stream:   s.stream,
+			Width:    s.width,
+			Height:   s.height,
+			Pix:      buf,
+		}
+	}
 }
 
 func (p *DecoderPool) handleFrame(f DecodedFrame) {
@@ -727,20 +810,18 @@ func (p *DecoderPool) handleFrame(f DecodedFrame) {
 		s = &frameSlot{}
 		p.frames[f.CameraID] = s
 	}
-	// Copy into a reusable buffer so callers holding the previous s.pix never race
-	// against the decoder's ring buffer, with zero heap allocations after warmup.
-	if len(s.spare) != len(f.Pix) {
-		s.spare = make([]byte, len(f.Pix))
+	if cap(s.pix) < len(f.Pix) {
+		s.pix = make([]byte, len(f.Pix))
+	} else {
+		s.pix = s.pix[:len(f.Pix)]
 	}
-	copy(s.spare, f.Pix)
-	s.pix, s.spare = s.spare, s.pix
+	copy(s.pix, f.Pix)
 	s.stream, s.width, s.height = f.Stream, f.Width, f.Height
 	out := DecodedFrame{
 		CameraID: f.CameraID,
 		Stream:   s.stream,
 		Width:    s.width,
 		Height:   s.height,
-		Pix:      s.pix,
 	}
 	p.mu.Unlock()
 	if p.onFrame != nil {
@@ -816,12 +897,15 @@ func (p *DecoderPool) runSingleWithUpgrade(ctx context.Context, target DecoderTa
 				cancelSub()
 			}
 			p.handleFrame(f)
-		}, func(inDur time.Duration, isOutput bool) {
+		}, func(kind DecodeMetricKind, dur time.Duration) {
 			monMu.Lock()
-			if isOutput {
+			switch kind {
+			case MetricInput:
+				mon.RecordInput(p.now(), dur)
+			case MetricOutput:
 				mon.RecordOutput(p.now())
-			} else {
-				mon.RecordInput(p.now(), inDur)
+			case MetricReconnect:
+				mon.ResetConnection(p.now())
 			}
 			monMu.Unlock()
 		})

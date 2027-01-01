@@ -17,23 +17,26 @@ const (
 	WakeSleepTimeout = 10 * time.Minute
 	// TTY1ReturnTimeout is the idle timeout on tty1 (with uid == 0) before returning to tty8.
 	TTY1ReturnTimeout = 5 * time.Minute
+	// TTY1InitialIdleTimeout prevents startup/restarts from yanking someone mid-typing on tty1.
+	TTY1InitialIdleTimeout = 60 * time.Second
 
-	defaultPollInterval    = 2 * time.Second
-	defaultVTPollInterval  = 100 * time.Millisecond
-	defaultFrameInterval   = 33 * time.Millisecond // ~30 fps flush ceiling
-	defaultNoFBRetryLimit  = 3
+	defaultPollInterval   = 2 * time.Second
+	defaultVTPollInterval = 100 * time.Millisecond
+	defaultFrameInterval  = 33 * time.Millisecond // ~30 fps flush ceiling
+	defaultNoFBRetryLimit = 3
 )
 
 // ControllerOptions configures a Controller (defaults are used for zero values).
 type ControllerOptions struct {
-	Now               func() time.Time
-	ControlsTimeout   time.Duration
-	WakeSleepTimeout  time.Duration
-	TTY1ReturnTimeout time.Duration
-	PollInterval      time.Duration
-	VTPollInterval    time.Duration
-	FrameInterval     time.Duration
-	NoFBRetryLimit    int
+	Now                    func() time.Time
+	ControlsTimeout        time.Duration
+	WakeSleepTimeout       time.Duration
+	TTY1ReturnTimeout      time.Duration
+	TTY1InitialIdleTimeout time.Duration
+	PollInterval           time.Duration
+	VTPollInterval         time.Duration
+	FrameInterval          time.Duration
+	NoFBRetryLimit         int
 }
 
 func (o ControllerOptions) withDefaults() ControllerOptions {
@@ -48,6 +51,9 @@ func (o ControllerOptions) withDefaults() ControllerOptions {
 	}
 	if o.TTY1ReturnTimeout <= 0 {
 		o.TTY1ReturnTimeout = TTY1ReturnTimeout
+	}
+	if o.TTY1InitialIdleTimeout <= 0 {
+		o.TTY1InitialIdleTimeout = TTY1InitialIdleTimeout
 	}
 	if o.PollInterval <= 0 {
 		o.PollInterval = defaultPollInterval
@@ -85,9 +91,12 @@ type Controller struct {
 	activeVT   string
 
 	// View and controls state.
-	singleCamID   string // "" in grid mode; camera ID in single-camera mode
-	focusIndex    int    // -1 when hint-only or single mode; 0..n-1 during grid arrow nav
-	controlsUntil time.Time
+	// selectedCameraID persists across 3 s focus timeout and 0/G return from full screen;
+	// focusVisible tracks whether the white focus stroke and footer camera name are drawn.
+	singleCamID      string // "" in grid mode; camera ID in single-camera mode
+	selectedCameraID string // persistent grid selection, independent of focusVisible
+	focusVisible     bool
+	controlsUntil    time.Time
 
 	// Sleep/wake & VT lifecycle state.
 	wasOnWall         bool
@@ -97,7 +106,8 @@ type Controller struct {
 	tty1WaitSince     time.Time
 	noFBCount         int
 
-	// Frame dirty tracking & render pacing.
+	// Frame dirty tracking, compositor-owned frame copies, & render pacing.
+	frameBufs   map[string]DecodedFrame
 	dirtyCh     chan struct{}
 	needRender  bool
 	lastRender  time.Time
@@ -114,8 +124,8 @@ func NewController(hw Hardware, factory DecoderFactory, opts ControllerOptions) 
 		hw:                hw,
 		tr:                tr,
 		opts:              opts.withDefaults(),
-		focusIndex:        -1,
 		wantInitialSwitch: true,
+		frameBufs:         make(map[string]DecodedFrame),
 		dirtyCh:           make(chan struct{}, 1),
 	}
 	c.pool = NewDecoderPool(factory, func(_ DecodedFrame) {
@@ -247,15 +257,17 @@ func (c *Controller) Run(ctx context.Context, events <-chan ServerEvent, keys <-
 func (c *Controller) cleanup() {
 	c.hw.Notify("STOPPING=1")
 	c.pool.StopAll()
+	onTTY8 := c.hw.ActiveVT() == "tty8"
 	if c.fb != nil {
-		if c.sleeping {
+		if c.sleeping && onTTY8 {
 			_ = c.fb.Blank(false)
 		}
 		_ = c.fb.Close()
 		c.fb = nil
 	}
 	c.hw.RestoreVT()
-	if c.wasOnWall || c.hw.ActiveVT() == "tty8" {
+	// Check live ActiveVT() only so a user who already switched to tty2 is never pulled to tty1.
+	if c.hw.ActiveVT() == "tty8" {
 		_ = c.hw.SwitchVT(1)
 	}
 }
@@ -301,13 +313,14 @@ func (c *Controller) HandleServerEvent(ctx context.Context, ev ServerEvent, now 
 			}
 		}
 
-		// If the pinned single camera was removed, return to grid mode.
+		// If the pinned single camera or selected camera was removed, clear it cleanly.
 		if c.singleCamID != "" && c.cameraIndex(c.singleCamID) < 0 {
 			c.singleCamID = ""
-			c.focusIndex = -1
+			c.focusVisible = false
 		}
-		if c.focusIndex >= len(c.serverState.Cameras) {
-			c.focusIndex = -1
+		if c.selectedCameraID != "" && c.cameraIndex(c.selectedCameraID) < 0 {
+			c.selectedCameraID = ""
+			c.focusVisible = false
 		}
 
 		// Switching mode to "always" wakes immediately; switching from "off" to "wake" starts awake.
@@ -366,7 +379,8 @@ func (c *Controller) HandleKey(ctx context.Context, key KeyEvent, now time.Time)
 		idx := key.Digit - 1
 		if idx >= 0 && idx < n {
 			c.singleCamID = c.serverState.Cameras[idx].ID
-			c.focusIndex = -1
+			c.selectedCameraID = c.singleCamID
+			c.focusVisible = false
 			c.controlsUntil = now.Add(c.opts.ControlsTimeout)
 			c.reconcileDecoders(ctx)
 			c.renderIfActive(now)
@@ -377,9 +391,15 @@ func (c *Controller) HandleKey(ctx context.Context, key KeyEvent, now time.Time)
 
 	case KeyGrid:
 		if n >= 2 {
-			c.singleCamID = ""
-			c.focusIndex = -1
-			c.reconcileDecoders(ctx)
+			if c.singleCamID != "" {
+				// Restore selection to the camera just viewed in full screen.
+				c.selectedCameraID = c.singleCamID
+				c.singleCamID = ""
+				c.focusVisible = true
+				c.reconcileDecoders(ctx)
+			} else if c.cameraIndex(c.selectedCameraID) >= 0 {
+				c.focusVisible = true
+			}
 		}
 		c.controlsUntil = now.Add(c.opts.ControlsTimeout)
 		c.renderIfActive(now)
@@ -396,33 +416,39 @@ func (c *Controller) HandleKey(ctx context.Context, key KeyEvent, now time.Time)
 			}
 			next := (cur + delta + n) % n
 			c.singleCamID = c.serverState.Cameras[next].ID
-			c.focusIndex = -1
+			c.selectedCameraID = c.singleCamID
+			c.focusVisible = false
 			c.controlsUntil = now.Add(c.opts.ControlsTimeout)
 			c.reconcileDecoders(ctx)
 			c.renderIfActive(now)
 		} else {
 			// Grid mode: move focus stroke + show footer WITHOUT restarting any decoder!
-			if c.focusIndex < 0 {
+			cur := c.cameraIndex(c.selectedCameraID)
+			var next int
+			if cur < 0 {
 				if key.Kind == KeyLeft {
-					c.focusIndex = n - 1
+					next = n - 1
 				} else {
-					c.focusIndex = 0
+					next = 0
 				}
 			} else {
-				c.focusIndex = (c.focusIndex + delta + n) % n
+				next = (cur + delta + n) % n
 			}
+			c.selectedCameraID = c.serverState.Cameras[next].ID
+			c.focusVisible = true
 			c.controlsUntil = now.Add(c.opts.ControlsTimeout)
 			c.renderIfActive(now)
 		}
 
 	case KeyEnter:
 		if !inSingle {
-			idx := c.focusIndex
-			if idx < 0 || idx >= n {
+			idx := c.cameraIndex(c.selectedCameraID)
+			if idx < 0 {
 				idx = 0
 			}
 			c.singleCamID = c.serverState.Cameras[idx].ID
-			c.focusIndex = -1
+			c.selectedCameraID = c.singleCamID
+			c.focusVisible = false
 			c.controlsUntil = now.Add(c.opts.ControlsTimeout)
 			c.reconcileDecoders(ctx)
 			c.renderIfActive(now)
@@ -438,12 +464,13 @@ func (c *Controller) HandleKey(ctx context.Context, key KeyEvent, now time.Time)
 }
 
 // HandleControlsExpiry crisply hides temporary controls in one frame with no decoder restart.
+// selectedCameraID is preserved so pressing Enter later still opens the selected camera.
 func (c *Controller) HandleControlsExpiry(now time.Time) {
 	if c.controlsUntil.IsZero() || now.Before(c.controlsUntil) {
 		return
 	}
 	c.controlsUntil = time.Time{}
-	c.focusIndex = -1
+	c.focusVisible = false
 	c.renderIfActive(now)
 }
 
@@ -542,11 +569,18 @@ func (c *Controller) maybeReturnFromTTY1(ctx context.Context, now time.Time) {
 		return
 	}
 	if c.wantInitialSwitch {
+		// Never yank someone mid-typing at the tty1 login prompt on startup, restart, or mode change.
+		if !st.Atime.IsZero() {
+			age := now.Sub(st.Atime)
+			if age >= -time.Second && age < c.opts.TTY1InitialIdleTimeout {
+				return
+			}
+		}
 		c.switchAndEnterWall(ctx, now)
 		return
 	}
 	idleSince := c.tty1WaitSince
-	if st.Atime.After(idleSince) {
+	if !st.Atime.IsZero() && st.Atime.After(idleSince) && !st.Atime.After(now.Add(time.Second)) {
 		idleSince = st.Atime
 	}
 	if !idleSince.IsZero() && now.Sub(idleSince) >= c.opts.TTY1ReturnTimeout {
@@ -588,7 +622,7 @@ func (c *Controller) enterWallOnTTY8(ctx context.Context, now time.Time) {
 	c.wantInitialSwitch = false
 	c.sleeping = false
 	c.lastWakeActivity = now
-	c.focusIndex = -1
+	c.focusVisible = false
 	c.controlsUntil = now.Add(c.opts.ControlsTimeout)
 	c.reconcileDecoders(ctx)
 	c.renderIfActive(now)
@@ -596,16 +630,18 @@ func (c *Controller) enterWallOnTTY8(ctx context.Context, now time.Time) {
 
 func (c *Controller) leaveWallToTTY1(now time.Time) {
 	c.pool.StopAll()
-	if c.sleeping && c.fb != nil {
+	if c.sleeping && c.fb != nil && c.hw.ActiveVT() == "tty8" {
 		_ = c.fb.Blank(false)
 	}
 	c.sleeping = false
 	c.wasOnWall = false
 	c.wantInitialSwitch = false
 	c.controlsUntil = time.Time{}
-	c.focusIndex = -1
+	c.focusVisible = false
 	c.tty1WaitSince = now
-	_ = c.hw.SwitchVT(1)
+	if c.hw.ActiveVT() == "tty8" {
+		_ = c.hw.SwitchVT(1)
+	}
 	c.activeVT = c.hw.ActiveVT()
 }
 
@@ -613,8 +649,9 @@ func (c *Controller) deactivateWall() {
 	c.pool.StopAll()
 	c.sleeping = false
 	c.controlsUntil = time.Time{}
-	c.focusIndex = -1
-	onTTY8 := c.wasOnWall || c.hw.ActiveVT() == "tty8"
+	c.focusVisible = false
+	// Check live ActiveVT() only (never stale wasOnWall) so a user on tty2 is never pulled to tty1.
+	onTTY8 := c.hw.ActiveVT() == "tty8"
 	if c.fb != nil {
 		if onTTY8 {
 			_ = c.fb.Blank(false)
@@ -632,7 +669,7 @@ func (c *Controller) deactivateWall() {
 func (c *Controller) sleepDisplay() {
 	c.sleeping = true
 	c.controlsUntil = time.Time{}
-	c.focusIndex = -1
+	c.focusVisible = false
 	c.pool.StopAll()
 	if c.fb != nil && c.hw.ActiveVT() == "tty8" {
 		_ = c.fb.ClearBlack()
@@ -770,10 +807,13 @@ func (c *Controller) reconcileDecoders(ctx context.Context) {
 	c.pool.Reconcile(ctx, c.desiredDecoderTargets())
 }
 
-// CurrentScene builds the Scene snapshot for composition (also exposed for tests).
+// CurrentScene builds the Scene snapshot for composition using genuinely immutable frame copies.
 func (c *Controller) CurrentScene(now time.Time) Scene {
+	return c.buildScene(now, c.pool.SnapshotFrames())
+}
+
+func (c *Controller) buildScene(now time.Time, frames map[string]DecodedFrame) Scene {
 	cams := c.serverState.Cameras
-	frames := c.pool.SnapshotFrames()
 	renders := make([]CameraRender, len(cams))
 	for i, cam := range cams {
 		r := CameraRender{
@@ -798,8 +838,10 @@ func (c *Controller) CurrentScene(now time.Time) Scene {
 	}
 	controls := !c.controlsUntil.IsZero() && now.Before(c.controlsUntil)
 	focus := -1
-	if controls && singleIdx < 0 && c.focusIndex >= 0 && c.focusIndex < len(cams) {
-		focus = c.focusIndex
+	if controls && singleIdx < 0 && c.focusVisible {
+		if idx := c.cameraIndex(c.selectedCameraID); idx >= 0 {
+			focus = idx
+		}
 	}
 	return Scene{
 		Cameras:         renders,
@@ -819,7 +861,8 @@ func (c *Controller) renderIfActive(now time.Time) {
 		c.needRender = false
 		return
 	}
-	Compose(c.canvas, c.tr, c.CurrentScene(now))
+	c.pool.CopyFramesInto(c.frameBufs)
+	Compose(c.canvas, c.tr, c.buildScene(now, c.frameBufs))
 	if c.hw.ActiveVT() != "tty8" {
 		c.needRender = false
 		return

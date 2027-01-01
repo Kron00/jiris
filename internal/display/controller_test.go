@@ -343,7 +343,7 @@ func TestControllerStateMachineControlsSleepAutoReturnAndGating(t *testing.T) {
 		activeMu sync.Mutex
 		active   = map[string]int{}
 	)
-	factory := func(ctx context.Context, camID, stream string, w, h int, onFrame func(DecodedFrame), _ func(time.Duration, bool)) error {
+	factory := func(ctx context.Context, camID, stream string, w, h int, onFrame func(DecodedFrame), _ MetricFunc) error {
 		starts.Add(1)
 		activeMu.Lock()
 		active[camID]++
@@ -432,12 +432,12 @@ func TestControllerStateMachineControlsSleepAutoReturnAndGating(t *testing.T) {
 		t.Fatalf("focus/footer changes restarted decoders! starts=%d, want %d", starts.Load(), startsAfterLaunch)
 	}
 
-	// 6. Enter opens focused camera (after arrowing to index 1 -> c2); arrows in single mode switch cameras; 1-9 jump; 0/G returns to grid.
-	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyRight}, now) // focus 0
-	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyRight}, now) // focus 1
+	// 6. Step 5 left c1 (index 0) selected across the 3 s controls expiry.
+	// One Right moves to c2 (index 1); Enter opens c2; arrows in single mode switch cameras; 1-9 jump; 0/G returns to grid.
+	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyRight}, now) // c1 -> c2 (index 1)
 	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyEnter}, now) // single c2
 	if sc := ctrl.CurrentScene(now); sc.SingleIndex != 1 || !sc.ControlsVisible {
-		t.Fatalf("after Enter on focus 1: %+v", sc)
+		t.Fatalf("after Enter on focus 1: single=%d controls=%v focus=%d", sc.SingleIndex, sc.ControlsVisible, sc.FocusIndex)
 	}
 	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyRight}, now) // single c3
 	if sc := ctrl.CurrentScene(now); sc.SingleIndex != 2 {
@@ -570,7 +570,7 @@ func TestControllerMissingFramebufferExitsCleanly(t *testing.T) {
 	hw.noFB = true
 	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 
-	ctrl, err := NewController(hw, func(context.Context, string, string, int, int, func(DecodedFrame), func(time.Duration, bool)) error {
+	ctrl, err := NewController(hw, func(context.Context, string, string, int, int, func(DecodedFrame), MetricFunc) error {
 		return nil
 	}, ControllerOptions{Now: func() time.Time { return now }, NoFBRetryLimit: 2})
 	if err != nil {
@@ -590,5 +590,167 @@ func TestControllerMissingFramebufferExitsCleanly(t *testing.T) {
 	}
 	if hw.ActiveVT() != "tty1" {
 		t.Fatalf("missing /dev/fb0 switched away from tty1: active=%s", hw.ActiveVT())
+	}
+}
+
+func TestControllerNeverPullsUserOffTTY2(t *testing.T) {
+	hw := newFakeHW()
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	ctrl, err := NewController(hw, func(ctx context.Context, _, _ string, _, _ int, _ func(DecodedFrame), _ MetricFunc) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}, ControllerOptions{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl.connected = true
+	ctrl.activeVT = "tty1"
+
+	ctx := t.Context()
+	cams := []CameraInfo{{ID: "c1", Name: "Driveway", Online: true}}
+	ctrl.HandleServerEvent(ctx, ServerEvent{State: &DisplayState{Mode: "always", SetupReady: true, Cameras: cams}}, now)
+	if hw.ActiveVT() != "tty8" || !ctrl.wasOnWall {
+		t.Fatalf("expected active wall on tty8, active=%s wasOnWall=%v", hw.ActiveVT(), ctrl.wasOnWall)
+	}
+
+	// Simulate user switching directly to tty2 via Ctrl+Alt+F2 BEFORE the 100 ms VT poll ran
+	// (so ctrl.wasOnWall is STILL stale true while hw.ActiveVT() is live "tty2").
+	hw.mu.Lock()
+	hw.activeVT = "tty2"
+	hw.switches = nil
+	hw.mu.Unlock()
+
+	// 1. deactivateWall() (triggered by mode=off) must NOT pull user from tty2 to tty1.
+	ctrl.HandleServerEvent(ctx, ServerEvent{State: &DisplayState{Mode: "off", SetupReady: true, Cameras: cams}}, now.Add(50*time.Millisecond))
+	hw.mu.Lock()
+	gotVT := hw.activeVT
+	gotSwitches := slices.Clone(hw.switches)
+	hw.mu.Unlock()
+	if gotVT != "tty2" || len(gotSwitches) != 0 {
+		t.Fatalf("deactivateWall pulled user off tty2! active=%s switches=%v", gotVT, gotSwitches)
+	}
+
+	// Re-enter wall, move user to tty2 again with stale wasOnWall=true, and test cleanup().
+	hw.mu.Lock()
+	hw.activeVT = "tty1"
+	hw.mu.Unlock()
+	ctrl.HandleServerEvent(ctx, ServerEvent{State: &DisplayState{Mode: "always", SetupReady: true, Cameras: cams}}, now.Add(time.Second))
+	if hw.ActiveVT() != "tty8" {
+		t.Fatalf("expected return to tty8, active=%s", hw.ActiveVT())
+	}
+	hw.mu.Lock()
+	hw.activeVT = "tty2"
+	hw.switches = nil
+	hw.mu.Unlock()
+
+	ctrl.cleanup()
+	hw.mu.Lock()
+	gotVT = hw.activeVT
+	gotSwitches = slices.Clone(hw.switches)
+	hw.mu.Unlock()
+	if gotVT != "tty2" || len(gotSwitches) != 0 {
+		t.Fatalf("cleanup pulled user off tty2! active=%s switches=%v", gotVT, gotSwitches)
+	}
+}
+
+func TestControllerInitialSwitchRespectsRecentTTY1Typing(t *testing.T) {
+	hw := newFakeHW()
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+	// User typed on tty1 10 seconds ago (< 60 s initial idle threshold).
+	hw.tty1Stat = TTYStat{UID: 0, Atime: now.Add(-10 * time.Second)}
+
+	ctrl, err := NewController(hw, func(ctx context.Context, _, _ string, _, _ int, _ func(DecodedFrame), _ MetricFunc) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}, ControllerOptions{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl.connected = true
+	ctrl.activeVT = "tty1"
+	defer ctrl.cleanup()
+
+	ctx := t.Context()
+	cams := []CameraInfo{{ID: "c1", Name: "Driveway", Online: true}}
+
+	// Initial state arrives while user is mid-typing at tty1 login prompt -> MUST NOT switch!
+	ctrl.HandleServerEvent(ctx, ServerEvent{State: &DisplayState{Mode: "always", SetupReady: true, Cameras: cams}}, now)
+	if hw.ActiveVT() != "tty1" {
+		t.Fatalf("initial switch yanked user off tty1 while typing 10s ago! active=%s", hw.ActiveVT())
+	}
+
+	// Still under 60 s (50 s since atime) -> MUST still stay on tty1.
+	now = now.Add(40 * time.Second)
+	ctrl.StepVTAndTimers(ctx, now)
+	if hw.ActiveVT() != "tty1" {
+		t.Fatalf("initial switch yanked user off tty1 at 50s idle! active=%s", hw.ActiveVT())
+	}
+
+	// Once 60+ s idle with uid == 0 -> switches cleanly to tty8.
+	now = now.Add(15 * time.Second) // 65 s since atime
+	ctrl.StepVTAndTimers(ctx, now)
+	if hw.ActiveVT() != "tty8" {
+		t.Fatalf("expected switch to tty8 after 65s idle on tty1, active=%s", hw.ActiveVT())
+	}
+}
+
+func TestControllerSelectionPersistsAcrossTimeoutAndGridReturn(t *testing.T) {
+	hw := newFakeHW()
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	ctrl, err := NewController(hw, func(ctx context.Context, _, _ string, _, _ int, _ func(DecodedFrame), _ MetricFunc) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}, ControllerOptions{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrl.connected = true
+	ctrl.activeVT = "tty1"
+	defer ctrl.cleanup()
+
+	ctx := t.Context()
+	cams := []CameraInfo{
+		{ID: "c1", Name: "Cam 1", Online: true},
+		{ID: "c2", Name: "Cam 2", Online: true},
+		{ID: "c3", Name: "Cam 3", Online: true},
+	}
+	ctrl.HandleServerEvent(ctx, ServerEvent{State: &DisplayState{Mode: "always", SetupReady: true, Cameras: cams}}, now)
+	if hw.ActiveVT() != "tty8" {
+		t.Fatalf("expected tty8, got %s", hw.ActiveVT())
+	}
+
+	// Flow A: Select camera 2 -> wait > 3 s so focus hides -> press Enter -> MUST open camera 2!
+	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyRight}, now) // c1 (index 0)
+	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyRight}, now) // c2 (index 1)
+	if sc := ctrl.CurrentScene(now); sc.FocusIndex != 1 || !sc.ControlsVisible {
+		t.Fatalf("expected focus on camera 2 (index 1), got %+v", sc)
+	}
+	now = now.Add(4 * time.Second)
+	ctrl.HandleControlsExpiry(now)
+	if sc := ctrl.CurrentScene(now); sc.ControlsVisible || sc.FocusIndex != -1 {
+		t.Fatalf("expected focus hidden after 3 s timeout, got %+v", sc)
+	}
+	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyEnter}, now)
+	if sc := ctrl.CurrentScene(now); sc.SingleIndex != 1 {
+		t.Fatalf("Enter after 3 s focus timeout opened index %d, want camera 2 (index 1)", sc.SingleIndex)
+	}
+
+	// Flow B: Open camera 3 -> press 0 (grid) -> selection stays on camera 3; Enter reopens camera 3!
+	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyDigit, Digit: 3}, now)
+	if sc := ctrl.CurrentScene(now); sc.SingleIndex != 2 {
+		t.Fatalf("digit 3 opened index %d, want 2", sc.SingleIndex)
+	}
+	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyGrid}, now)
+	if sc := ctrl.CurrentScene(now); sc.SingleIndex != -1 || sc.FocusIndex != 2 || !sc.ControlsVisible {
+		t.Fatalf("0/G from camera 3 did not restore camera 3 selection in grid: %+v", sc)
+	}
+	// Even after focus hides again at 3 s, Enter still reopens camera 3.
+	now = now.Add(4 * time.Second)
+	ctrl.HandleControlsExpiry(now)
+	ctrl.HandleKey(ctx, KeyEvent{Kind: KeyEnter}, now)
+	if sc := ctrl.CurrentScene(now); sc.SingleIndex != 2 {
+		t.Fatalf("Enter after returning from camera 3 opened index %d, want camera 3 (index 2)", sc.SingleIndex)
 	}
 }
