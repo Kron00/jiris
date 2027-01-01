@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/jpeg"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -34,6 +36,28 @@ func block(p []byte, width, x, y, size, level int) {
 	for dy := range size {
 		for dx := range size * 3 {
 			p[((y+dy)*width+x)*3+dx] = byte(level)
+		}
+	}
+}
+
+func paintYUV(width, height, level int) []byte {
+	ySize := width * height
+	uvSize := (width / 2) * (height / 2)
+	p := make([]byte, ySize+2*uvSize)
+	for i := range ySize {
+		p[i] = byte(level + i*7%5)
+	}
+	for i := ySize; i < len(p); i++ {
+		p[i] = 128
+	}
+	return p
+}
+
+func rectYUV(p []byte, width, x, y, w, h, level int) {
+	for dy := range h {
+		row := p[(y+dy)*width+x:]
+		for dx := range w {
+			row[dx] = byte(level)
 		}
 	}
 }
@@ -67,6 +91,77 @@ func TestMotion(t *testing.T) {
 		if see(paint(320, 180, 160)) {
 			t.Fatal("a lamp is not motion")
 		}
+	}
+}
+
+func TestMotionROIMultiCluster(t *testing.T) {
+	m := newMotion(1280, 720, model.MotionSettings{Enabled: true, Sensitivity: 50})
+	bg := paintYUV(1280, 720, 50)
+	for range 10 {
+		if mr := m.lookY(bg[:1280*720], 1280); mr.moved || mr.wake {
+			t.Fatal("static background triggered motion")
+		}
+	}
+	// Two widely separated moving subjects (e.g. swaying bush left + distant person right)
+	// must stay two distinct compact ROIs instead of one giant full-frame bounding box.
+	frame := paintYUV(1280, 720, 50)
+	rectYUV(frame, 1280, 100, 300, 48, 64, 210)
+	rectYUV(frame, 1280, 1020, 260, 32, 64, 210)
+	mr := m.lookY(frame[:1280*720], 1280)
+	if !mr.wake {
+		t.Fatal("coherent motion should wake on frame 1")
+	}
+	if mr.moved {
+		t.Fatal("sustained moved should still require streak >= 2")
+	}
+	if len(mr.blobs) != 2 {
+		t.Fatalf("expected 2 separate motion blobs, got %d: %+v", len(mr.blobs), mr.blobs)
+	}
+	rois := roiRects(mr.blobs, 1280, 720, 320, 320)
+	if len(rois) != 2 {
+		t.Fatalf("expected 2 compact ROIs, got %d: %+v", len(rois), rois)
+	}
+	for _, r := range rois {
+		if r.Dx() >= 1280*82/100 {
+			t.Fatalf("ROI expanded too wide: %+v", r)
+		}
+	}
+	// Second frame confirms sustained motion.
+	mr2 := m.lookY(frame[:1280*720], 1280)
+	if !mr2.moved {
+		t.Fatal("second motion frame did not set moved=true")
+	}
+}
+
+func TestRemapAndMergeClippedFragment(t *testing.T) {
+	// Full frame detects a large person; ROI cuts across their torso (clipped on interior edge)
+	// AND also finds a distant person missed by full frame.
+	full := []detect.Box{
+		{Label: "person", Score: 0.85, Box: [4]float64{0.10, 0.20, 0.25, 0.60}},
+	}
+	roi := image.Rect(200, 100, 560, 460) // on 1280x720: x=[0.156, 0.4375], y=[0.139, 0.639]
+	roiBoxes := []detect.Box{
+		// Clipped torso fragment touching left interior edge of crop (bx=0.0) -> overlaps full-frame person.
+		{Label: "person", Score: 0.88, Box: [4]float64{0.0, 0.15, 0.45, 0.70}},
+		// Small distant person cleanly inside the right side of the crop.
+		{Label: "person", Score: 0.82, Box: [4]float64{0.65, 0.30, 0.15, 0.35}},
+	}
+	merged := remapAndMerge(full, []roiDetections{{roi: roi, boxes: roiBoxes}}, 1280, 720)
+	if len(merged) != 2 {
+		t.Fatalf("expected 2 merged persons (unclipped full + distant ROI), got %d: %+v", len(merged), merged)
+	}
+	// Verify full-frame person geometry survived intact and distant person mapped into [0.30..0.44].
+	foundFull, foundDistant := false, false
+	for _, b := range merged {
+		if math.Abs(b.Box[0]-0.10) < 0.01 && math.Abs(b.Box[2]-0.25) < 0.01 {
+			foundFull = true
+		}
+		if b.Box[0] > 0.30 && b.Box[0] < 0.40 && b.Box[2] < 0.10 {
+			foundDistant = true
+		}
+	}
+	if !foundFull || !foundDistant {
+		t.Fatalf("unexpected merged boxes: %+v", merged)
 	}
 }
 
@@ -133,6 +228,36 @@ func TestTracker(t *testing.T) {
 	}
 }
 
+func TestTrackerFastConfirmAndOcclusion(t *testing.T) {
+	k := &tracker{}
+	now := time.Now()
+	// Single-frame hallucination must never fire.
+	live, _ := k.add([]detect.Box{box("person", 0.95, 0.1, 0.3)}, now)
+	if len(live) != 0 {
+		t.Fatalf("1-frame glitch fired: %+v", live)
+	}
+	// Second high-confidence hit confirms immediately (hit #2).
+	now = now.Add(80 * time.Millisecond)
+	live, _ = k.add([]detect.Box{box("person", 0.85, 0.14, 0.3)}, now)
+	if len(live) != 1 {
+		t.Fatalf("high-confidence person should confirm on hit #2, got %d", len(live))
+	}
+	ev := &model.Event{ID: "p1"}
+	live[0].event = ev
+	// Fast runner moves steadily, disappears behind a pillar for 240ms, and reappears ahead:
+	// velocity prediction keeps it attached to the exact same track/event.
+	now = now.Add(80 * time.Millisecond)
+	k.add([]detect.Box{box("person", 0.85, 0.18, 0.3)}, now)
+	now = now.Add(80 * time.Millisecond)
+	k.add([]detect.Box{box("person", 0.85, 0.22, 0.3)}, now)
+	// Occluded for 240ms (3 missed frames).
+	now = now.Add(240 * time.Millisecond)
+	live, _ = k.add([]detect.Box{box("person", 0.85, 0.34, 0.3)}, now)
+	if len(live) != 1 || live[0].event != ev {
+		t.Fatalf("track split across short occlusion: %+v", live)
+	}
+}
+
 func TestABoxStaysInThePicture(t *testing.T) {
 	if b, ok := tidy([4]float64{-0.25, 0.5, 0.5, 0.75}); !ok || b != [4]float64{0, 0.5, 0.25, 0.5} {
 		t.Fatal(b)
@@ -140,6 +265,19 @@ func TestABoxStaysInThePicture(t *testing.T) {
 	if _, ok := tidy([4]float64{1.1, 0, 0.5, 0.1}); ok {
 		t.Fatal("a box outside of the picture")
 	}
+}
+
+// isTestSrc2FullFrame distinguishes the full testsrc2 picture (red bottom-left + cyan top-right)
+// from interior motion-ROI crops so the pixel-blind fake detector does not invent phantom people
+// inside cropped test-pattern widgets.
+func isTestSrc2FullFrame(rgb []byte, w, h int) bool {
+	if len(rgb) < w*h*3 {
+		return false
+	}
+	tr := (2*w + (w - 3)) * 3
+	bl := ((h-3)*w + 2) * 3
+	return rgb[tr] < 80 && rgb[tr+1] > 180 && rgb[tr+2] > 180 &&
+		rgb[bl] > 180 && rgb[bl+1] < 80 && rgb[bl+2] < 80
 }
 
 // fakeDetector finds a person who walks through the picture.
@@ -158,6 +296,7 @@ func fakeDetector(t *testing.T, path string) (pictures *atomic.Int32) {
 		t.Cleanup(func() { conn.Close() })
 		fmt.Fprintln(conn, `{"active":"cpu","model":"fake","width":300,"height":300,"labels":["person"],"detectors":[{"id":"cpu","kind":"cpu","name":"Fake","state":"ready","problem":null,"ms":1}]}`)
 		r := bufio.NewReader(conn)
+		var buf []byte
 		for {
 			line, err := r.ReadBytes('\n')
 			if err != nil {
@@ -170,14 +309,84 @@ func fakeDetector(t *testing.T, path string) (pictures *atomic.Int32) {
 			if json.Unmarshal(line, &in) != nil || in.ID == nil {
 				continue
 			}
-			if _, err := io.CopyN(io.Discard, r, int64(in.Width*in.Height*3)); err != nil {
+			need := in.Width * in.Height * 3
+			if len(buf) < need {
+				buf = make([]byte, need)
+			}
+			if _, err := io.ReadFull(r, buf[:need]); err != nil {
 				return
+			}
+			if !isTestSrc2FullFrame(buf[:need], in.Width, in.Height) {
+				fmt.Fprintf(conn, `{"id":%d,"ms":1,"boxes":[]}`+"\n", *in.ID)
+				continue
 			}
 			n := pictures.Add(1)
 			fmt.Fprintf(conn, `{"id":%d,"ms":1,"boxes":[{"label":"person","score":0.9,"box":[%f,0.4,0.1,0.3]},{"label":"dog","score":0.2,"box":[0.1,0.4,0.1,0.1]}]}`+"\n", *in.ID, 0.05+float64(n%40)*0.02)
 		}
 	}()
 	return pictures
+}
+
+// pixelAwareDetector behaves like a Coral 320x320 detector: it finds a bright person silhouette
+// ONLY when the bright patch in the received 320x320 image is large enough (>= minW x minH pixels),
+// proving that full-frame squishing misses distant people while motion-guided ROI crops catch them.
+func pixelAwareDetector(t *testing.T, path string, minW, minH int) (calls *atomic.Int32) {
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	calls = &atomic.Int32{}
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		t.Cleanup(func() { conn.Close() })
+		fmt.Fprintln(conn, `{"active":"coral_usb","model":"mobiledet-320","width":320,"height":320,"labels":["person"],"detectors":[{"id":"coral_usb:0","kind":"coral_usb","name":"Fake Coral","state":"ready","problem":null,"ms":10}]}`)
+		r := bufio.NewReader(conn)
+		buf := make([]byte, 320*320*3)
+		for {
+			line, err := r.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var in struct {
+				ID            *uint64
+				Width, Height int
+			}
+			if json.Unmarshal(line, &in) != nil || in.ID == nil {
+				continue
+			}
+			need := in.Width * in.Height * 3
+			if len(buf) < need {
+				buf = make([]byte, need)
+			}
+			if _, err := io.ReadFull(r, buf[:need]); err != nil {
+				return
+			}
+			calls.Add(1)
+			minX, minY, maxX, maxY := in.Width, in.Height, -1, -1
+			for y := range in.Height {
+				row := buf[y*in.Width*3:]
+				for x := range in.Width {
+					if row[x*3] > 160 {
+						minX, minY = min(minX, x), min(minY, y)
+						maxX, maxY = max(maxX, x), max(maxY, y)
+					}
+				}
+			}
+			bw, bh := maxX-minX+1, maxY-minY+1
+			if maxX >= 0 && bw >= minW && bh >= minH {
+				fmt.Fprintf(conn, `{"id":%d,"ms":10,"boxes":[{"label":"person","score":0.88,"box":[%.4f,%.4f,%.4f,%.4f]}]}`+"\n",
+					*in.ID, float64(minX)/float64(in.Width), float64(minY)/float64(in.Height),
+					float64(bw)/float64(in.Width), float64(bh)/float64(in.Height))
+			} else {
+				fmt.Fprintf(conn, `{"id":%d,"ms":10,"boxes":[]}`+"\n", *in.ID)
+			}
+		}
+	}()
+	return calls
 }
 
 // seen collects the events of a real camera stream for some seconds.
@@ -261,5 +470,163 @@ func TestWithoutADetectorThereIsMotion(t *testing.T) {
 	events, _, _ := seen(t, false, func(*model.Camera) {}, 7*time.Second)
 	if len(events["started"]) != 1 || events["started"][0].Label != "motion" || len(events["ended"]) != 1 {
 		t.Fatalf("%+v", events)
+	}
+}
+
+// TestMotionROICatchesDistantPerson proves end-to-end that a tiny distant person (24x48 px on
+// 1280x720 = 6x21 px when squished to 320x320) is missed on full-frame Coral input yet caught
+// immediately via our motion-guided ROI crop with accurate remapped full-frame coordinates.
+func TestMotionROICatchesDistantPerson(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "jiris.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	sockPath := filepath.Join(dir, "detect.sock")
+	// Require >= 16x32 pixels in 320x320 input: full-frame gives 6x21 (missed!), ROI crop gives ~32x64 (caught!).
+	pixelAwareDetector(t, sockPath, 16, 32)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	client := &detect.Client{Path: sockPath}
+	go client.Run(ctx)
+	for client.Status().Active == "" {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	mgr := &cameras.Manager{Store: db, Folder: t.TempDir()}
+	if err := mgr.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var started []model.Event
+	var firstAt time.Time
+	var thumbReady bool
+	w := &Watcher{
+		Store:    db,
+		Cameras:  mgr,
+		Detector: client,
+		Folder:   filepath.Join(dir, "events"),
+	}
+	if err := w.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	w.Notify = func(kind string, e model.Event) {
+		if kind == "started" {
+			mu.Lock()
+			if firstAt.IsZero() {
+				firstAt = time.Now()
+				_, err := os.Stat(w.Picture(e.ID))
+				thumbReady = err == nil
+			}
+			started = append(started, e)
+			mu.Unlock()
+		}
+	}
+
+	c := model.NewCamera("cam1")
+	c.Record.Mode = "off"
+	f := frame{width: 1280, height: 720, high: 720}
+	l := newLook(w, c, f)
+	defer func() {
+		l.close()
+		w.Wait()
+	}()
+
+	bg := paintYUV(1280, 720, 50)
+	base := time.Now().Add(-3 * time.Second)
+	for i := range 8 {
+		l.pictureYUV(ctx, bg, base.Add(time.Duration(i)*200*time.Millisecond))
+	}
+
+	// Distant person (24x48 px at x=880, y=300) walks slowly right at 15 FPS.
+	appeared := time.Now()
+	for i := range 30 {
+		p := paintYUV(1280, 720, 50)
+		rectYUV(p, 1280, 880+i*4, 300, 24, 48, 220)
+		l.pictureYUV(ctx, p, time.Now())
+		mu.Lock()
+		done := len(started) > 0
+		mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(67 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(started) == 0 {
+		t.Fatal("distant person was not detected via motion ROI")
+	}
+	latency := firstAt.Sub(appeared)
+	t.Logf("distant-person first-frame-to-Notify(started): %v (thumb ready: %v, box: %v)", latency, thumbReady, started[0].Box)
+	if !thumbReady {
+		t.Fatal("event thumbnail was not ready when Notify(started) fired")
+	}
+	if latency > 250*time.Millisecond {
+		t.Fatalf("first-person latency too slow: %v", latency)
+	}
+	// Expected normalized position around x ≈ 880/1280 = 0.6875, y ≈ 300/720 = 0.4167.
+	b := started[0].Box
+	if len(b) != 4 || b[0] < 0.64 || b[0] > 0.76 || b[1] < 0.36 || b[1] > 0.48 {
+		t.Fatalf("remapped distant person box out of expected range: %v", b)
+	}
+}
+
+func BenchmarkMotionLookY320x320(b *testing.B)  { benchmarkMotionLookY(b, 320, 320) }
+func BenchmarkMotionLookY640x360(b *testing.B)  { benchmarkMotionLookY(b, 640, 360) }
+func BenchmarkMotionLookY960x540(b *testing.B)  { benchmarkMotionLookY(b, 960, 540) }
+func BenchmarkMotionLookY1280x720(b *testing.B) { benchmarkMotionLookY(b, 1280, 720) }
+
+func benchmarkMotionLookY(b *testing.B, w, h int) {
+	m := newMotion(w, h, model.MotionSettings{Enabled: true, Sensitivity: 50})
+	p1 := paintYUV(w, h, 60)
+	p2 := paintYUV(w, h, 60)
+	rectYUV(p2, w, w/2, h/2, 32, 48, 200)
+	for range 10 {
+		m.lookY(p1[:w*h], w)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		if i%2 == 0 {
+			m.lookY(p2[:w*h], w)
+		} else {
+			m.lookY(p1[:w*h], w)
+		}
+	}
+}
+
+func BenchmarkCropYUVToRGB320(b *testing.B) {
+	yuv := paintYUV(1280, 720, 110)
+	dst := make([]byte, 320*320*3)
+	roi := image.Rect(400, 200, 720, 520)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		dst = cropYUVToRGB(yuv, 1280, 720, roi, 320, 320, dst)
+	}
+}
+
+func BenchmarkCropYUVToRGB640(b *testing.B) {
+	yuv := paintYUV(1280, 720, 110)
+	dst := make([]byte, 640*640*3)
+	roi := image.Rect(0, 0, 1280, 720)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		dst = cropYUVToRGB(yuv, 1280, 720, roi, 640, 640, dst)
+	}
+}
+
+func BenchmarkEncodeYUVThumbnail640x360(b *testing.B) {
+	yuv := paintYUV(640, 360, 120)
+	box := [4]float64{0.2, 0.2, 0.1, 0.3}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		_ = encodeYUVThumbnail(yuv, 640, 360, 360, box)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -164,11 +165,10 @@ func (c *Client) Configure() {
 // send needs the mutex, so that two requests do not mix.
 func (c *Client) send(parts ...[]byte) error {
 	c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	for _, part := range parts {
-		if _, err := c.conn.Write(part); err != nil {
-			c.conn.Close()
-			return ErrGone
-		}
+	bufs := net.Buffers(parts)
+	if _, err := bufs.WriteTo(c.conn); err != nil {
+		c.conn.Close()
+		return ErrGone
 	}
 	return nil
 }
@@ -198,8 +198,15 @@ func (c *Client) Find(ctx context.Context, width, height int, rgb []byte) ([]Box
 	c.next++
 	id := c.next
 	c.waiting[id] = wait
-	header, _ := json.Marshal(map[string]any{"id": id, "width": width, "height": height})
-	err := c.send(append(header, '\n'), rgb)
+	var buf [64]byte
+	header := append(buf[:0], `{"id":`...)
+	header = strconv.AppendUint(header, id, 10)
+	header = append(header, `,"width":`...)
+	header = strconv.AppendInt(header, int64(width), 10)
+	header = append(header, `,"height":`...)
+	header = strconv.AppendInt(header, int64(height), 10)
+	header = append(header, "}\n"...)
+	err := c.send(header, rgb)
 	c.mutex.Unlock()
 	if err != nil {
 		return nil, err

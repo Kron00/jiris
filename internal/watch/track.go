@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	lost       = 4 * time.Second // without a detection for this long, an object is gone
-	remembered = 24 * time.Hour
+	lost          = 4 * time.Second // without a detection for this long, an object is gone
+	remembered    = 24 * time.Hour
+	fastConfirmAt = 0.72 // confident person/animal score that confirms in 2 frames instead of 3
 )
 
 // Things that a detector mixes up from picture to picture are one group.
@@ -37,6 +38,7 @@ type track struct {
 	group       string
 	votes       map[string]float64 // label to the sum of its scores
 	box, start  [4]float64
+	vx, vy      float64 // smoothed center velocity (normalized units / second)
 	hits        int
 	first, last time.Time
 	still       time.Time // since when it has not moved
@@ -58,6 +60,26 @@ func (t *track) label() string {
 		}
 	}
 	return best
+}
+
+// predicted estimates where this track is at now using damped constant velocity, keeping
+// fast-moving people and cars attached to one track across short occlusions.
+func (t *track) predicted(now time.Time) [4]float64 {
+	if t.hits < 2 {
+		return t.box
+	}
+	dt := min(max(now.Sub(t.last).Seconds(), 0), 0.5)
+	if dt == 0 {
+		return t.box
+	}
+	dx := max(-0.2, min(0.2, t.vx*dt))
+	dy := max(-0.2, min(0.2, t.vy*dt))
+	return [4]float64{
+		max(0, min(1-t.box[2], t.box[0]+dx)),
+		max(0, min(1-t.box[3], t.box[1]+dy)),
+		t.box[2],
+		t.box[3],
+	}
 }
 
 type parked struct {
@@ -98,11 +120,16 @@ func (k *tracker) add(boxes []detect.Box, now time.Time) (live, ended []*track) 
 	}
 	var pairs []pair
 	for _, t := range k.tracks {
+		pred := t.predicted(now)
 		for i, b := range boxes {
 			if group(b.Label) != t.group {
 				continue
 			}
-			if o, d := overlap(t.box, b.Box), distance(t.box, b.Box); o > 0.15 || d < 0.8 {
+			// Match against both last position and velocity-predicted position so sudden stops
+			// and fast sprints both stay linked.
+			o := max(overlap(t.box, b.Box), overlap(pred, b.Box))
+			d := min(distance(t.box, b.Box), distance(pred, b.Box))
+			if o > 0.15 || d < 0.85 {
 				pairs = append(pairs, pair{t, i, o - d/10})
 			}
 		}
@@ -111,7 +138,10 @@ func (k *tracker) add(boxes []detect.Box, now time.Time) (live, ended []*track) 
 		if a.value > b.value {
 			return -1
 		}
-		return 1
+		if a.value < b.value {
+			return 1
+		}
+		return 0
 	})
 	taken, used := map[*track]bool{}, make([]bool, len(boxes))
 	for _, p := range pairs {
@@ -145,11 +175,34 @@ func (k *tracker) add(boxes []detect.Box, now time.Time) (live, ended []*track) 
 		return true
 	})
 	for _, t := range k.tracks {
-		if t.event != nil || t.hits >= 3 && (t.moved || !t.known && !needsMove(t.label())) {
+		// High-confidence sightings confirm on hit #2 (cutting latency in half) while still
+		// rejecting single-frame glitches; lower-confidence detections still wait for hit #3.
+		ready := t.hits >= 3 || (t.hits >= 2 && t.best.Score >= fastConfirmAt)
+		if t.event != nil || ready && (t.moved || !t.known && !needsMove(t.label())) {
 			live = append(live, t)
 		}
 	}
 	return live, ended
+}
+
+// hasCandidate says whether an unconfirmed track is actively forming (keeps burst FPS on).
+func (k *tracker) hasCandidate(now time.Time) bool {
+	for _, t := range k.tracks {
+		if t.event == nil && now.Sub(t.last) < time.Second && !t.known {
+			return true
+		}
+	}
+	return false
+}
+
+// hasSmallTrack says whether an active small/distant subject is being tracked.
+func (k *tracker) hasSmallTrack(now time.Time) bool {
+	for _, t := range k.tracks {
+		if now.Sub(t.last) < 2*time.Second && (t.box[2] < 0.12 || t.box[3] < 0.18) {
+			return true
+		}
+	}
+	return false
 }
 
 // remember where something stood when it was seen last, such as a car that parked.
@@ -175,6 +228,7 @@ func (k *tracker) end(now time.Time) (ended []*track) {
 }
 
 func (t *track) see(b detect.Box, now time.Time, zones []model.Zone) {
+	prevBox, prevTime := t.box, t.last
 	t.hits++
 	t.last = now
 	t.votes[b.Label] += b.Score
@@ -184,11 +238,20 @@ func (t *track) see(b detect.Box, now time.Time, zones []model.Zone) {
 	}
 	if t.hits == 1 {
 		t.box = b.Box
+	} else if dt := now.Sub(prevTime).Seconds(); dt > 0.01 && dt < 2.0 {
+		vx := ((t.box[0] + t.box[2]/2) - (prevBox[0] + prevBox[2]/2)) / dt
+		vy := ((t.box[1] + t.box[3]/2) - (prevBox[1] + prevBox[3]/2)) / dt
+		if t.hits == 2 {
+			t.vx, t.vy = vx, vy
+		} else {
+			t.vx += (vx - t.vx) * 0.4
+			t.vy += (vy - t.vy) * 0.4
+		}
 	}
 	if movedFrom(t.stillBox, t.box) {
 		t.still, t.stillBox = now, t.box
 	}
-	t.moved = t.moved || t.hits >= 3 && movedFrom(t.start, t.box)
+	t.moved = t.moved || t.hits >= 2 && movedFrom(t.start, t.box)
 	// A large object with a good score makes the best picture.
 	value := func(b detect.Box) float64 { return b.Score * (0.3 + min(b.Box[2]*b.Box[3]*10, 1)) }
 	if t.bestAt.IsZero() || value(b) > value(t.best)*1.1 {

@@ -478,15 +478,17 @@ class RealTest(ServerCase):
         done = self.engines(
             "logits = np.full((300, 80), -9.0); boxes = np.zeros((300, 4)) + .1\n"
             "logits[5, 2] = 3; logits[5, 7] = 2; boxes[5] = [.5, .5, .2, .4]\n"   # car, or truck
-            "logits[6, 2] = 1; boxes[6] = [.5, .5, .21, .4]\n"                    # the same car
-            "logits[7, 4] = 9; boxes[7] = [.2, .2, .1, .1]\n"                     # an airplane
-            "logits[8, 0] = 2; boxes[8] = [1, .5, .2, .2]\n"                      # over the edge
+            "logits[6, 7] = 1; boxes[6] = [.5, .5, .21, .4]\n"                   # truck on the same car
+            "logits[7, 4] = 9; boxes[7] = [.2, .2, .1, .1]\n"                    # an airplane
+            "logits[8, 0] = 2; boxes[8] = [1, .5, .2, .2]\n"                     # over the edge
+            "logits[9, 0] = 1.5; boxes[9] = [.5, .5, .2, .4]\n"                  # person overlapping car stays
             "import json; print(json.dumps(engines.dfine(logits, boxes)))\n"
             "print(engines.resize(np.full((416, 416, 3), 7, np.uint8), 640).shape)\n")
         lines = done.stdout.splitlines()
         self.assertEqual(json.loads(lines[0]), [
             {"label": "car", "score": 0.953, "box": [0.4, 0.3, 0.2, 0.4]},
-            {"label": "person", "score": 0.881, "box": [0.9, 0.4, 0.1, 0.2]}], done.stderr)
+            {"label": "person", "score": 0.881, "box": [0.9, 0.4, 0.1, 0.2]},
+            {"label": "person", "score": 0.818, "box": [0.4, 0.3, 0.2, 0.4]}], done.stderr)
         self.assertEqual(lines[1], "(640, 640, 3)")
 
 

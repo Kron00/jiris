@@ -54,26 +54,27 @@ def _load(engines, job):
     raise RuntimeError("; ".join(problems))
 
 
-def _read(stream, n):
-    data = bytearray()
-    while len(data) < n:
-        part = stream.read(n - len(data))
-        if not part:
+def _readinto(stream, buf, n):
+    """Reads exactly n bytes into buf[:n] without extra copies."""
+    view = memoryview(buf)
+    got = 0
+    while got < n:
+        k = stream.readinto(view[got:n])
+        if not k:
             return None
-        data += part
-    return bytes(data)
+        got += k
+    return view[:n]
 
 
 def main():
     job = json.loads(sys.argv[1])
     ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG: do not outlive the server
     # Libraries print to stdout too. Keep the pipe for the answers only.
-    out = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    out = os.fdopen(os.dup(1), "wb", buffering=0)
     os.dup2(2, 1)
 
     def say(message):
-        out.write(json.dumps(message, separators=(",", ":")) + "\n")
-        out.flush()
+        out.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
 
     if job["kind"] == "cpu":
         os.nice(5)
@@ -85,9 +86,16 @@ def main():
         return 1
     say({"ready": {"model": name, "width": engine.size, "height": engine.size,
                    "name": engine.name, "ms": round(ms, 1)}})
-    while head := _read(sys.stdin.buffer, 8):
-        width, height = struct.unpack("<II", head)
-        data = _read(sys.stdin.buffer, width * height * 3)
+    # Read unbuffered directly into reusable bytearrays: zero per-frame copies or allocations.
+    stdin = os.fdopen(sys.stdin.fileno(), "rb", buffering=0, closefd=False)
+    head_buf = bytearray(8)
+    pic_buf = bytearray(engine.size * engine.size * 3)
+    while _readinto(stdin, head_buf, 8) is not None:
+        width, height = struct.unpack("<II", head_buf)
+        need = width * height * 3
+        if len(pic_buf) < need:
+            pic_buf = bytearray(need)
+        data = _readinto(stdin, pic_buf, need)
         if data is None:
             break
         start = time.perf_counter()
