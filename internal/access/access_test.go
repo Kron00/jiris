@@ -192,3 +192,45 @@ func TestParallelGuessesCountToo(t *testing.T) {
 		t.Fatal("passwords checked:", n)
 	}
 }
+
+func TestPictureTokenScopeAndConcurrentCache(t *testing.T) {
+	a, db, now := open(t)
+	ctx := t.Context()
+	u := addUser(t, db, model.User{Username: "sam", Role: "admin"})
+	_, s, err := a.NewToken(ctx, u, "phone", "admin", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			eventID := fmt.Sprintf("evt%d", i)
+			tok, err := a.PictureToken(ctx, s, eventID)
+			if err != nil {
+				t.Errorf("PictureToken: %v", err)
+				return
+			}
+			got, err := a.CheckMedia(ctx, tok, eventID)
+			if err != nil || got.Role != "viewer" || got.TokenID != s.TokenID {
+				t.Errorf("CheckMedia(%s): %v %v", eventID, got, err)
+				return
+			}
+			if _, err := a.CheckMedia(ctx, tok, "other"); !errors.Is(err, ErrWrong) {
+				t.Errorf("token opened another event: %v", err)
+			}
+			if _, err := a.CheckMedia(ctx, tok, ""); !errors.Is(err, ErrWrong) {
+				t.Errorf("picture token opened non-picture media: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+
+	tok, err := a.PictureToken(ctx, s, "evt-exp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(pictureLife + time.Second)
+	if _, err := a.CheckMedia(ctx, tok, "evt-exp"); !errors.Is(err, ErrWrong) {
+		t.Fatalf("expired picture token accepted: %v", err)
+	}
+}

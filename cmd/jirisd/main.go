@@ -14,6 +14,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -82,8 +84,16 @@ func run() error {
 	}
 	secureAddress := env("JIRIS_LISTEN_TLS", ":8481")
 	_, securePort, _ := net.SplitHostPort(secureAddress)
+	var settingsCache settingsBox
+	var alertsPtr atomic.Pointer[alert.Alerts]
 	server := &api.Server{Version: version, Fingerprint: fingerprint, LocalPort: securePort, BoxName: name, Store: db, Access: who, Cameras: manager, Events: events, Data: data,
-		Apply: func(s model.Settings) error { return handOver(data, s) }}
+		Apply: func(s model.Settings) error {
+			settingsCache.set(s)
+			if a := alertsPtr.Load(); a != nil {
+				a.Prewarm()
+			}
+			return handOver(data, s)
+		}}
 	manager.Archive = &archive.Archive{Settings: func(ctx context.Context) (*model.ArchiveSettings, error) {
 		s, err := server.Settings(ctx)
 		return s.Storage.Archive, err
@@ -91,7 +101,7 @@ func run() error {
 	if err := server.First(ctx, env("JIRIS_INITIAL_SETTINGS", filepath.Join(data, "initial-settings.json"))); err != nil {
 		return err
 	}
-	watcher, err := eventsOf(ctx, server, manager, db, data)
+	watcher, err := eventsOf(ctx, server, manager, db, data, &settingsCache, &alertsPtr)
 	if err != nil {
 		return err
 	}
@@ -191,8 +201,44 @@ func listenUnix(path string, mode os.FileMode) (net.Listener, error) {
 	return socket, os.Chmod(path, mode)
 }
 
+// settingsBox serializes reads and updates of the cached box settings so overlapping
+// updates and lazy initial loads cannot overwrite newer settings with stale values.
+type settingsBox struct {
+	mu    sync.RWMutex
+	value *model.Settings
+}
+
+func (b *settingsBox) set(s model.Settings) {
+	b.mu.Lock()
+	copy := s
+	b.value = &copy
+	b.mu.Unlock()
+}
+
+func (b *settingsBox) get(ctx context.Context, load func(context.Context) (model.Settings, error)) (model.Settings, error) {
+	b.mu.RLock()
+	if b.value != nil {
+		s := *b.value
+		b.mu.RUnlock()
+		return s, nil
+	}
+	b.mu.RUnlock()
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.value != nil {
+		return *b.value, nil
+	}
+	s, err := load(ctx)
+	if err == nil {
+		copy := s
+		b.value = &copy
+	}
+	return s, err
+}
+
 // eventsOf starts everything that looks at pictures or acts on them. Recording does not need any of it.
-func eventsOf(ctx context.Context, server *api.Server, manager *cameras.Manager, db *store.Store, data string) (*watch.Watcher, error) {
+func eventsOf(ctx context.Context, server *api.Server, manager *cameras.Manager, db *store.Store, data string, settingsCache *settingsBox, alertsPtr *atomic.Pointer[alert.Alerts]) (*watch.Watcher, error) {
 	server.Detector = &detect.Client{Path: env("JIRIS_DETECT_SOCKET", "/run/jiris-detect/detect.sock"), Order: func() ([]string, string) {
 		d, err := server.Detection(ctx)
 		if err != nil {
@@ -203,8 +249,17 @@ func eventsOf(ctx context.Context, server *api.Server, manager *cameras.Manager,
 	go server.Detector.Run(ctx)
 	server.Strips = &strip.Strips{Folder: filepath.Join(manager.Folder, "strips")}
 	watcher := &watch.Watcher{Store: db, Cameras: manager, Detector: server.Detector, Folder: filepath.Join(data, "events"), Strips: server.Strips}
-	alerts := &alert.Alerts{Store: db, Access: server.Access, Settings: server.Settings, Profile: server.Profile, Picture: watcher.Picture}
+	alerts := &alert.Alerts{
+		Store:  db,
+		Access: server.Access,
+		Settings: func(ctx context.Context) (model.Settings, error) {
+			return settingsCache.get(ctx, server.Settings)
+		},
+		Profile: server.Profile,
+		Picture: watcher.Picture,
+	}
 	alerts.Init()
+	alertsPtr.Store(alerts)
 	go alerts.Run(ctx)
 	watcher.Notify = func(kind string, e model.Event) {
 		e = eventToSend(ctx, db, e)

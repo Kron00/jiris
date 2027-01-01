@@ -1613,3 +1613,177 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     #expect(state.rows.first?.reviewed == true)
     #expect(state.rows.first?.starred == false)
 }
+
+@Test func alertThumbnailFetcherRacesLocalAndRemoteAndEnforcesBudget() async throws {
+    let pin = String(repeating: "a", count: 64)
+    let remoteServer = try #require(URL(string: "https://jiris.example.com"))
+    let localAddr = "192.0.2.42:8481"
+    let path = "/api/v1/events/evt1/thumbnail?access_token=scopedtok"
+    let session = Session(
+        server: remoteServer, token: "session-tok", needsPassword: false, fingerprint: nil,
+        local: LocalAccess(addresses: [localAddr], fingerprint: pin, remote: "jiris.example.com"))
+
+    // Candidates include pinned local endpoint (no H3) + public remote endpoint (H3 capable).
+    let list = AlertThumbnailFetcher.candidates(for: session, path: path, event: "evt1")
+    #expect(list.count == 2)
+    #expect(list[0].isLocal && list[0].api.transport?.fingerprint == pin)
+    #expect(!list[1].isLocal && list[1].api.transport == nil)
+    let localReq = try list[0].api.alertRequest(list[0].url, timeout: 3.5)
+    let remoteReq = try list[1].api.alertRequest(list[1].url, timeout: 3.5)
+    #expect(!localReq.assumesHTTP3Capable)
+    #expect(remoteReq.assumesHTTP3Capable)
+    #expect(localReq.networkServiceType == .responsiveData)
+    #expect(remoteReq.networkServiceType == .responsiveData)
+
+    // Invalid pin produces no local candidates (remote still included).
+    let badPinSession = Session(
+        server: remoteServer, token: "session-tok", needsPassword: false, fingerprint: nil,
+        local: LocalAccess(addresses: [localAddr], fingerprint: "not-a-pin", remote: nil))
+    #expect(AlertThumbnailFetcher.candidates(for: badPinSession, path: path, event: "evt1").count == 1)
+
+    let jpegPayload = Data([0xff, 0xd8, 0xff, 0xd9])
+    @Sendable func okResponse(_ url: URL) throws -> HTTPURLResponse {
+        try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+    }
+
+    // 1. Home Wi-Fi: fast local wins before slow remote finishes.
+    let home = await AlertThumbnailFetcher.fetch(session: session, path: path, event: "evt1", budget: .seconds(2)) {
+        api, url, _ in
+        if api.transport == nil {
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        return (jpegPayload, try okResponse(url))
+    }
+    #expect(home?.usedLocal == true)
+    #expect(home?.data == jpegPayload)
+
+    // 2. Cellular: local fails fast, remote still wins cleanly.
+    let cellular = await AlertThumbnailFetcher.fetch(session: session, path: path, event: "evt1", budget: .seconds(2)) {
+        api, url, _ in
+        if api.transport != nil { throw URLError(.cannotConnectToHost) }
+        try await Task.sleep(for: .milliseconds(25))
+        return (jpegPayload, try okResponse(url))
+    }
+    #expect(cellular?.usedLocal == false)
+    #expect(cellular?.data == jpegPayload)
+
+    // 3. Stalled cellular: hard budget cancels hung requests promptly.
+    let stalledStart = ContinuousClock.now
+    let stalled = await AlertThumbnailFetcher.fetch(
+        session: session, path: path, event: "evt1", budget: .milliseconds(120)
+    ) { _, _, _ in
+        try await Task.sleep(for: .seconds(10))
+        throw URLError(.timedOut)
+    }
+    let stalledElapsed = ContinuousClock.now - stalledStart
+    #expect(stalled == nil)
+    #expect(stalledElapsed < .milliseconds(600))
+
+    // 4. Offline: all candidates fail immediately without waiting for budget.
+    let offlineStart = ContinuousClock.now
+    let offline = await AlertThumbnailFetcher.fetch(
+        session: session, path: path, event: "evt1", budget: .seconds(5)
+    ) { _, _, _ in
+        throw URLError(.notConnectedToInternet)
+    }
+    let offlineElapsed = ContinuousClock.now - offlineStart
+    #expect(offline == nil)
+    #expect(offlineElapsed < .milliseconds(400))
+
+    // 5. Oversized payload exceeding NSE memory cap is rejected.
+    let huge = Data(repeating: 0xAA, count: 1024)
+    let oversized = await AlertThumbnailFetcher.fetch(
+        session: session, path: path, event: "evt1", budget: .seconds(2), maxBytes: 512
+    ) { _, url, _ in
+        (huge, try okResponse(url))
+    }
+    #expect(oversized == nil)
+
+    AlertThumbnailFetcher.clearWarmTransport()
+}
+
+@Test func alertDeliveryDataPathMarksBoxSkipsMotionDecodeAndRejectsCorruptJPEG() throws {
+    let image = try makeTestImage(width: 640, height: 360, shade: 140)
+    let bytes = NSMutableData()
+    let encoder = try #require(CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(encoder, image, nil)
+    try #require(CGImageDestinationFinalize(encoder))
+    let validJPEG = bytes as Data
+    let url = try #require(URL(string: "https://jiris.example.com/api/v1/events/1/thumbnail"))
+
+    // 1. Person with Jiris-Box -> produces marked JPEG attachment using PR #24 .notification style
+    //    (tight upper-body square crop, thin outline, NO orange text pill baked into the JPEG).
+    let header = "0.4,0.2,0.12,0.6"
+    let boxResponse = try #require(HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: nil, headerFields: ["Jiris-Box": header]))
+    let personOut = URL.temporaryDirectory.appending(path: UUID().uuidString + ".jpg")
+    let smallBoxOutA = URL.temporaryDirectory.appending(path: UUID().uuidString + ".jpg")
+    let smallBoxOutB = URL.temporaryDirectory.appending(path: UUID().uuidString + ".jpg")
+    defer {
+        try? FileManager.default.removeItem(at: personOut)
+        try? FileManager.default.removeItem(at: smallBoxOutA)
+        try? FileManager.default.removeItem(at: smallBoxOutB)
+    }
+    let personSrc = try #require(CGImageSourceCreateWithData(validJPEG as CFData, nil))
+    let personOpts = try AlertDelivery.prepare(personSrc, output: personOut, response: boxResponse, word: "person") {
+        try validJPEG.write(to: $0)
+    }
+    let clipDict = try #require(personOpts[UNNotificationAttachmentOptionsThumbnailClippingRectKey] as? NSDictionary)
+    let clipRect = try #require(CGRect(dictionaryRepresentation: clipDict))
+    let expectedCrop = try #require(DetectionBox(header)).notificationPreview(in: CGSize(width: 640, height: 360), person: true)
+    #expect(abs(clipRect.minX - expectedCrop.minX) < 0.001)
+    #expect(abs(clipRect.minY - expectedCrop.minY) < 0.001)
+    #expect(abs(clipRect.width - expectedCrop.width) < 0.001)
+    #expect(abs(clipRect.height - expectedCrop.height) < 0.001)
+    // Verify no text pill is baked in: for a small box where person/car crop sides match, both render identical JPEGs.
+    let smallBoxResp = try #require(HTTPURLResponse(
+        url: url, statusCode: 200, httpVersion: nil, headerFields: ["Jiris-Box": "0.2,0.3,0.1,0.25"]))
+    let smallSrcA = try #require(CGImageSourceCreateWithData(validJPEG as CFData, nil))
+    let smallSrcB = try #require(CGImageSourceCreateWithData(validJPEG as CFData, nil))
+    _ = try AlertDelivery.prepare(smallSrcA, output: smallBoxOutA, response: smallBoxResp, word: "person") {
+        try validJPEG.write(to: $0)
+    }
+    _ = try AlertDelivery.prepare(smallSrcB, output: smallBoxOutB, response: smallBoxResp, word: "car") {
+        try validJPEG.write(to: $0)
+    }
+    #expect(try Data(contentsOf: smallBoxOutA) == Data(contentsOf: smallBoxOutB))
+
+    var boxAttachment: UNNotificationAttachment?
+    let boxDelivery = AlertDelivery(content: UNMutableNotificationContent()) { result in
+        boxAttachment = result.attachments.first
+    }
+    boxDelivery.deliver(data: validJPEG, response: boxResponse, event: "1", word: "person")
+    #expect(boxAttachment != nil)
+    if let boxAttachment { try? FileManager.default.removeItem(at: boxAttachment.url) }
+
+    // 2. Motion without box -> fast no-decode path preserves valid JPEG attachment.
+    let plainResponse = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+    var motionAttachment: UNNotificationAttachment?
+    let motionDelivery = AlertDelivery(content: UNMutableNotificationContent()) { result in
+        motionAttachment = result.attachments.first
+    }
+    motionDelivery.deliver(data: validJPEG, response: plainResponse, event: "2", word: "motion")
+    #expect(motionAttachment != nil)
+    if let motionAttachment { try? FileManager.default.removeItem(at: motionAttachment.url) }
+
+    // 3. Corrupt JPEG on no-box path -> rejected cleanly, alert delivered once with no attachment.
+    var corruptCalls = 0
+    let corruptDelivery = AlertDelivery(content: UNMutableNotificationContent()) { result in
+        corruptCalls += 1
+        #expect(result.attachments.isEmpty)
+    }
+    corruptDelivery.deliver(data: Data([0xff, 0xd8, 0x00, 0xff]), response: plainResponse, event: "3", word: "motion")
+    corruptDelivery.finish()
+    #expect(corruptCalls == 1)
+
+    // 4. Oversized payload rejected cleanly without writing an attachment.
+    var oversizedCalls = 0
+    let oversizedDelivery = AlertDelivery(content: UNMutableNotificationContent()) { result in
+        oversizedCalls += 1
+        #expect(result.attachments.isEmpty)
+    }
+    oversizedDelivery.deliver(
+        data: Data(repeating: 0, count: AlertThumbnailFetcher.maxResponseBytes + 1),
+        response: plainResponse, event: "4", word: "motion")
+    #expect(oversizedCalls == 1)
+}
