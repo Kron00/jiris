@@ -227,30 +227,46 @@ func cropYUVToRGB(yuv []byte, srcW, srcH int, roi image.Rectangle, dstW, dstH in
 	return dst
 }
 
+// detection carries a detector box along with whether it was truncated by an interior ROI crop edge.
+type detection struct {
+	detect.Box
+	clipped bool
+}
+
 type roiDetections struct {
 	roi   image.Rectangle
 	boxes []detect.Box
 }
 
 // remapAndMerge maps crop-space detections back to full-frame [0,1] coordinates and merges
-// them with full-frame detections. Clipped partial detections touching an interior crop border
-// are suppressed when they fall inside a full-frame detection of the same group.
-func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []detect.Box {
-	if len(rois) == 0 {
-		return full
-	}
+// them with full-frame detections:
+//   - Clipped crop fragments touching an interior crop border are unconditionally dropped whenever
+//     a full-frame detection of the same group overlaps or contains them (regardless of score),
+//     transferring any higher crop score to the unclipped full-frame box.
+//   - Surviving clipped crop detections keep clipped=true so the tracker never treats crop-edge
+//     sliding as object motion.
+//   - Nested same-group detections (e.g. a tight torso box inside a full-body box) are collapsed.
+func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []detection {
 	type candidate struct {
 		box     detect.Box
 		fromROI bool
 		clipped bool
 	}
-	all := make([]candidate, 0, len(full)+8)
+	fullList := make([]candidate, 0, len(full))
 	for _, b := range full {
 		if t, ok := tidy(b.Box); ok {
 			b.Box = t
-			all = append(all, candidate{box: b})
+			fullList = append(fullList, candidate{box: b})
 		}
 	}
+	if len(rois) == 0 {
+		out := make([]detection, len(fullList))
+		for i, c := range fullList {
+			out[i] = detection{Box: c.box}
+		}
+		return out
+	}
+	roiList := make([]candidate, 0, 8)
 	fw, fh := float64(srcW), float64(srcH)
 	for _, rd := range rois {
 		rx, ry := float64(rd.roi.Min.X)/fw, float64(rd.roi.Min.Y)/fh
@@ -270,12 +286,39 @@ func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []de
 				b.Box[2] * rw,
 				b.Box[3] * rh,
 			}
-			if t, ok := tidy(mapped); ok {
-				b.Box = t
-				all = append(all, candidate{box: b, fromROI: true, clipped: clipped})
+			t, ok := tidy(mapped)
+			if !ok {
+				continue
 			}
+			b.Box = t
+			if clipped {
+				// Drop clipped crop fragments whenever any full-frame box of the same group
+				// overlaps or contains them, regardless of whether the crop scored higher.
+				g := group(b.Label)
+				suppressed := false
+				for i := range fullList {
+					f := &fullList[i]
+					if group(f.box.Label) != g || f.box.Score < 0.25 {
+						continue
+					}
+					if overlap(b.Box, f.box.Box) > 0.45 || containment(b.Box, f.box.Box) > 0.65 {
+						if b.Score > f.box.Score && b.Label == f.box.Label {
+							f.box.Score = b.Score
+						}
+						suppressed = true
+						break
+					}
+				}
+				if suppressed {
+					continue
+				}
+			}
+			roiList = append(roiList, candidate{box: b, fromROI: true, clipped: clipped})
 		}
 	}
+	all := make([]candidate, 0, len(fullList)+len(roiList))
+	all = append(all, fullList...)
+	all = append(all, roiList...)
 	// Prefer unclipped boxes first when scores are similar, otherwise highest score first.
 	slices.SortFunc(all, func(a, b candidate) int {
 		sa, sb := a.box.Score, b.box.Score
@@ -295,6 +338,7 @@ func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []de
 	kept := make([]candidate, 0, len(all))
 	for _, c := range all {
 		g := group(c.box.Label)
+		areaC := c.box.Box[2] * c.box.Box[3]
 		dup := false
 		for i := range kept {
 			k := &kept[i]
@@ -302,26 +346,34 @@ func remapAndMerge(full []detect.Box, rois []roiDetections, srcW, srcH int) []de
 				continue
 			}
 			if overlap(k.box.Box, c.box.Box) > 0.55 {
-				// Keep the stronger score if a full-frame box already won on geometry.
 				if c.box.Score > k.box.Score && c.box.Label == k.box.Label {
 					k.box.Score = c.box.Score
 				}
 				dup = true
 				break
 			}
-			// Suppress a clipped crop fragment that lies mostly inside an unclipped full-frame box.
-			if c.clipped && !k.fromROI && containment(c.box.Box, k.box.Box) > 0.72 {
-				dup = true
-				break
+			// Collapse nested boxes on the same object (e.g. tight torso/body box nested inside
+			// a looser full-body box) while keeping distinct small people in front of large ones.
+			areaK := k.box.Box[2] * k.box.Box[3]
+			if areaC > 0 && areaK > 0 {
+				nested := max(containment(c.box.Box, k.box.Box), containment(k.box.Box, c.box.Box))
+				ratio := min(areaC, areaK) / max(areaC, areaK)
+				if nested > 0.85 && ratio >= 0.20 {
+					if c.box.Score > k.box.Score && c.box.Label == k.box.Label {
+						k.box.Score = c.box.Score
+					}
+					dup = true
+					break
+				}
 			}
 		}
 		if !dup {
 			kept = append(kept, c)
 		}
 	}
-	out := make([]detect.Box, len(kept))
+	out := make([]detection, len(kept))
 	for i, k := range kept {
-		out[i] = k.box
+		out[i] = detection{Box: k.box, clipped: k.clipped}
 	}
 	return out
 }

@@ -128,7 +128,6 @@ class OpenVino(Engine):
     def __init__(self, job, model, path):
         import openvino as ov
         from openvino.preprocess import PrePostProcessor
-        self._ov = ov
         core = ov.Core()
         # With two Intel graphics chips, "GPU" is the first one.
         device = {"cpu": "CPU", "openvino_gpu": "GPU", "openvino_npu": "NPU"}[job["kind"]]
@@ -145,8 +144,7 @@ class OpenVino(Engine):
         steps.input().preprocess().convert_element_type(ov.Type.f32).scale(255.0)
         compiled = core.compile_model(steps.build(), device, options)
         self.request = compiled.create_infer_request()
-        self._logits = self.request.get_tensor(compiled.output("logits"))
-        self._boxes = self.request.get_tensor(compiled.output("pred_boxes"))
+        self.outputs = [compiled.output("logits"), compiled.output("pred_boxes")]
         self.size = model.size
         self.name = " ".join(str(self._property(core, device, "FULL_DEVICE_NAME") or device).split())
 
@@ -159,7 +157,8 @@ class OpenVino(Engine):
 
     def run(self, picture):
         self.request.infer({0: picture[None]}, share_inputs=True)
-        return dfine(self._logits.data[0], self._boxes.data[0])
+        logits, boxes = (self.request.get_tensor(o).data[0] for o in self.outputs)
+        return dfine(logits, boxes)
 
 
 class Coral(Engine):

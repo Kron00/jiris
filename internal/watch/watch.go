@@ -216,9 +216,9 @@ func (w *Watcher) watch(ctx context.Context, c model.Camera, hardware bool) (pic
 			args, files.Graphics = append(args, "-hwaccel", "vaapi", "-hwaccel_device", graphics), graphics
 		}
 	}
-	// Output full-range YUV420p (1.5 bytes/px instead of 3): skips YUV->RGB in ffmpeg on every idle
-	// frame, feeds pure luma directly to motion detection, and feeds image.YCbCr directly to JPEG.
-	vf := fmt.Sprintf("scale=%d:%d:flags=area:out_range=pc,format=yuvj420p", width, height)
+	// Output full-range BT.601 YUV420p (1.5 bytes/px instead of 3): skips YUV->RGB in ffmpeg on
+	// every idle frame, feeds pure luma directly to motion detection, and matches JFIF/cropYUVToRGB.
+	vf := fmt.Sprintf("scale=%d:%d:flags=area:out_color_matrix=bt601:out_range=pc,format=yuvj420p", width, height)
 	args = append(args, "-threads", "1", "-flags", "low_delay", "-fflags", "nobuffer", "-probesize", "65536", "-analyzeduration", "0", "-use_wallclock_as_timestamps", "1",
 		"-f", format, "-i", "pipe:0", "-an", "-fps_mode", "passthrough", "-vf", vf,
 		"-f", "rawvideo", "pipe:1")
@@ -388,7 +388,7 @@ func (l *look) pictureYUV(ctx context.Context, yuv []byte, now time.Time) {
 	}
 	l.mutex.Lock()
 	following := slices.ContainsFunc(l.tracker.tracks, func(t *track) bool {
-		return (t.event != nil && now.Sub(t.still) < 10*time.Second) || (t.event == nil && now.Sub(t.last) < time.Second)
+		return (t.event != nil && now.Sub(t.still) < 10*time.Second) || isCandidate(t, now)
 	})
 	l.mutex.Unlock()
 	wantDetect := detector && (mr.wake || (l.moving && now.Sub(l.movedTo) < linger) || following)
@@ -449,7 +449,7 @@ func (l *look) drain() {
 	}
 }
 
-func (l *look) detectFrame(ctx context.Context, yuv []byte, blobs []motionBlob, now time.Time) ([]detect.Box, bool) {
+func (l *look) detectFrame(ctx context.Context, yuv []byte, blobs []motionBlob, now time.Time) ([]detection, bool) {
 	status := l.w.Detector.Status()
 	if status.Active == "" || status.Width <= 0 || status.Height <= 0 {
 		return nil, false
@@ -515,7 +515,7 @@ func (l *look) detectFrame(ctx context.Context, yuv []byte, blobs []motionBlob, 
 		return nil, false
 	}
 	if len(rois) == 0 {
-		return fullBoxes, true
+		return remapAndMerge(fullBoxes, nil, l.f.width, l.f.height), true
 	}
 	l.mutex.Lock()
 	smallTrack := l.tracker.hasSmallTrack(now)
@@ -530,7 +530,7 @@ func (l *look) detectFrame(ctx context.Context, yuv []byte, blobs []motionBlob, 
 			break
 		}
 	}
-	return fullBoxes, true
+	return remapAndMerge(fullBoxes, nil, l.f.width, l.f.height), true
 }
 
 type pendingEmit struct {
@@ -540,19 +540,19 @@ type pendingEmit struct {
 	bestAt time.Time
 }
 
-func (l *look) found(all []detect.Box, yuv []byte, now time.Time) {
-	boxes := all[:0:0]
-	for _, b := range all {
-		box, ok := tidy(b.Box)
-		if !ok || b.Score < l.c.Detect.MinScore || !slices.Contains(l.c.Detect.Labels, b.Label) || l.masked(box) {
+func (l *look) found(all []detection, yuv []byte, now time.Time) {
+	dets := all[:0:0]
+	for _, d := range all {
+		box, ok := tidy(d.Box.Box)
+		if !ok || d.Score < l.c.Detect.MinScore || !slices.Contains(l.c.Detect.Labels, d.Label) || l.masked(box) {
 			continue
 		}
-		b.Box = box
-		boxes = append(boxes, b)
+		d.Box.Box = box
+		dets = append(dets, d)
 	}
 	var toEmit []pendingEmit
 	l.mutex.Lock()
-	live, ended := l.tracker.add(boxes, now)
+	live, ended := l.tracker.addDetections(dets, now)
 	for _, t := range live {
 		if t.last != now {
 			continue

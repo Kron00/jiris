@@ -70,13 +70,13 @@ For agents. Update it when you finish a part.
 - Password managers fill in the login of the app: the app and the address name each other
   (`getAppSite` in `internal/api/settings.go`, `webcredentials:` in `ios/Config/App.entitlements`).
 - Motion-guided ROI cropping and fast event start (`internal/watch`, `internal/detect`, `detector/`):
-  `watch` decodes native-aspect full-range YUV420p (up to 1280 × 720, zero ffmpeg restarts on detector
+  `watch` decodes native-aspect full-range BT.601 YUV420p (up to 1280 × 720, zero ffmpeg restarts on detector
   failover), runs zero-allocation Y-plane motion with connected-component multi-ROI extraction, bursts
-  at 15 FPS on new motion with a latest-frame slot and 2-hit fast confirmation for clear sightings, and
+  at 15 FPS on new motion with a latest-frame slot and 2-hit fast confirmation (>= 120 ms) for clear sightings, and
   publishes YCbCr thumbnails atomically before syncing durability in the background. On 16:9 distant-person
-  scenes (`detector/evaluate.py --distant`), `mobiledet-320` person AP50 jumped from 0.16 to 0.40 day
-  (0.12 to 0.31 night) and `dfine-n-640` from 0.33 to 0.56 day (0.25 to 0.40 night); first-person
-  frame-to-event latency dropped from 614 ms to 79 ms.
+  scenes (`detector/evaluate.py --distant`), `mobiledet-320` person AP50 jumped from 0.16 to 0.39 day
+  (0.12 to 0.30 night) and `dfine-n-640` from 0.33 to 0.56 day (0.25 to 0.38 night); first-person
+  frame-to-event latency dropped from 614 ms to 148 ms.
 
 ## Next
 

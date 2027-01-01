@@ -101,16 +101,41 @@ def _group(label):
     return "vehicle" if label in ("car", "truck", "bus") else label
 
 
+def _containment(a, b):
+    iw = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    area_a = a[2] * a[3]
+    return (iw * ih) / area_a if area_a > 0 else 0.0
+
+
 def _merge(full, crop_items):
-    """Same remap/merge logic as internal/watch/crop.go: unclipped full-frame boxes win over
-    cropped border fragments while distant ROI detections are preserved."""
-    merged = [(b, False, False) for b in full] + [(b, True, clipped) for b, clipped in crop_items]
-    merged.sort(key=lambda item: -(item[0]["score"] - (0.15 if item[2] else 0.0)))
+    """Same remap/merge logic as internal/watch/crop.go: clipped crop fragments are dropped
+    unconditionally when overlapping a full-frame box, and nested same-group boxes collapse."""
+    full_list = [dict(b) for b in full]
+    roi_list = []
+    for box, clipped in crop_items:
+        if clipped:
+            g = _group(box["label"])
+            suppressed = False
+            for fb in full_list:
+                if _group(fb["label"]) != g or fb["score"] < 0.25:
+                    continue
+                if overlap(box["box"], fb["box"]) > 0.45 or _containment(box["box"], fb["box"]) > 0.65:
+                    if box["score"] > fb["score"] and box["label"] == fb["label"]:
+                        fb["score"] = box["score"]
+                    suppressed = True
+                    break
+            if suppressed:
+                continue
+        roi_list.append((dict(box), clipped))
+    merged = [(b, False) for b in full_list] + roi_list
+    merged.sort(key=lambda item: -(item[0]["score"] - (0.15 if item[1] else 0.0)))
     kept = []
-    for box, from_roi, clipped in merged:
+    for box, clipped in merged:
         g = _group(box["label"])
+        area_c = box["box"][2] * box["box"][3]
         dup = False
-        for kbox, k_roi, _ in kept:
+        for kbox, _ in kept:
             if _group(kbox["label"]) != g:
                 continue
             if overlap(kbox["box"], box["box"]) > 0.55:
@@ -118,15 +143,17 @@ def _merge(full, crop_items):
                     kbox["score"] = box["score"]
                 dup = True
                 break
-            if clipped and not k_roi:
-                a, c = box["box"], kbox["box"]
-                iw = max(0.0, min(a[0] + a[2], c[0] + c[2]) - max(a[0], c[0]))
-                ih = max(0.0, min(a[1] + a[3], c[1] + c[3]) - max(a[1], c[1]))
-                if a[2] * a[3] > 0 and (iw * ih) / (a[2] * a[3]) > 0.72:
+            area_k = kbox["box"][2] * kbox["box"][3]
+            if area_c > 0 and area_k > 0:
+                nested = max(_containment(box["box"], kbox["box"]), _containment(kbox["box"], box["box"]))
+                ratio = min(area_c, area_k) / max(area_c, area_k)
+                if nested > 0.85 and ratio >= 0.20:
+                    if box["score"] > kbox["score"] and box["label"] == kbox["label"]:
+                        kbox["score"] = box["score"]
                     dup = True
                     break
         if not dup:
-            kept.append((dict(box), from_roi, clipped))
+            kept.append((box, clipped))
     return [k[0] for k in kept]
 
 

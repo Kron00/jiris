@@ -79,17 +79,18 @@ original. Coral results come from the same int8 model on the CPU, before the Edg
 | `efficientdet-lite1-384` | Coral, by choice | 0.63 | 0.50 | 0.73 | 0.78 | 0.32 | 0.34 | 0.45 | 0.28 |
 
 **The Coral saves CPU, but on a full squished frame it sees less than the CPU does.** `internal/watch`
-therefore decodes each camera at its native aspect ratio in full-range YUV420p (up to 1280 × 720) and
+therefore decodes each camera at its native aspect ratio in full-range BT.601 YUV420p (up to 1280 × 720) and
 cuts aspect-preserving motion-guided ROI crops around up to two connected motion clusters, remapping
 and merging the boxes back into full-frame coordinates (`internal/watch/crop.go`). Measured with
-`detector/evaluate.py MODEL --distant [--night]` on 100 16:9 1080p distant-person scenes:
+`detector/evaluate.py MODEL --distant [--night]` on 100 16:9 1080p distant-person scenes (crops are
+centered on the known pasted region, representing a best-case ROI upper bound):
 
 | Model | Condition | Person AP50 (full → ROI) | Person recall (full → ROI) | Car AP50 (full → ROI) |
 |---|---|---|---|---|
-| `mobiledet-320` | day | 0.16 → **0.40** | 0.13 → **0.40** | 0.07 → **0.29** |
-| `mobiledet-320` | night | 0.12 → **0.31** | 0.09 → **0.28** | 0.03 → **0.24** |
-| `dfine-n-640` | day | 0.33 → **0.56** | 0.26 → **0.47** | 0.24 → **0.47** |
-| `dfine-n-640` | night | 0.25 → **0.40** | 0.19 → **0.34** | 0.15 → **0.31** |
+| `mobiledet-320` | day | 0.16 → **0.39** | 0.13 → **0.39** | 0.07 → **0.29** |
+| `mobiledet-320` | night | 0.12 → **0.30** | 0.09 → **0.28** | 0.03 → **0.24** |
+| `dfine-n-640` | day | 0.33 → **0.56** | 0.26 → **0.46** | 0.24 → **0.45** |
+| `dfine-n-640` | night | 0.25 → **0.38** | 0.19 → **0.34** | 0.15 → **0.29** |
 
 `efficientdet-lite1-384` is stronger on uncropped frames but slower, and its scores are lower: at a score of 0.5 it
 found 37% of the persons, at a precision of 0.94. Use about 0.3 with it.

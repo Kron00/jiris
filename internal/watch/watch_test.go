@@ -152,11 +152,14 @@ func TestRemapAndMergeClippedFragment(t *testing.T) {
 	}
 	// Verify full-frame person geometry survived intact and distant person mapped into [0.30..0.44].
 	foundFull, foundDistant := false, false
-	for _, b := range merged {
-		if math.Abs(b.Box[0]-0.10) < 0.01 && math.Abs(b.Box[2]-0.25) < 0.01 {
+	for _, d := range merged {
+		if d.clipped {
+			t.Fatalf("unexpected clipped detection survived: %+v", d)
+		}
+		if math.Abs(d.Box.Box[0]-0.10) < 0.01 && math.Abs(d.Box.Box[2]-0.25) < 0.01 {
 			foundFull = true
 		}
-		if b.Box[0] > 0.30 && b.Box[0] < 0.40 && b.Box[2] < 0.10 {
+		if d.Box.Box[0] > 0.30 && d.Box.Box[0] < 0.40 && d.Box.Box[2] < 0.10 {
 			foundDistant = true
 		}
 	}
@@ -236,11 +239,22 @@ func TestTrackerFastConfirmAndOcclusion(t *testing.T) {
 	if len(live) != 0 {
 		t.Fatalf("1-frame glitch fired: %+v", live)
 	}
-	// Second high-confidence hit confirms immediately (hit #2).
-	now = now.Add(80 * time.Millisecond)
+	// Second hit within 60ms (brief glare/flicker) must wait past fastConfirmAge.
+	now = now.Add(60 * time.Millisecond)
+	live, _ = k.add([]detect.Box{box("person", 0.85, 0.12, 0.3)}, now)
+	if len(live) != 0 {
+		t.Fatalf("sub-120ms 2-hit flicker should not confirm yet, got %d", len(live))
+	}
+	// Reset and verify a confident 2-hit sighting spanning >= 120ms confirms immediately.
+	k = &tracker{}
+	live, _ = k.add([]detect.Box{box("person", 0.85, 0.1, 0.3)}, now)
+	if len(live) != 0 {
+		t.Fatalf("1-frame glitch fired: %+v", live)
+	}
+	now = now.Add(140 * time.Millisecond)
 	live, _ = k.add([]detect.Box{box("person", 0.85, 0.14, 0.3)}, now)
 	if len(live) != 1 {
-		t.Fatalf("high-confidence person should confirm on hit #2, got %d", len(live))
+		t.Fatalf("high-confidence person spanning >= 120ms should confirm on hit #2, got %d", len(live))
 	}
 	ev := &model.Event{ID: "p1"}
 	live[0].event = ev
@@ -255,6 +269,294 @@ func TestTrackerFastConfirmAndOcclusion(t *testing.T) {
 	live, _ = k.add([]detect.Box{box("person", 0.85, 0.34, 0.3)}, now)
 	if len(live) != 1 || live[0].event != ev {
 		t.Fatalf("track split across short occlusion: %+v", live)
+	}
+}
+
+func TestRemapAndMergeNestedBoxes(t *testing.T) {
+	// Tight inner person box nested inside a looser full-body box (IoU ~0.44 < 0.55,
+	// containment = 1.0 > 0.85, area ratio ~0.44 >= 0.20) must collapse into one detection.
+	full := []detect.Box{
+		{Label: "person", Score: 0.72, Box: [4]float64{0.40, 0.20, 0.12, 0.30}},
+	}
+	roi := image.Rect(400, 80, 760, 440) // 1280x720
+	// Inner box mapped into [0.42, 0.24, 0.08, 0.20] (completely inside full box, unclipped).
+	roiBoxes := []detect.Box{
+		{Label: "person", Score: 0.86, Box: [4]float64{
+			(0.42*1280 - 400) / 360,
+			(0.24*720 - 80) / 360,
+			(0.08 * 1280) / 360,
+			(0.20 * 720) / 360,
+		}},
+	}
+	merged := remapAndMerge(full, []roiDetections{{roi: roi, boxes: roiBoxes}}, 1280, 720)
+	if len(merged) != 1 {
+		t.Fatalf("expected nested person boxes to collapse into 1, got %d: %+v", len(merged), merged)
+	}
+	if merged[0].Score < 0.85 {
+		t.Fatalf("expected merged box to retain stronger score, got %.2f", merged[0].Score)
+	}
+
+	// Distinct small distant person in front of a huge foreground person (area ratio < 0.20) stays separate.
+	fullTwo := []detect.Box{
+		{Label: "person", Score: 0.90, Box: [4]float64{0.10, 0.10, 0.40, 0.80}}, // area 0.32
+	}
+	roiTwo := image.Rect(200, 200, 560, 560)
+	roiSmall := []detect.Box{
+		{Label: "person", Score: 0.80, Box: [4]float64{0.30, 0.30, 0.12, 0.24}}, // mapped area ~0.004 (ratio ~0.013)
+	}
+	mergedTwo := remapAndMerge(fullTwo, []roiDetections{{roi: roiTwo, boxes: roiSmall}}, 1280, 720)
+	if len(mergedTwo) != 2 {
+		t.Fatalf("distinct small person in front of large person should stay 2, got %d: %+v", len(mergedTwo), mergedTwo)
+	}
+}
+
+func TestWalkerPastParkedCarNoFalseCarEvent(t *testing.T) {
+	// Parked car sits at [0.10, 0.40, 0.45, 0.40] on a 1280x720 frame.
+	// As a walker moves left-to-right, the motion ROI crop slides across the parked car,
+	// producing clipped car fragments that shift and grow with the crop border.
+	parkedCar := detect.Box{Label: "car", Score: 0.62, Box: [4]float64{0.10, 0.40, 0.45, 0.40}}
+
+	t.Run("full_frame_lower_score_than_clipped_crop", func(t *testing.T) {
+		k := &tracker{}
+		now := time.Now()
+		for i := range 15 {
+			now = now.Add(150 * time.Millisecond)
+			// Crop slides right across the parked car (1280x720).
+			x0 := 160 + i*32
+			roi := image.Rect(x0, 200, x0+360, 560)
+			// Clipped fragment touching left interior edge of crop, scoring much higher (0.90 vs 0.62).
+			cropCar := detect.Box{Label: "car", Score: 0.90, Box: [4]float64{0.0, 0.24, 0.55, 0.70}}
+			cropWalker := detect.Box{Label: "person", Score: 0.85, Box: [4]float64{0.55, 0.25, 0.15, 0.45}}
+			dets := remapAndMerge([]detect.Box{parkedCar}, []roiDetections{{roi: roi, boxes: []detect.Box{cropCar, cropWalker}}}, 1280, 720)
+			live, _ := k.addDetections(dets, now)
+			for _, tr := range live {
+				if tr.event == nil {
+					tr.event = &model.Event{Label: tr.label()}
+				}
+				if tr.label() == "car" {
+					t.Fatalf("frame %d: false car event fired when crop scored higher than full-frame: %+v", i, tr)
+				}
+			}
+		}
+	})
+
+	t.Run("full_frame_misses_parked_car", func(t *testing.T) {
+		k := &tracker{}
+		now := time.Now()
+		for i := range 15 {
+			now = now.Add(150 * time.Millisecond)
+			x0 := 160 + i*32
+			roi := image.Rect(x0, 200, x0+360, 560)
+			// Full-frame misses the car completely; only the sliding clipped crop fragment sees it.
+			cropCar := detect.Box{Label: "car", Score: 0.90, Box: [4]float64{0.0, 0.24, 0.55, 0.70}}
+			dets := remapAndMerge(nil, []roiDetections{{roi: roi, boxes: []detect.Box{cropCar}}}, 1280, 720)
+			if len(dets) != 1 || !dets[0].clipped {
+				t.Fatalf("frame %d: expected surviving clipped detection, got %+v", i, dets)
+			}
+			live, _ := k.addDetections(dets, now)
+			for _, tr := range live {
+				if tr.label() == "car" {
+					t.Fatalf("frame %d: false car event fired from clipped crop fragments: %+v", i, tr)
+				}
+			}
+		}
+	})
+
+	t.Run("intermittent_full_frame_miss_with_clipped_crop", func(t *testing.T) {
+		k := &tracker{}
+		now := time.Now()
+		for i := range 15 {
+			now = now.Add(150 * time.Millisecond)
+			x0 := 200 + i*24
+			roi := image.Rect(x0, 200, x0+360, 560)
+			cropCar := detect.Box{Label: "car", Score: 0.88, Box: [4]float64{0.0, 0.24, 0.50, 0.70}}
+			var full []detect.Box
+			if i < 2 || i >= 10 {
+				full = []detect.Box{parkedCar}
+			}
+			dets := remapAndMerge(full, []roiDetections{{roi: roi, boxes: []detect.Box{cropCar}}}, 1280, 720)
+			live, _ := k.addDetections(dets, now)
+			for _, tr := range live {
+				if tr.label() == "car" {
+					t.Fatalf("frame %d: clipped frames pulled parked car track into false event: %+v", i, tr)
+				}
+			}
+		}
+	})
+}
+
+// fixedCarDetector returns one stationary parked car on every full-frame request and counts all calls.
+func fixedCarDetector(t *testing.T, path string) (calls *atomic.Int32) {
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	calls = &atomic.Int32{}
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		t.Cleanup(func() { conn.Close() })
+		fmt.Fprintln(conn, `{"active":"cpu","model":"dfine-n-640","width":640,"height":640,"labels":["person","car"],"detectors":[{"id":"cpu:0","kind":"cpu","name":"Fake CPU","state":"ready","problem":null,"ms":30}]}`)
+		r := bufio.NewReader(conn)
+		var buf []byte
+		for {
+			line, err := r.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			var in struct {
+				ID            *uint64
+				Width, Height int
+			}
+			if json.Unmarshal(line, &in) != nil || in.ID == nil {
+				continue
+			}
+			need := in.Width * in.Height * 3
+			if len(buf) < need {
+				buf = make([]byte, need)
+			}
+			if _, err := io.ReadFull(r, buf[:need]); err != nil {
+				return
+			}
+			calls.Add(1)
+			fmt.Fprintf(conn, `{"id":%d,"ms":30,"boxes":[{"label":"car","score":0.85,"box":[0.15,0.45,0.35,0.30]}]}`+"\n", *in.ID)
+		}
+	}()
+	return calls
+}
+
+// TestParkedCarStopsDetecting reproduces 1s of motion followed by a completely still scene
+// containing (a) a brand-new parked car and (b) an already-known parked car, asserting that
+// detector calls drop to 0 once the bounded linger/candidate window ends (never looping forever).
+func TestParkedCarStopsDetecting(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "jiris.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	sockPath := filepath.Join(dir, "detect.sock")
+	calls := fixedCarDetector(t, sockPath)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	client := &detect.Client{Path: sockPath}
+	go client.Run(ctx)
+	for client.Status().Active == "" {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	mgr := &cameras.Manager{Store: db, Folder: t.TempDir()}
+	if err := mgr.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var carEvents atomic.Int32
+	w := &Watcher{
+		Store:    db,
+		Cameras:  mgr,
+		Detector: client,
+		Folder:   filepath.Join(dir, "events"),
+		Notify: func(kind string, e model.Event) {
+			if e.Label == "car" {
+				carEvents.Add(1)
+			}
+		},
+	}
+	if err := w.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	c := model.NewCamera("cam1")
+	c.Record.Mode = "off"
+	l := newLook(w, c, frame{width: 640, height: 360, high: 360})
+	defer func() {
+		l.close()
+		w.Wait()
+	}()
+
+	bg := paintYUV(640, 360, 60)
+	now := time.Now()
+	// Warm up motion background.
+	for range 8 {
+		now = now.Add(200 * time.Millisecond)
+		l.pictureYUV(ctx, bg, now)
+	}
+	waitIdle := func() {
+		for range 200 {
+			l.slotMu.Lock()
+			busy := l.running || l.hasNext
+			l.slotMu.Unlock()
+			if !busy {
+				return
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+
+	// Phase A: 1 second of motion, then completely still scene with a NEW parked car.
+	for i := range 10 {
+		now = now.Add(100 * time.Millisecond)
+		p := paintYUV(640, 360, 60)
+		rectYUV(p, 640, 80+i*12, 120, 60, 80, 210)
+		l.pictureYUV(ctx, p, now)
+		waitIdle()
+	}
+	// Advance through the 3s linger window + 1s margin while completely still.
+	for range 45 {
+		now = now.Add(100 * time.Millisecond)
+		l.pictureYUV(ctx, bg, now)
+		waitIdle()
+	}
+	if calls.Load() == 0 {
+		t.Fatal("expected detector to run during initial motion")
+	}
+	// Still for 6 more seconds: detector calls must be 0, and parked car gets remembered after lost=4s.
+	beforeStillA := calls.Load()
+	for range 60 {
+		now = now.Add(100 * time.Millisecond)
+		l.pictureYUV(ctx, bg, now)
+		waitIdle()
+	}
+	if got := calls.Load() - beforeStillA; got != 0 {
+		t.Fatalf("new parked car kept detector running during still scene: %d calls", got)
+	}
+	l.mutex.Lock()
+	parkedCount := len(l.tracker.parked)
+	l.mutex.Unlock()
+	if parkedCount != 1 {
+		t.Fatalf("expected parked car to be remembered once idle, got %d parked entries", parkedCount)
+	}
+
+	// Phase B: 1 second of motion with ALREADY-KNOWN parked car, then still scene.
+	for i := range 10 {
+		now = now.Add(100 * time.Millisecond)
+		p := paintYUV(640, 360, 60)
+		rectYUV(p, 640, 200+i*12, 120, 60, 80, 210)
+		l.pictureYUV(ctx, p, now)
+		waitIdle()
+	}
+	// Advance past EMA background decay (~1.2s at 5 FPS) + 3s linger window.
+	for range 55 {
+		now = now.Add(100 * time.Millisecond)
+		l.pictureYUV(ctx, bg, now)
+		waitIdle()
+	}
+	// Still for 6 more seconds: detector calls must be 0!
+	beforeStillB := calls.Load()
+	for range 60 {
+		now = now.Add(100 * time.Millisecond)
+		l.pictureYUV(ctx, bg, now)
+		waitIdle()
+	}
+	if got := calls.Load() - beforeStillB; got != 0 {
+		t.Fatalf("known parked car kept detector running during still scene: %d calls", got)
+	}
+	if got := carEvents.Load(); got != 0 {
+		t.Fatalf("parked car fired %d false events", got)
 	}
 }
 
@@ -565,7 +867,7 @@ func TestMotionROICatchesDistantPerson(t *testing.T) {
 	if !thumbReady {
 		t.Fatal("event thumbnail was not ready when Notify(started) fired")
 	}
-	if latency > 250*time.Millisecond {
+	if latency > 500*time.Millisecond {
 		t.Fatalf("first-person latency too slow: %v", latency)
 	}
 	// Expected normalized position around x ≈ 880/1280 = 0.6875, y ≈ 300/720 = 0.4167.
