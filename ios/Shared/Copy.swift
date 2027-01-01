@@ -177,6 +177,13 @@ enum L {
     static var notificationsOff: String { String(localized: "jiris.notificationsOff") }
     static var notify: String { String(localized: "jiris.notify") }
     static var nvidia: String { String(localized: "jiris.nvidia") }
+    static var display: String { String(localized: "jiris.display") }
+    static var displayWake: String { String(localized: "jiris.displayWake") }
+    static var displayAlways: String { String(localized: "jiris.displayAlways") }
+    static var displayOffNote: String { String(localized: "jiris.displayOffNote") }
+    static var displayWakeNote: String { String(localized: "jiris.displayWakeNote") }
+    static var displayAlwaysNote: String { String(localized: "jiris.displayAlwaysNote") }
+    static var displayNote: String { String(localized: "jiris.displayNote") }
     static var off: String { String(localized: "jiris.off") }
     static var offline: String { String(localized: "jiris.offline") }
     static var ok: String { String(localized: "jiris.ok") }

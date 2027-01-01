@@ -11,6 +11,7 @@ extension Store {
 
 struct Admin: View {
     let reselection: Int
+    @State private var display: DisplaySettings?
     @State private var expanded = false
     @Environment(Store.self) var store
     var body: some View {
@@ -33,6 +34,15 @@ struct Admin: View {
                     DisclosureGroup(L.more, isExpanded: $expanded) {
                         NavigationLink(L.detection) { Detectors() }
                             .listRowSeparator(.hidden)
+                        if let display = Binding($display) {
+                            NavigationLink {
+                                DisplayView(display: display)
+                            } label: {
+                                LabeledContent(L.display, value: display.wrappedValue.mode.title)
+                            }
+                            .listRowSeparator(.hidden)
+                            .accessibilityIdentifier("admin.display")
+                        }
                         NavigationLink(L.tokens) { Tokens() }
                             .listRowSeparator(.hidden)
                         NavigationLink(L.updates) { Updates() }
@@ -41,6 +51,12 @@ struct Admin: View {
                             .listRowSeparator(.hidden)
                     }
                     .listRowSeparator(.hidden)
+                }
+                .task(id: expanded) {
+                    guard expanded else { return }
+                    await store.perform {
+                        display = try await store.api.send(Route<Settings>("settings")).display
+                    }
                 }
                 .listStyle(.plain)
                 .environment(\.defaultMinListRowHeight, 56)

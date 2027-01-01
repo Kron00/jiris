@@ -1909,6 +1909,90 @@
         }
       }
     },
+    "jiris.display": {
+      "comment": "Recorder, Display. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display"
+          }
+        }
+      }
+    },
+    "jiris.displayWake": {
+      "comment": "Recorder, Display. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wake on activity"
+          }
+        }
+      }
+    },
+    "jiris.displayAlways": {
+      "comment": "Recorder, Display. Maximum 30 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always on"
+          }
+        }
+      }
+    },
+    "jiris.displayOffNote": {
+      "comment": "Recorder, Display. Maximum 60 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows only the login prompt."
+          }
+        }
+      }
+    },
+    "jiris.displayWakeNote": {
+      "comment": "Recorder, Display. Maximum 120 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sleeps after 10 minutes. Wakes on a key press or when a person, car, or animal is detected."
+          }
+        }
+      }
+    },
+    "jiris.displayAlwaysNote": {
+      "comment": "Recorder, Display. Maximum 60 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stays on continuously."
+          }
+        }
+      }
+    },
+    "jiris.displayNote": {
+      "comment": "Recorder, Display. Maximum 200 characters. No arguments.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows live camera video on a monitor plugged into the recorder PC. View-only, with no settings or recordings. Press Esc on the PC keyboard to return to the login prompt."
+          }
+        }
+      }
+    },
     "jiris.off": {
       "comment": "API status or error. Off. Maximum 30 characters. No arguments.",
       "extractionState": "manual",

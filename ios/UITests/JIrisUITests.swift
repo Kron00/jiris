@@ -30,6 +30,23 @@ final class JIrisUITests: XCTestCase {
     }
 
     @MainActor
+    func testDisplayModes() {
+        let app = login("admin")
+        selectTab(3, in: app)
+        app.buttons["More"].tap()
+        let row = app.descendants(matching: .any)["admin.display"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        let off = app.buttons["display.off"]
+        XCTAssertTrue(off.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        for mode in ["wake", "always", "off"] {
+            let choice = app.buttons["display.\(mode)"]
+            choice.tap()
+            XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        }
+    }
+
+    @MainActor
     func testNotificationsAndLegacyRecorder() async throws {
         func fixture(_ path: String, _ method: String, _ body: String? = nil) async throws {
             var request = URLRequest(url: URL(string: "http://localhost:8799/" + path)!)

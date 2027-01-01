@@ -127,6 +127,7 @@ state = {
     'alert-rules': [dict(id='0', name='Garden activity', enabled=True, labels=['cat', 'dog'],
                          actions=[dict(kind='push', picture=True)])],
     'settings': dict(home=None, name='Cedar', timezone='UTC', storage=dict(keep_free_percent=5),
+                     display=dict(mode='off'),
                      updates=dict(mode='automatic', from_hour=3, to_hour=5),
                      remote=dict(enabled=False, address='', stun=''), email=None, mqtt=None),
     'system': dict(name='Cedar', version='0.1.0', cpu_percent=12, memory_percent=24, temperature=42,
@@ -630,6 +631,8 @@ class Handler(BaseHTTPRequestHandler):
             changed()
             return self.reply(status=202)
         if method == 'GET' and kind in state:
+            if kind == 'settings' and getattr(self.server, 'legacy', False):
+                return self.reply({k: v for k, v in state[kind].items() if k != 'display'})
             return self.reply(state[kind] if len(parts) == 1 else item(kind, parts[1]))
         if method == 'POST' and kind == 'users' and path.endswith('/sign-out'):
             user = item('users', parts[1])

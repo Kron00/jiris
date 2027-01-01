@@ -180,3 +180,73 @@ struct SettingsView: View {
         }
     }
 }
+
+extension DisplaySettings.Mode {
+    var title: String {
+        switch self {
+        case .off: L.off
+        case .wake: L.displayWake
+        case .always: L.displayAlways
+        }
+    }
+
+    var note: String {
+        switch self {
+        case .off: L.displayOffNote
+        case .wake: L.displayWakeNote
+        case .always: L.displayAlwaysNote
+        }
+    }
+}
+
+struct DisplayView: View {
+    @Environment(Store.self) private var store
+    @Binding var display: DisplaySettings
+    @State private var saving = false
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(DisplaySettings.Mode.allCases, id: \.self) { mode in
+                    Button {
+                        save(mode)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(mode.title)
+                                Text(mode.note).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if display.mode == mode {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("display.\(mode.rawValue)")
+                    .accessibilityAddTraits(display.mode == mode ? .isSelected : [])
+                    .listRowSeparator(.hidden)
+                }
+            } footer: {
+                Text(L.displayNote).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(saving)
+        .recorderList()
+        .navigationTitle(L.display)
+    }
+
+    private func save(_ mode: DisplaySettings.Mode) {
+        guard !saving, mode != display.mode else { return }
+        saving = true
+        Task {
+            defer { saving = false }
+            await store.perform {
+                if let saved = try await store.api.send(.display(mode)).display {
+                    display = saved
+                }
+            }
+        }
+    }
+}
