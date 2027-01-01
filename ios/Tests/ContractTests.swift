@@ -959,3 +959,261 @@ private func makeTestImage(width: Int, height: Int, shade: UInt8) throws -> CGIm
     deck.forget(token: token)
     #expect(deck.cachedStill("0") == nil)
 }
+
+@MainActor @Test func reviewCameraSwitchRemovesOldLayerAndWaitsForDecodedNewFrame() throws {
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "switch-test")
+    let overview = Strips()
+    let detail = Strips()
+    let deck = ReviewDeck(overview: overview, detail: detail)
+    deck.reduceMotion = true
+    defer { deck.forget(token: nil) }
+
+    // Distinct previews for camera 0 (old) and camera 1 (new).
+    // Bind api before inserting test strips so activate() does not clear them as a login change.
+    deck.api = api
+    let cam0Img = try makeTestImage(width: 64, height: 36, shade: 40)
+    let cam1Img = try makeTestImage(width: 64, height: 36, shade: 200)
+    let past = Date.now.addingTimeInterval(-600)
+    overview.insertForTesting(camera: "0", time: past, image: cam0Img)
+    overview.insertForTesting(camera: "1", time: past, image: cam1Img)
+
+    let surface = VideoSurface.Surface(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+    surface.bind(deck.video)
+    let cover = ReviewImage(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+    deck.cover = cover
+
+    // Control display readiness deterministically per AVSampleBufferDisplayLayer instance.
+    var readyLayers = Set<ObjectIdentifier>()
+    deck.video.displayReadinessOverride = { layer in readyLayers.contains(ObjectIdentifier(layer)) }
+
+    // Start playing a recording on camera 0.
+    deck.live = false
+    deck.position = past
+    deck.playing = true
+    deck.activate(api, ids: ["0", "1"])
+
+    let layer0 = deck.video.layer
+    let token0 = deck.video.currentRequestTokenForTesting
+    #expect(layer0.superlayer === surface.layer)
+    #expect(cover.alpha == 1)
+    #expect(cover.image === cam0Img)
+
+    // Enqueueing camera 0's frame before VideoToolbox finishes decoding must NOT fade cover.
+    deck.video.deliverWorkerEventForTesting(token: token0, state: .playing, hasPicture: true, time: past)
+    deck.frame()
+    #expect(!deck.video.hasPicture)
+    #expect(cover.alpha == 1)
+
+    // Once camera 0's layer actually reports readyForDisplay, cover fades cleanly.
+    readyLayers.insert(ObjectIdentifier(layer0))
+    deck.video.refreshDisplayReadiness()
+    deck.frame()
+    #expect(deck.video.hasPicture)
+    #expect(cover.alpha == 0)
+
+    // Switch to camera 1 while camera 0's recording is playing.
+    deck.choose("1")
+    let layer1 = deck.video.layer
+    let token1 = deck.video.currentRequestTokenForTesting
+
+    // Old camera 0 layer must be removed immediately and replaced synchronously on the surface.
+    #expect(layer1 !== layer0)
+    #expect(layer0.superlayer == nil)
+    #expect(layer1.superlayer === surface.layer)
+    #expect(!deck.video.hasPicture)
+    #expect(deck.video.time == nil)
+    #expect(cover.alpha == 1)
+    #expect(cover.image === cam1Img)
+
+    // Stale callbacks from camera 0's request must be ignored and must never fade cover.
+    deck.video.deliverWorkerEventForTesting(token: token0, state: .playing, hasPicture: true, time: past.addingTimeInterval(1))
+    deck.frame()
+    #expect(!deck.video.hasPicture)
+    #expect(deck.video.time == nil)
+    #expect(cover.alpha == 1)
+
+    // Camera 1's first frame arrives and is enqueued, but VideoToolbox has not decoded it yet:
+    // cover MUST stay opaque so nothing underneath is revealed prematurely.
+    deck.video.deliverWorkerEventForTesting(token: token1, state: .playing, hasPicture: true, time: past)
+    deck.frame()
+    #expect(!deck.video.hasPicture)
+    #expect(cover.alpha == 1)
+
+    // VideoToolbox finishes decoding camera 1's frame and the new layer becomes readyForDisplay:
+    // only now may cover reveal.
+    readyLayers.insert(ObjectIdentifier(layer1))
+    deck.video.refreshDisplayReadiness()
+    deck.frame()
+    #expect(deck.video.hasPicture)
+    #expect(cover.alpha == 0)
+}
+
+@MainActor @Test func reviewJumpsEventsLiveAndPausedTransitionsClearOldDisplayBeforeReveal() throws {
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "transitions-test")
+    let overview = Strips()
+    let detail = Strips()
+    let deck = ReviewDeck(overview: overview, detail: detail)
+    deck.reduceMotion = true
+    defer { deck.forget(token: nil) }
+
+    deck.api = api
+    let now = Date.now
+    let past1 = now.addingTimeInterval(-3600)
+    let past2 = now.addingTimeInterval(-7200)
+    let eventTime = now.addingTimeInterval(-1800)
+    let img0 = try makeTestImage(width: 64, height: 36, shade: 80)
+    let img1 = try makeTestImage(width: 64, height: 36, shade: 180)
+    overview.insertForTesting(camera: "0", time: past1, image: img0)
+    overview.insertForTesting(camera: "1", time: past1, image: img1)
+
+    let surface = VideoSurface.Surface(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+    surface.bind(deck.video)
+    let cover = ReviewImage(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+    deck.cover = cover
+
+    var readyLayers = Set<ObjectIdentifier>()
+    deck.video.displayReadinessOverride = { layer in readyLayers.contains(ObjectIdentifier(layer)) }
+
+    func finishDecode(state: VideoStream.State, at date: Date) {
+        let token = deck.video.currentRequestTokenForTesting
+        let layer = deck.video.layer
+        deck.video.deliverWorkerEventForTesting(token: token, state: state, hasPicture: true, time: date)
+        deck.frame()
+        #expect(!deck.video.hasPicture)
+        #expect(cover.alpha == 1)
+        readyLayers.insert(ObjectIdentifier(layer))
+        deck.video.refreshDisplayReadiness()
+        deck.frame()
+        #expect(deck.video.hasPicture)
+        #expect(cover.alpha == 0)
+    }
+
+    // 1. Start playing a recording at past1.
+    deck.live = false
+    deck.position = past1
+    deck.playing = true
+    deck.activate(api, ids: ["0", "1"])
+    finishDecode(state: .playing, at: past1)
+
+    // 2. Jump far away on the same camera.
+    let beforeJump = deck.video.layer
+    deck.seek(past2, play: true)
+    #expect(deck.video.layer !== beforeJump)
+    #expect(beforeJump.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: past2)
+
+    // 3. Jump to an event (next / previous event).
+    let beforeEvent = deck.video.layer
+    let mark = Timeline.Mark(id: "ev1", label: "person", from: eventTime, to: eventTime.addingTimeInterval(6))
+    deck.jumpEvent(mark)
+    #expect(deck.video.layer !== beforeEvent)
+    #expect(beforeEvent.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: eventTime.addingTimeInterval(-3))
+
+    // 4. Recording -> Live.
+    let beforeLive = deck.video.layer
+    deck.seek(.now)
+    #expect(deck.live)
+    #expect(deck.video.layer !== beforeLive)
+    #expect(beforeLive.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: .now)
+
+    // 5. Live -> Recording.
+    let beforeRec = deck.video.layer
+    deck.seek(past1, play: true)
+    #expect(!deck.live)
+    #expect(deck.video.layer !== beforeRec)
+    #expect(beforeRec.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: past1)
+
+    // 6. Paused camera switch (still mode).
+    deck.toggle()
+    #expect(!deck.playing)
+    let beforeStill = deck.video.layer
+    deck.choose("1")
+    #expect(deck.video.layer !== beforeStill)
+    #expect(beforeStill.superlayer == nil)
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .idle, at: past1)
+
+    // 7. Rapid switch camera 1 -> camera 0 -> camera 1 drops intermediate callbacks.
+    deck.seek(past1, play: true)
+    finishDecode(state: .playing, at: past1)
+    deck.choose("0")
+    let midToken = deck.video.currentRequestTokenForTesting
+    let midLayer = deck.video.layer
+    deck.choose("1")
+    let finalLayer = deck.video.layer
+    #expect(midLayer.superlayer == nil && finalLayer.superlayer === surface.layer)
+    readyLayers.insert(ObjectIdentifier(midLayer))
+    deck.video.deliverWorkerEventForTesting(token: midToken, state: .playing, hasPicture: true, time: past1)
+    deck.frame()
+    #expect(!deck.video.hasPicture && cover.alpha == 1)
+    finishDecode(state: .playing, at: past1)
+}
+
+@MainActor @Test func videoStreamAutoResetsOnCameraOrModeChangeAndKeepsSameCameraStillScrub() throws {
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "vs-mode-test")
+    let stream = VideoStream()
+    defer { stream.stop() }
+    var readyLayers = Set<ObjectIdentifier>()
+    stream.displayReadinessOverride = { layer in readyLayers.contains(ObjectIdentifier(layer)) }
+
+    let t0 = Date.now.addingTimeInterval(-300)
+    stream.play(api, camera: "0", from: t0)
+    let recLayer = stream.layer
+    readyLayers.insert(ObjectIdentifier(recLayer))
+    stream.deliverWorkerEventForTesting(
+        token: stream.currentRequestTokenForTesting, state: .playing, hasPicture: true, time: t0)
+    #expect(stream.hasPicture)
+
+    // Same-camera scrub still (e.g. EventView slider) keeps the existing layer without black flash.
+    stream.pause()
+    stream.still(api, camera: "0", at: t0.addingTimeInterval(2))
+    #expect(stream.layer === recLayer)
+
+    // Switching camera automatically replaces the display layer even with default clearDisplayedImage=false.
+    stream.play(api, camera: "1", from: t0)
+    let cam1Layer = stream.layer
+    #expect(cam1Layer !== recLayer)
+    #expect(!stream.hasPicture)
+    #expect(stream.time == nil)
+
+    // Switching from recording to live on the same camera also automatically replaces the layer.
+    stream.live(api, camera: "1", main: true)
+    #expect(stream.layer !== cam1Layer)
+    #expect(!stream.hasPicture)
+}
+
+@MainActor @Test func reviewActivateIsIdempotentSoTabReturnIssuesOnlyOneRequest() throws {
+    let api = API(server: try #require(URL(string: "http://192.0.2.1:8799")), token: "tab-return-test")
+    let deck = ReviewDeck()
+    defer { deck.forget(token: nil) }
+
+    let past = Date.now.addingTimeInterval(-300)
+    deck.live = false
+    deck.position = past
+    deck.playing = true
+
+    // Simulates onAppear followed immediately by onChange(of: Session) on tab return.
+    deck.activate(api, ids: ["0", "1"])
+    let firstToken = deck.video.currentRequestTokenForTesting
+    let firstLayer = deck.video.layer
+
+    deck.activate(api, ids: ["0", "1"])
+    #expect(deck.video.currentRequestTokenForTesting == firstToken)
+    #expect(deck.video.layer === firstLayer)
+
+    // Leaving the tab and coming back starts exactly one new request.
+    deck.stop()
+    #expect(!deck.active)
+    deck.activate(api, ids: ["0", "1"])
+    let resumedToken = deck.video.currentRequestTokenForTesting
+    #expect(resumedToken > firstToken)
+    deck.activate(api, ids: ["0", "1"])
+    #expect(deck.video.currentRequestTokenForTesting == resumedToken)
+}

@@ -229,7 +229,8 @@ import UIKit
         return format
     }()
 
-    func activate(_ api: API, ids: [String]) {
+    func activate(_ api: API, ids: [String], forceSeek: Bool = false) {
+        let alreadyActive = active && self.api == api && self.ids == ids && ids.contains(camera)
         if self.api != api {
             days.reset()
             displayed.removeAll()
@@ -253,7 +254,11 @@ import UIKit
             days.reset()
             selection = nil
         }
+        if alreadyActive && !forceSeek {
+            return
+        }
         loadDiskStills(api)
+        rail?.start()
         seek(live ? .now : position, play: playing)
     }
 
@@ -294,11 +299,14 @@ import UIKit
     }
 
     func stop() {
+        guard active || moving || video.state != .idle || video.hasPicture else { return }
+        let wasActive = active
         active = false
         moving = false
         previews.pauseBackground()
         detail.suspendInFlight()
         overview.suspendInFlight()
+        if wasActive && !ids.isEmpty { updatePreview() }
         video.stop()
         rail?.suspend()
     }
@@ -348,20 +356,20 @@ import UIKit
         previews.pauseBackground()
         detail.suspendInFlight()
         overview.suspendInFlight()
-        rail?.resetScroll()
-        days.center(position, api: api, camera: camera, adjacent: false)
         updatePreview()
         awaiting = true
         #if JIRIS_METRICS && targetEnvironment(simulator)
             Diagnostics.mark("review seek")
         #endif
         if live {
-            video.live(api, camera: camera, main: true)
+            video.live(api, camera: camera, main: true, clearDisplayedImage: true)
         } else if play {
-            video.play(api, camera: camera, from: position, speed: speed)
+            video.play(api, camera: camera, from: position, speed: speed, clearDisplayedImage: true)
         } else {
-            video.still(api, camera: camera, at: position)
+            video.still(api, camera: camera, at: position, clearDisplayedImage: true)
         }
+        rail?.resetScroll()
+        days.center(position, api: api, camera: camera, adjacent: false)
         refresh()
         if previews.first { load(force: true) }
     }
@@ -459,6 +467,9 @@ import UIKit
         let changed = lastRevision != revision
         lastRevision = revision
         let now = CACurrentMediaTime()
+        if awaiting && !video.hasPicture {
+            video.refreshDisplayReadiness()
+        }
         let time = video.time
         if awaiting, time != nil, video.hasPicture,
             video.state == (playing ? .playing : .idle)
@@ -574,7 +585,9 @@ final class ReviewImage: UIView {
     }
     func clear() {
         image = nil
+        layer.removeAllAnimations()
         layer.contents = nil
+        alpha = 1
     }
     func reveal(animated: Bool) {
         if animated { UIView.animate(withDuration: 0.13) { self.alpha = 0 } } else { alpha = 0 }
@@ -717,17 +730,7 @@ struct Review: View {
             .statusBarHidden(landscape && hidden)
             .onChange(of: Session(api: store.api, active: active, ids: ids), initial: true) { _, value in
                 if value.active {
-                    if let id = store.recordingsCamera {
-                        deck.choose(id)
-                        if let time = store.recordingsTime {
-                            deck.live = false
-                            deck.position = time
-                            deck.playing = true
-                            store.recordingsTime = nil
-                        }
-                        store.recordingsCamera = nil
-                    }
-                    deck.activate(value.api, ids: value.ids)
+                    activateReview(value.api, ids: value.ids)
                 } else { deck.stop() }
             }
             .task(id: deck.video.muted) {
@@ -739,7 +742,7 @@ struct Review: View {
             }
             .onAppear {
                 store.review = deck
-                if active && !deck.active { deck.activate(store.api, ids: ids) }
+                if active { activateReview(store.api, ids: ids) }
             }
             .onDisappear { deck.stop() }
             .task(id: deck.lastAction) {
@@ -775,6 +778,28 @@ struct Review: View {
             }
             .sheet(item: $clip) { ClipShare(clip: $0) }
         }
+    }
+
+    private func activateReview(_ api: API, ids: [String]) {
+        // End Wall or single-camera live streams before Timeline's recording
+        // request starts so they never share the link on a tab switch.
+        store.streams.suspendAll(except: store.pipStreamKey)
+        var jumped = false
+        if let id = store.recordingsCamera {
+            if deck.camera != id {
+                deck.camera = id
+                deck.days.reset()
+            }
+            if let time = store.recordingsTime {
+                deck.live = false
+                deck.position = time
+                deck.playing = true
+                store.recordingsTime = nil
+            }
+            store.recordingsCamera = nil
+            jumped = true
+        }
+        deck.activate(api, ids: ids, forceSeek: jumped)
     }
 
     private var sensorAspect: CGFloat {
